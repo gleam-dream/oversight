@@ -558,7 +558,7 @@ fn gate_lab(model: Gate) -> List(Element(Msg)) {
   let #(status, why, bg, fg) = case gate.run(model) {
     gate.FinishedHandedOver -> #(
       "Finished: HandedOver",
-      "No approval is left hanging and the model takes no further turn. When the decision is recorded, a follow-on run can continue the conversation from it.",
+      "No approval is left hanging and the model takes no further turn. When the decision is recorded, a fresh follow-on run tells it, built from the world as it is.",
       "#EEE7FD",
       "#3B1785",
     )
@@ -1401,7 +1401,7 @@ fn together() -> Element(Msg) {
             "background:#E2F4E7;border-color:#B9E2C4",
             "5 · Fabric again",
             "Tell the seller",
-            "A follow-on run can continue the conversation from the decision.",
+            "A fresh follow-on run reads the world as it is and tells the recorded outcome.",
           ),
         ],
       ),

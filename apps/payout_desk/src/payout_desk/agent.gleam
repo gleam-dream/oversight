@@ -15,10 +15,12 @@
 ////   into a recommendation for `decisions`; the call's run and action are
 ////   its explanation, and the request's key is its key
 ////   (`jobs.request_key`).
-//// - **Telling.** When the decision settles, `tell` starts a follow-on run
-////   from the handed-over run's transcript (`fabric.handover_history`) in
-////   which the call's result is the recorded outcome, never the call's own
-////   arguments. The handed-over run itself never continues.
+//// - **Telling.** When the decision settles, `tell` starts a fresh
+////   follow-on run whose prompt holds the request and the recorded outcome,
+////   never the call's own arguments. It reads the world as it is then, not
+////   the reads the handed-over run made, and its policy denies a second
+////   proposal. The handed-over run stays the occurrence's explanation and
+////   is never continued.
 
 import decisions/model.{type Sources} as decisions_model
 import decisions/vocabulary.{
@@ -27,7 +29,6 @@ import decisions/vocabulary.{
 import decisions/wire
 import fabric
 import fabric/agent.{type Agent}
-import fabric/input
 import fabric/model.{type Request} as fabric_model
 import fabric/policy
 import fabric/run.{type RunId}
@@ -173,8 +174,7 @@ fn tools() -> List(tool.Tool(Session)) {
       fn(q: SellerQuery) { q.seller },
     ),
     // The policy never lets this call run: the run that proposes hands
-    // it over, and the follow-on run is refused a second proposal. Its
-    // result is the recorded outcome, given by `fabric.handover_history`.
+    // it over, and the follow-on run is refused a second proposal.
     tool.bind(
       propose_definition(),
       fn(_session: Session, _call, _proposed) { Error(Nil) },
@@ -186,8 +186,8 @@ fn tools() -> List(tool.Tool(Session)) {
 }
 
 /// Fabric's policy: every read runs, and the payout is handed over to the
-/// decision point. A follow-on run already holds the outcome, so a second
-/// proposal there is refused and the model answers from the result.
+/// decision point. A follow-on run already holds the outcome in its
+/// prompt, so a second proposal there is refused.
 fn gate(
   session: Session,
   action: policy.Action,
@@ -260,6 +260,16 @@ pub fn prompt(request: domain.Request) -> String {
   )
 }
 
+/// The prompt the follow-on run starts with: the request's prompt, then
+/// the recorded outcome. The run is fresh: it reads the world again and
+/// tells the seller what the outcome says.
+pub fn follow_on_prompt(request: domain.Request, truth: Truth) -> String {
+  prompt(request)
+  <> "\noutcome: "
+  <> codec.encode_json(domain.truth_codec(), truth)
+  |> result.unwrap("{}")
+}
+
 // -- The scripted model ---------------------------------------------------------------
 
 /// A deterministic model: a pure function of the request Fabric sends.
@@ -278,36 +288,30 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
     }
     let seller = line(prompt, "seller")
     let order = line(prompt, "order")
+    let outcome = line(prompt, "outcome")
     let results = results(request)
-    Ok(case dict.get(results, propose), dict.get(results, domain.read_dispute) {
-      Ok(answer), _ ->
-        case script, outcome_in(answer) {
-          Insistent, Some(_) -> call([#("p2", propose, proposal(request))])
-          _, _ -> final(script, seller, answer, proposed(request))
+    // What the dispute the model read says the seller is owed, once it has
+    // read it.
+    let owed =
+      dict.get(results, domain.read_dispute)
+      |> result.map(fn(dispute) {
+        envelope_content(dispute, domain.dispute_codec())
+        |> result.map(fn(d: Dispute) { d.seller_owed_cents })
+        |> result.unwrap(0)
+      })
+    Ok(case dict.get(results, propose), owed, outcome {
+      // Only an insistent model proposes in the follow-on run; it answers
+      // from what that second call returned.
+      Ok(answer), Ok(owed), _ -> final(script, seller, answer, owed)
+      Error(Nil), Ok(owed), "" ->
+        call([#("p1", propose, payout_arguments(seller, order, owed))])
+      Error(Nil), Ok(owed), outcome ->
+        case script {
+          Insistent ->
+            call([#("p2", propose, payout_arguments(seller, order, owed))])
+          _ -> final(script, seller, outcome, owed)
         }
-      Error(Nil), Ok(dispute) -> {
-        let owed =
-          envelope_content(dispute, domain.dispute_codec())
-          |> result.map(fn(d: Dispute) { d.seller_owed_cents })
-          |> result.unwrap(0)
-        call([
-          #(
-            "p1",
-            propose,
-            codec.encode_json(
-              domain.payout_codec(),
-              Payout(
-                seller:,
-                order:,
-                amount_cents: owed,
-                reason: "dispute correction",
-              ),
-            )
-              |> result.unwrap("{}"),
-          ),
-        ])
-      }
-      Error(Nil), Error(Nil) ->
+      _, _, _ ->
         call([
           #("r1", domain.read_order, json_object([#("order", order)])),
           #("r2", domain.read_dispute, json_object([#("order", order)])),
@@ -315,6 +319,14 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
         ])
     })
   })
+}
+
+fn payout_arguments(seller: String, order: String, owed: Int) -> String {
+  codec.encode_json(
+    domain.payout_codec(),
+    Payout(seller:, order:, amount_cents: owed, reason: "dispute correction"),
+  )
+  |> result.unwrap("{}")
 }
 
 fn final(
@@ -391,35 +403,11 @@ fn told(name: String, truth: Truth) -> String {
   }
 }
 
-/// The outcome in a proposal's result: the recorded outcome the follow-on
-/// run was given. Any other result, such as a refusal, carries none.
+/// The recorded outcome the follow-on run's prompt gave it. Any other
+/// text, such as the refusal of a second proposal, carries none.
 fn outcome_in(content: String) -> Option(Truth) {
   codec.decode_json(domain.truth_codec(), content)
   |> option.from_result
-}
-
-/// The amount the model proposed in this conversation.
-fn proposed(request: Request) -> Int {
-  codec.decode_json(domain.payout_codec(), proposal(request))
-  |> result.map(fn(p: Payout) { p.amount_cents })
-  |> result.unwrap(0)
-}
-
-/// The arguments of the model's first proposal in this conversation.
-fn proposal(request: Request) -> String {
-  list.find_map(request.messages, fn(message) {
-    case message {
-      fabric_model.AssistantMessage(turn) ->
-        list.find_map(turn.calls, fn(call) {
-          case call.name == propose {
-            True -> Ok(call.arguments_json)
-            False -> Error(Nil)
-          }
-        })
-      _ -> Error(Nil)
-    }
-  })
-  |> result.unwrap("{}")
 }
 
 /// Each tool's latest result, by tool name.
@@ -554,86 +542,27 @@ pub fn drive(
   settle(handle, within)
 }
 
-/// Tell the recorded outcome through a follow-on run of the run that
-/// handed the proposal over, and wait until it rests. The follow-on run
-/// continues the handed-over run's conversation with `truth` as the
-/// proposal's result (`fabric.handover_history`), with no prompt of its
-/// own (`input.continuation`). Started once per request (`follow_on_id`): a
-/// telling delivered again finds it and waits for it. `handed` is the
-/// action the record names; a run that handed over another action is
-/// refused.
+/// Tell the recorded outcome through a fresh follow-on run, and wait
+/// until it rests. The run starts from `follow_on_prompt`, built from the
+/// world as it is with `truth` in it; it never continues the handed-over
+/// run. Started once per request (`follow_on_id`): a telling delivered
+/// again finds it and waits for it.
 pub fn tell(
   runs: Store,
   agent: Agent(Session, Reply),
   session: Session,
-  handed handed: run.ActionRef,
+  request request: domain.Request,
   truth truth: Truth,
   within within: Duration,
 ) -> Result(Reached, DriveError) {
-  let id = follow_on_id(session.request)
-  use input <- result.try(follow_on_input(runs, agent, session, handed, truth))
-  use handle <- result.try(
-    case
-      fabric.start_with_input(
-        runs,
-        agent,
-        id:,
-        context: session,
-        input:,
-        correlation: None,
-      )
-    {
-      Error(fabric.AlreadyStarted(..)) ->
-        fabric.recover(runs, agent, session, id)
-      other -> other
-    }
-    |> result.map_error(unavailable),
+  drive(
+    runs,
+    agent,
+    session,
+    id: follow_on_id(session.request),
+    prompt: follow_on_prompt(request, truth),
+    within:,
   )
-  settle(handle, within)
-}
-
-/// The input of the follow-on run: the handed-over run's transcript, then
-/// the recorded outcome as the proposal's result. The model's first turn
-/// continues from that result.
-fn follow_on_input(
-  runs: Store,
-  agent: Agent(Session, Reply),
-  session: Session,
-  handed: run.ActionRef,
-  truth: Truth,
-) -> Result(input.Input, DriveError) {
-  use first <- result.try(
-    fabric.open(runs, agent, session, handed.run)
-    |> result.map_error(unavailable),
-  )
-  use snapshot <- result.try(
-    fabric.snapshot(first) |> result.map_error(unavailable),
-  )
-  use Nil <- result.try(case snapshot.status {
-    run.Finished(run.HandedOver(action:, ..)) if action == handed -> Ok(Nil)
-    run.Finished(run.HandedOver(action:, ..)) ->
-      Error(RunStopped(
-        "the run handed over "
-        <> run.action_ref_to_string(action)
-        <> ", not "
-        <> run.action_ref_to_string(handed),
-      ))
-    _ -> Ok(Nil)
-  })
-  use decided <- result.try(
-    tool.reconciliation(propose_definition(), Ok(truth))
-    |> result.map_error(fn(e) { RunStopped(string.inspect(e)) }),
-  )
-  use history <- result.try(
-    fabric.handover_history(snapshot, result: decided)
-    |> result.map_error(fn(e) {
-      RunStopped(
-        "the proposing run has no handover history: " <> string.inspect(e),
-      )
-    }),
-  )
-  input.continuation(history)
-  |> result.map_error(fn(e) { RunStopped(string.inspect(e)) })
 }
 
 /// Wait until the run rests and say where.

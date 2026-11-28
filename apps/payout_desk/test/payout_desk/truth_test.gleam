@@ -16,6 +16,7 @@ import fabric/run
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import gleam/time/duration
 import payout_desk/agent.{Session} as payout_agent
 import payout_desk/app
@@ -24,6 +25,7 @@ import payout_desk/domain
 import payout_desk/events
 import payout_desk/jobs
 import payout_desk/reads
+import payout_desk/world
 import sinal
 import sinal/correlation
 import support
@@ -118,8 +120,9 @@ pub fn a_follow_on_model_that_proposes_again_is_denied_and_told_from_the_record_
   let id = support.ask(running, "r-again", "O-4003", "partial", 8000)
   let assert Ok(_) = support.decide(running, id, "bia", Approve)
   let assert Some(told) = support.told(running, id, 20_000)
-  // The follow-on run's model proposed the payout again. The policy denied
-  // it instead of handing it over a second time, and the run completed.
+  // The follow-on run's model read the world again and proposed the payout
+  // again. The policy denied it instead of handing it over a second time,
+  // and the run completed.
   let session =
     Session(
       request: "r-again",
@@ -136,8 +139,19 @@ pub fn a_follow_on_model_that_proposes_again_is_denied_and_told_from_the_record_
     )
   let assert Ok(follow_on) = fabric.snapshot(handle)
   let assert run.Finished(run.Completed(_)) = follow_on.status
-  assert list.map(follow_on.actions, fn(a) { #(a.call.name, a.state) })
-    == [#(payout_agent.propose, run.Denied("the payout is already decided"))]
+  assert list.map(follow_on.actions, fn(a) {
+      #(a.call.name, case a.state {
+        run.Succeeded(_) -> "succeeded"
+        run.Denied(reason) -> reason
+        _ -> "other"
+      })
+    })
+    == [
+      #(domain.read_order, "succeeded"),
+      #(domain.read_dispute, "succeeded"),
+      #(domain.read_history, "succeeded"),
+      #(payout_agent.propose, "the payout is already decided"),
+    ]
   // The model answered from the denial, which states no outcome: its reply
   // does not match the record, so Dora is told from the record and the
   // reply is kept.
@@ -146,6 +160,69 @@ pub fn a_follow_on_model_that_proposes_again_is_denied_and_told_from_the_record_
   assert told.message == "Dora, we paid you 80.00."
   assert told.agent_message
     == "Dora, I could not confirm your payout yet; finance will follow up."
+}
+
+pub fn a_follow_on_run_starts_fresh_from_the_world_as_it_is_test() {
+  use running <- support.with_app("fresh", fn(s) { s })
+  let id = support.ask(running, "r-fresh", "O-4004", "partial", 8000)
+  // While the record waits, the dispute is revised: the world moves on.
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-4004",
+      status: "won",
+      owed_cents: 9000,
+      fee_cents: 0,
+    )
+  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Some(told) = support.told(running, id, 20_000)
+  assert told.from_agent
+  let assert Some(truth) = domain.truth_of(support.read(running, id))
+  let session =
+    Session(
+      request: "r-fresh",
+      seller: "dora",
+      sources: reads.live(running.db),
+      settled: None,
+    )
+  let snapshot_of = fn(id) {
+    let assert Ok(handle) =
+      fabric.open(running.deps.runs, running.deps.agent, session, id)
+    let assert Ok(snapshot) = fabric.snapshot(handle)
+    snapshot
+  }
+  let handed = snapshot_of(payout_agent.run_id("r-fresh", 0))
+  let follow_on = snapshot_of(payout_agent.follow_on_id("r-fresh"))
+  let assert run.Finished(run.Completed(_)) = follow_on.status
+  // The follow-on run starts from a prompt of its own that holds the
+  // recorded outcome, not from the handed-over run's transcript: no
+  // proposal and no earlier read is in it.
+  let assert [fabric_model.UserMessage(prompt), ..] = follow_on.transcript
+  assert prompt
+    == payout_agent.follow_on_prompt(world.request("r-fresh", "O-4004"), truth)
+  assert support.count(follow_on.transcript, fn(m) {
+      case m {
+        fabric_model.AssistantMessage(turn) ->
+          list.any(turn.calls, fn(c) { c.name == payout_agent.propose })
+        _ -> False
+      }
+    })
+    == 0
+  // Its reads are its own, made after the world moved on; the handed-over
+  // run keeps the reads it proposed from and is not continued.
+  let dispute_read = fn(snapshot: run.Snapshot(domain.Reply)) {
+    let assert Ok(read) =
+      list.find_map(snapshot.actions, fn(a) {
+        case a.call.name == domain.read_dispute, a.state {
+          True, run.Succeeded(content:) -> Ok(content)
+          _, _ -> Error(Nil)
+        }
+      })
+    read
+  }
+  assert string.contains(dispute_read(handed), "8000")
+  assert string.contains(dispute_read(follow_on), "9000")
+  let assert run.Finished(run.HandedOver(..)) = handed.status
 }
 
 pub fn every_stage_of_a_payout_is_announced_test() {

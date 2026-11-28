@@ -370,9 +370,8 @@ pub fn a_settlement_notice_delivered_twice_tells_once_test() {
   let follow_on = payout_agent.follow_on_id("r-notice")
   let first = run_of(running, "r-notice", follow_on)
   let assert run.Finished(run.Completed(_)) = first.status
-  // The follow-on run continued from the proposal's result: the only user
-  // message is the request's prompt, and the model's answer follows the
-  // result directly.
+  // The follow-on run is a fresh run: its only user message is its own
+  // prompt, which holds the recorded outcome.
   assert support.count(first.transcript, fn(m) {
       case m {
         fabric_model.UserMessage(_) -> True
