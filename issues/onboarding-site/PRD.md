@@ -138,11 +138,25 @@ drawing vocabulary and syntax theme). Each builds to one PDF
 `nix build .#booklets` builds them all offline; the Pages workflow publishes
 each at `booklets/<slug>.pdf`. The course links them, never embeds them: `site/booklets.gleam` lists each booklet, a module
 shows a "Further reading" card where a booklet covers its subject in depth,
-and module 11's reading plan lists them all.
+and module 11's reading plan lists them all. Each library has one booklet on
+the concepts behind it, linked from the module that teaches the library
+([ADR 0047](../../docs/adr/0047-write-one-concept-booklet-per-library.md)).
 
 | Booklet                   | Linked from         | Subject                                                                                      |
 | ------------------------- | ------------------- | -------------------------------------------------------------------------------------------- |
 | `architecting-resilience` | modules 1, 2 and 11 | Elixir processes and supervision trees: primitives, configuration, strategies, anti-patterns |
+| `sinal`                   | modules 6 and 11    | Telemetry on the BEAM: events, spans, correlation, bounded forwarding                        |
+| `json-blueprint`          | modules 6 and 11    | Parsing at the boundary, bidirectional codecs, JSON numbers, JSON Schema as a contract       |
+| `http-gun`                | modules 6 and 11    | HTTP semantics and wires, pooling, backpressure, deadlines, retries, SSRF, recorded traffic  |
+| `llm-wire`                | modules 7 and 11    | Model calls: provider dialects, streaming, tool use, structured output, retries              |
+| `relay`                   | modules 7 and 11    | The Model Context Protocol: primitives, transports, typed tools, authorization               |
+| `hellhound`               | modules 7 and 11    | OpenID Connect and OAuth: the code flow, PKCE, tokens, refresh, resource servers, logout     |
+| `correio`                 | modules 7 and 11    | How email travels, sender authentication, passwordless challenges                            |
+| `grind`                   | modules 8 and 11    | Background jobs on PostgreSQL: claiming, admission, delivery guarantees, leases, retries     |
+| `saga`                    | modules 8 and 11    | Sagas: compensation, dependency graphs, durable execution, the unknown outcome               |
+| `fabric`                  | modules 9 and 11    | LLM agents: the loop, bounds, policy and approval, prompt injection, durable runs            |
+| `decisions`               | modules 9 and 11    | Human oversight of a model: decision points, policy as data, release at most once            |
+| `retrace`                 | module 11           | Session replay from Model-View-Update: capture safety, inert replay, historical builds       |
 
 A booklet may use another language's code (this one is Elixir); the course
 modules that draw on it state the gleam_otp equivalent and never show the

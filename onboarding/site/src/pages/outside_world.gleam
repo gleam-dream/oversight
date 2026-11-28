@@ -10,6 +10,7 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 import pages/outside_world/flows.{type Choice, type Flow, type Walk}
+import site/booklets
 import site/context.{type Context}
 import site/msc
 import site/tour
@@ -465,6 +466,15 @@ fn shared_shape() -> Element(Msg) {
       html.b([], [html.text("Saga")]),
       html.text(" step. That's module 8."),
     ]),
+    booklets.shelf(
+      [
+        #("LLM Wire", booklets.llm_wire),
+        #("Relay", booklets.relay),
+        #("Hellhound", booklets.hellhound),
+        #("Correio", booklets.correio),
+      ],
+      "Each edge has its own booklet: how a model call, streaming and tool use work; the Model Context Protocol; OpenID Connect and OAuth tokens; and how email travels and passwordless sign-in is built.",
+    ),
     ui.carry_forward(
       "At every edge, the library speaks the protocol and reports the truth. Your app decides who may act, what the result means, and what to try next.",
     ),

@@ -16,6 +16,7 @@ import pages/agents/gate.{type Gate}
 import pages/agents/ladder.{type Case}
 import pages/agents/plug.{type Plug}
 import pages/agents/point.{type Point, type Version}
+import site/booklets
 import site/browser
 import site/context.{type Context}
 import site/tour
@@ -1404,6 +1405,10 @@ fn together() -> Element(Msg) {
             "A fresh follow-on run reads the world as it is and tells the recorded outcome.",
           ),
         ],
+      ),
+      booklets.shelf(
+        [#("Fabric", booklets.fabric), #("Decisions", booklets.decisions)],
+        "Two booklets go deeper: what an agent loop is and why its authority must live outside the model; and how a person's decision is recorded and released at most once.",
       ),
       ui.carry_forward(
         "Models propose; policy decides; people step in where policy says; effects happen once; everything is on the record. Fabric runs the agent, Decisions owns the decision.",

@@ -21,6 +21,7 @@ import pages/durable_work/job.{
   type Abandonment, type Job, HoldUncertain, ReplayAfterLeaseExpiry,
 }
 import pages/durable_work/queue_widget
+import site/booklets
 import site/browser
 import site/context.{type Context}
 import site/tour
@@ -1427,6 +1428,10 @@ fn which() -> Element(Msg) {
           ),
         ]),
       ]),
+      booklets.shelf(
+        [#("Grind", booklets.grind), #("Saga", booklets.saga)],
+        "Two booklets go deeper: PostgreSQL as a job queue, leases and delivery guarantees; and sagas, compensation and what to do when you cannot tell whether an effect happened.",
+      ),
       ui.carry_forward(
         "Durable work is a record you can resume, not a process you hope survives. Grind keeps single jobs; Saga keeps dependent steps and their undo; both hold what they can't prove.",
       ),
