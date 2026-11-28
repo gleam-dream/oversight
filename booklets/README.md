@@ -1,7 +1,9 @@
 # Booklets
 
-Long-form reading published beside the onboarding course, as PDFs. Each
-directory is one booklet, built from `main.typ`; `shared/` holds what every
+Long-form reading published beside the onboarding course, as PDFs: one on
+BEAM processes and supervision, and one per library on the concepts behind
+it ([ADR 0047](../docs/adr/0047-write-one-concept-booklet-per-library.md)).
+Each directory is one booklet, built from `main.typ`; `shared/` holds what every
 booklet uses: the theme (`theme.typ`), the drawing vocabulary for cetz figures
 (`drawing.typ`) and the code highlighting theme (`beam.tmTheme`).
 
