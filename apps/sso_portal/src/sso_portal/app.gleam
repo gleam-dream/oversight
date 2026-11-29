@@ -83,29 +83,52 @@ pub fn start(options: Options) -> Result(App, String) {
     keys.from_environment() |> result.map_error(keys.describe),
   )
   use telemetry <- result.try(telemetry.start(options.print_telemetry))
+  // A failed step stops what the steps before it started.
+  let undo = fn() { telemetry.stop(telemetry) }
   use provider <- result.try(
     options.provider
     |> testing.with_login(testing.SignIn(options.subject))
     |> testing.start_provider
-    |> result.replace_error("test provider did not start"),
+    |> result.replace_error("test provider did not start")
+    |> undoing(undo),
   )
-  use db <- result.try(connect_database())
+  let undo = fn() {
+    testing.stop_provider(provider)
+    undo()
+  }
+  use db <- result.try(connect_database() |> undoing(undo))
   let records = hellhound_records.new(db, records_table)
   let sealing_key = keys.sealing_key
-  use billing_api <- result.try(start_billing_api(options, provider))
+  use billing_api <- result.try(
+    start_billing_api(options, provider) |> undoing(undo),
+  )
+  let undo = fn() {
+    billing_api.stop(billing_api)
+    hellhound.stop(billing_api.hellhound)
+    undo()
+  }
   // The portal binds first, so its address is the port the operating system
   // gave it and holds until `stop`. Hellhound's `redirect_uri` names that
   // address; until Hellhound is up the portal answers 503.
-  use portal <- result.try(server.start(starting, keys.secret_key_base, None))
+  use portal <- result.try(
+    server.start(starting, keys.secret_key_base, None) |> undoing(undo),
+  )
+  let undo = fn() {
+    server.stop(portal)
+    undo()
+  }
   let portal_url = "http://127.0.0.1:" <> int.to_string(portal.port)
-  use hellhound <- result.try(start_hellhound(
-    options,
-    provider,
-    records,
-    sealing_key,
-    portal_url,
-  ))
-  use billing_client <- result.try(start_billing_client(telemetry))
+  use hellhound <- result.try(
+    start_hellhound(options, provider, records, sealing_key, portal_url)
+    |> undoing(undo),
+  )
+  let undo = fn() {
+    hellhound.stop(hellhound)
+    undo()
+  }
+  use billing_client <- result.try(
+    start_billing_client(telemetry) |> undoing(undo),
+  )
   let app =
     App(
       options:,
@@ -280,4 +303,15 @@ pub fn connect_database() -> Result(pog.Connection, String) {
     |> result.map_error(fn(e) { "migrate: " <> string.inspect(e) }),
   )
   Ok(db)
+}
+
+/// `result`, after running `undo` when it is an error.
+fn undoing(result: Result(a, String), undo: fn() -> Nil) -> Result(a, String) {
+  case result {
+    Ok(_) -> result
+    Error(_) -> {
+      undo()
+      result
+    }
+  }
 }

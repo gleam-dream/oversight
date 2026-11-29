@@ -98,7 +98,14 @@ pub fn start(options: Options) -> Result(Running, String) {
   // system gave it and holds until `stop`. The token audience and Hellhound's
   // redirect URI name that address; until the routes exist it answers 503.
   use routed <- result.try(routed.start(unavailable))
-  use #(listener, port) <- result.try(listen(routed.handler(routed)))
+  use #(listener, port) <- result.try(
+    listen(routed.handler(routed)) |> undoing(fn() { routed.stop(routed) }),
+  )
+  // A failed step stops what the steps before it started.
+  let undo = fn() {
+    shutdown(listener)
+    routed.stop(routed)
+  }
   let base_url = "http://127.0.0.1:" <> int.to_string(port)
   let mcp_url = base_url <> "/mcp"
   let configured = envoy.get(client_secret_variable)
@@ -115,18 +122,41 @@ pub fn start(options: Options) -> Result(Running, String) {
     |> testing.with_client(client_id:, secret: client_secret(configured))
     |> testing.with_access_token_audiences([mcp_url])
     |> testing.start_provider
-    |> result.map_error(fn(e) { "provider: " <> string.inspect(e) }),
+    |> result.map_error(fn(e) { "provider: " <> string.inspect(e) })
+    |> undoing(undo),
   )
+  let undo = fn() {
+    testing.stop_provider(provider)
+    undo()
+  }
   let issuer = testing.issuer(provider)
-  use hellhound_client <- result.try(start_hellhound(
-    testing.config(provider, base_url <> "/auth/callback")
-    |> config.with_scopes([options.required_scope]),
-  ))
-  use resource_server <- result.try(start_hellhound(
-    config.resource_server(issuer:) |> testing.trusting(provider),
-  ))
+  use hellhound_client <- result.try(
+    start_hellhound(
+      testing.config(provider, base_url <> "/auth/callback")
+      |> config.with_scopes([options.required_scope]),
+    )
+    |> undoing(undo),
+  )
+  let undo = fn() {
+    hellhound.stop(hellhound_client)
+    undo()
+  }
+  use resource_server <- result.try(
+    start_hellhound(
+      config.resource_server(issuer:) |> testing.trusting(provider),
+    )
+    |> undoing(undo),
+  )
+  let undo = fn() {
+    hellhound.stop(resource_server)
+    undo()
+  }
   let report_worker = tools.report_worker()
-  use jobs <- result.try(start_jobs(options, report_worker))
+  use jobs <- result.try(start_jobs(options, report_worker) |> undoing(undo))
+  let undo = fn() {
+    let _ = grind.stop(jobs)
+    undo()
+  }
   let verifier = case options.verification {
     LocalJwt ->
       auth.jwt_verifier(resource.new(resource_server, audience: mcp_url))
@@ -134,11 +164,13 @@ pub fn start(options: Options) -> Result(Running, String) {
   }
   use resource <- result.try(
     authorization.protected_resource(mcp_url)
-    |> result.replace_error("invalid resource " <> mcp_url),
+    |> result.replace_error("invalid resource " <> mcp_url)
+    |> undoing(undo),
   )
   use scope <- result.try(
     authorization.scope(options.required_scope)
-    |> result.replace_error("empty scope"),
+    |> result.replace_error("empty scope")
+    |> undoing(undo),
   )
   let protection =
     authorization.protection(resource, [scope])
@@ -150,7 +182,8 @@ pub fn start(options: Options) -> Result(Running, String) {
     })
     |> mcp_http.with_correlation(request_correlation)
     |> mcp_http.handler
-    |> result.map_error(mcp_http.describe_start_error),
+    |> result.map_error(mcp_http.describe_start_error)
+    |> undoing(undo),
   )
   let context = web.Context(hellhound: hellhound_client, mcp_url:)
   let browser =
@@ -263,3 +296,14 @@ pub fn stop(running: Running) -> Nil {
 
 @external(erlang, "secure_mcp_ffi", "shutdown")
 fn shutdown(pid: process.Pid) -> Nil
+
+/// `result`, after running `undo` when it is an error.
+fn undoing(result: Result(a, String), undo: fn() -> Nil) -> Result(a, String) {
+  case result {
+    Ok(_) -> result
+    Error(_) -> {
+      undo()
+      result
+    }
+  }
+}

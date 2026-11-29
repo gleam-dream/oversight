@@ -141,11 +141,7 @@ pub fn boot(
     )
     |> fn(config) {
       let assert Ok(sign_in) = scripted.staff_sign_in(services, staff())
-      app.Config(
-        ..config,
-        sign_in: Some(sign_in),
-        channel: Some(channel()),
-      )
+      app.Config(..config, sign_in: Some(sign_in), channel: Some(channel()))
     }
     |> configure
   let assert Ok(application) = app.start(config)

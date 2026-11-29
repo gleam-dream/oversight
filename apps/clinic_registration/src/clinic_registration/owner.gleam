@@ -21,11 +21,19 @@ pub fn start(start: fn() -> Result(a, String)) -> Result(#(a, Owner), String) {
       let _ = process.receive_forever(stop)
       exit_shutdown()
     })
-  use #(started, stop) <- result.try(
+  use #(started, signal) <- result.try(
     process.receive(reply, 10_000)
     |> result.replace_error("the owner process did not start"),
   )
-  result.map(started, fn(value) { #(value, Owner(pid:, stop:)) })
+  case started {
+    Ok(value) -> Ok(#(value, Owner(pid:, stop: signal)))
+    // A failed start stops the owner, and with it what the start linked to
+    // it, such as a listener that had already bound.
+    Error(reason) -> {
+      stop(Owner(pid:, stop: signal))
+      Error(reason)
+    }
+  }
 }
 
 /// Stop everything the owner started, and wait until the owner is gone.

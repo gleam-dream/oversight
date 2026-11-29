@@ -410,6 +410,19 @@ pub fn a_hellhound_restart_keeps_the_portal_listener_test() {
   assert bound_locally(portal.portal.port) == False
 }
 
+/// A start that fails after the portal bound its listener leaves no
+/// listener behind: neither the portal's nor those started before it.
+pub fn a_failed_start_stops_what_it_started_test() {
+  let before = listening_sockets()
+  // Hellhound refuses a refresh margin over an hour, after the portal binds.
+  let assert Error(_) =
+    app.start(app.Options(..options(), refresh_margin: Some(duration.hours(2))))
+  assert eventually(2000, fn() { listening_sockets() == before })
+}
+
+@external(erlang, "sso_portal_test_ffi", "listening_sockets")
+fn listening_sockets() -> Int
+
 pub fn sessions_survive_a_hellhound_restart_test() {
   let assert Ok(portal) = app.start(options())
   let b =
