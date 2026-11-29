@@ -36,6 +36,7 @@ import fabric/store.{type Store}
 import fabric/tool
 import gleam/bool
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
@@ -248,13 +249,15 @@ pub fn follow_on_id(request: String) -> RunId {
   run.id_from_parts("payouttold", [request])
 }
 
-/// The prompt a request starts its run with.
+/// The prompt a request starts its run with: one field per line. The
+/// caller's values are JSON strings, so no line break in them can start a
+/// field of its own, such as the outcome only the follow-on run states.
 pub fn prompt(request: domain.Request) -> String {
   string.join(
     [
-      "seller: " <> request.seller,
-      "order: " <> request.order,
-      "message: " <> request.text,
+      "seller: " <> json.to_string(json.string(request.seller)),
+      "order: " <> json.to_string(json.string(request.order)),
+      "message: " <> json.to_string(json.string(request.text)),
     ],
     "\n",
   )
@@ -286,8 +289,8 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
       [fabric_model.UserMessage(text), ..] -> text
       _ -> ""
     }
-    let seller = line(prompt, "seller")
-    let order = line(prompt, "order")
+    let seller = text_field(prompt, "seller")
+    let order = text_field(prompt, "order")
     let outcome = line(prompt, "outcome")
     let results = results(request)
     // What the dispute the model read says the seller is owed, once it has
@@ -456,6 +459,11 @@ fn json_object(fields: List(#(String, String))) -> String {
   json.to_string(
     json.object(list.map(fields, fn(f) { #(f.0, json.string(f.1)) })),
   )
+}
+
+/// A field the prompt holds as a JSON string.
+fn text_field(prompt: String, name: String) -> String {
+  json.parse(line(prompt, name), decode.string) |> result.unwrap("")
 }
 
 fn line(text: String, name: String) -> String {
