@@ -292,7 +292,7 @@
     line((4.2, y0 + 0.6), (4.2, y0 - 0.05), stroke: (paint: crash, thickness: 0.6pt, dash: "dashed"))
     content((4.2, y0 + 0.62), t("A cancelled", size: 4.8pt, fill: crash), anchor: "south")
     rect((5.0, y0 + 0.12), (10.9, y0 + 0.48), radius: 0.06, fill: navy-soft, stroke: 0.5pt + navy)
-    content((7.4, y0 + 0.3), t("request B · id 7 again (legal once A is gone)", size: 4.9pt, fill: navy))
+    content((7.4, y0 + 0.3), t("request B · id 7 again (before A's answer: not allowed)", size: 4.9pt, fill: navy))
     rect((5.0, y0 - 0.48), (7.7, y0 - 0.12), radius: 0.06, fill: mist, stroke: (paint: slate, thickness: 0.5pt, dash: "densely-dashed"))
     content((6.35, y0 - 0.3), t("A's handler, still finishing", size: 4.8pt, fill: slate))
     routed
@@ -516,7 +516,7 @@
   card((3.9, 1.0), (5.6, 1.6), "Authorization", sub: "server", state: "sup")
   line((4.65, 2.55), (4.65, 1.6), stroke: (paint: gold, thickness: 0.6pt, dash: "dashed"), mark: (start: "stealth", end: "stealth", fill: gold, scale: 0.4))
   content((4.75, 2.1), t("token", size: 4.8pt, fill: gold.darken(20%)), anchor: "west")
-  content((6.0, 0.25), ti("any replica serves any request", size: 4.8pt), anchor: "north")
+  content((6.0, 0.25), ti("any replica with the shared key serves any request", size: 4.8pt), anchor: "north")
   // C: mounted
   panel(8.6, 3.0, "Mounted in an app", gold)
   rect((8.85, 0.6), (11.35, 3.15), radius: 0.08, fill: paper, stroke: 0.6pt + navy)

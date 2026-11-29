@@ -367,7 +367,7 @@
   // write predicate
   line((4.95, 1.9), (5.55, 1.9), stroke: 0.7pt + gold, mark: arrow-mark(gold))
   rect((5.6, 0.75), (11.1, 3.05), radius: 0.1, fill: paper, stroke: 0.6pt + navy)
-  content((5.75, 2.85), tb("every write the attempt makes", size: 5.4pt, fill: navy), anchor: "north-west")
+  content((5.75, 2.85), tb("every write Grind makes for the attempt", size: 5.4pt, fill: navy), anchor: "north-west")
   let pred = (
     ("1", "the job is still executing"),
     ("2", "its attempt id and epoch are these"),
@@ -522,10 +522,12 @@
   content((9.47, 3.35), tb("COMMIT", size: 5.4pt, fill: heal))
   content((9.47, 3.05), t("all six effects together;", size: 4.7pt))
   content((9.47, 2.8), t("follow-up runs afterwards", size: 4.7pt))
-  rect((7.8, 0.45), (11.15, 1.5), radius: 0.08, fill: crash-soft.lighten(30%), stroke: 0.6pt + crash)
+  rect((7.8, -0.05), (11.15, 1.5), radius: 0.08, fill: crash-soft.lighten(30%), stroke: 0.6pt + crash)
   content((9.47, 1.25), tb("any failure", size: 5.4pt, fill: crash))
   content((9.47, 0.95), t("nothing commits; job stays", size: 4.7pt))
   content((9.47, 0.7), t("uncertain, due at its take time", size: 4.7pt))
+  content((9.47, 0.4), ti("replay under a pending cancel:", size: 4.5pt))
+  content((9.47, 0.15), ti("declined, left for an operator", size: 4.5pt))
 })
 
 // ═════════════════════════════════════════════════════════════

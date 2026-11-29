@@ -91,7 +91,7 @@ For high-risk AI systems, European law now asks for both halves. Article 12 of t
 
 Human-factors research had mapped the territory long before. Thomas Sheridan's scale of automation runs from a computer that "suggests one" alternative, through one that "executes that suggestion if the human approves" and one that "allows the human a restricted time to veto before automatic execution", to one that acts and informs the human only if asked#sk("loa"). The right rung differs per decision, and it changes as a model earns or loses trust.
 
-#fig(fig-ladder(), caption: [Sheridan's levels of automation beside the policy outcomes that express them in Decisions. A decision point climbs or descends by publishing a new policy version; the record it writes is the same at every rung.])
+#fig(fig-ladder(), caption: [Sheridan's levels of automation beside the closest policy outcomes in Decisions. Sampling selects occurrences for review; it does not inform anyone, so level seven's notice is the application's. A decision point climbs or descends by publishing a new policy version; the record it writes is the same at every rung.])
 
 The distinctive move in Decisions is to treat the ladder as data. The same point can start with every refund asked of `finance`, move to "small refunds the classifier is sure of proceed, one in ten sampled for review", then to "proceed with a thirty-minute undo window", and be demoted again, by publishing policy versions rather than deploying code#sk("readme", "a13").
 
@@ -201,7 +201,7 @@ The queue applies the same rule as the decision: the head lists who may not deci
 
 Opening a card records a *showing* in the record, and a verdict names the showing it was given on. A verdict on a card shown before someone else corrected the output is refused, and the validator opens the card again#sk("a11"). Without this, the following happens under four eyes: Ana opens the card and sees 100; Bia corrects it to 999; Ana's still-open card approves; and 999 is released with an approval for an amount Ana never saw. It is a time-of-check to time-of-use race, in which "the resource's state can change between the check and the use"#sk("cwe367") — here the check is a person reading a screen, and the use is their click minutes later.
 
-#fig(fig-stale(), caption: [The stale card. Bia's correction replaces the output that stands, so Ana's approval of the card she opened earlier would count toward an amount she never saw. Bound to its showing, it is refused; Ana opens the card again and approves 999.])
+#fig(fig-stale(), caption: [The stale card. Bia's correction replaces the output that stands, so Ana's approval of the card she opened earlier would count toward an amount she never saw. Bound to its showing, it is refused; Ana opens the card again and approves 999, and since a correction counts as its author's approval, that is the second approval.])
 
 Locking the occurrence while a card is open is the obvious alternative and the wrong one, because a card can stay open for hours. Binding the verdict to a recorded showing gives the same safety with no lock held while a person thinks.
 

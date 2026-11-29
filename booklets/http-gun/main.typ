@@ -172,9 +172,9 @@ Yet most clients default to no overall bound at all.
 
 == The Clocks of One Exchange
 
-A single exchange runs under several clocks, and each answers a different question. The connect budget bounds name lookup, TCP and TLS for a new connection. The pool wait bounds how long a request queues for capacity. The idle bound runs only while a reader waits for bytes and resets on every event. Above them, the request deadline spans the whole call, from entry to the last byte consumed, and caps every phase inside it.#src(36)
+A single exchange runs under several clocks, and each answers a different question. The connect budget bounds name lookup, TCP and TLS for a new connection. The pool wait bounds how long a request queues for capacity. The idle bound runs only while a reader waits for bytes and resets on every event. Above them, the request deadline spans the whole call, from entry until the response is consumed, and caps every phase inside it. It bounds the HTTP exchange, not the reader: once HTTP has completed in time, the retained bytes and trailers stay readable after the deadline passes.#src(36)
 
-#fig(fig-clocks(), caption: [The clocks of one exchange. Phase timeouts bound the pool wait, the connection and each idle read; the request deadline spans the whole call and caps every phase inside it.])
+#fig(fig-clocks(), caption: [The clocks of one exchange. Phase timeouts bound the pool wait, the connection and each idle read; the request deadline spans the whole call and caps every phase inside it, though a response HTTP completed in time stays readable after it.])
 
 == Enforcing a Deadline from the Caller's Side
 
@@ -311,7 +311,7 @@ A playback client answers from a script with one cursor in admission order. Each
 
 A recorded test can still pass when it should fail. Code under test may treat a playback refusal as one more provider error and swallow it, so a stale cassette or a run that stopped early goes unnoticed; a downstream application found exactly that in its agent tests.#src(39) Only the playback session sees every request, so it keeps the record, and `testing.verify` reports the refused requests beside what was expected and the exchanges never used.#src(39)
 
-#fig(fig-cursor(), caption: [Playback as a cursor. A mismatch fails the request and leaves the cursor in place; a match consumes the exchange. Verification reports refusals and leftovers, so a test fails even when the code under test handled the error.])
+#fig(fig-cursor(), caption: [Playback as a cursor. A mismatch fails the request and leaves the cursor in place; a match consumes the exchange. Verification returns a verdict listing refusals and leftovers; a test that asserts a clean verdict fails even when the code under test handled the error.])
 
 #codefile("a verdict catches a swallowed mismatch")[
 ```rust

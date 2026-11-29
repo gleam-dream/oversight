@@ -385,7 +385,7 @@ Three practices recur in production. First, keep the default admission bounds on
 
 Third, remember that on the BEAM a codec is a value that may be sent between processes, for example inside an agent's tool definition. A process copy does not preserve sharing: a term referenced from several places is copied once per reference.#cw("effguide") A codec made of many closures that each capture the same child can therefore copy far larger than it sits in memory. JSON Blueprint's combinators are built so that each input is held once, and for fixed shapes that are hot or travel, it can generate specialized codec source at build time instead; its guide describes when each fits.#cw("practice")
 
-#keyidea(title: "Evolution under strictness")[A closed format makes additions backward compatible and forward incompatible. Move readers before writers, keep fixtures of every form in circulation, and convert stored data explicitly rather than teaching a reader to accept two dialects forever.]
+#keyidea(title: "Evolution under strictness")[A closed format makes optional fields, enum labels and union variants backward compatible and forward incompatible. A required field is neither: old data lacks it, so adding one needs converted data or another explicit migration step. Move readers before writers, keep fixtures of every form in circulation, and convert stored data explicitly rather than teaching a reader to accept two dialects forever.]
 
 // ═════════════════════════════════════════════════════════════
 #heading(numbering: none)[Conclusion]

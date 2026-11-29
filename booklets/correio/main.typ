@@ -271,7 +271,7 @@ Neither mechanism says anything about the visible `From` address. *DMARC* closes
 
 #fig(fig-alignment(), caption: [Three checks on one message. SPF validates the envelope sender's domain against the connecting address; DKIM validates the signing domain; DMARC passes when either aligns with the `From` domain the reader sees.])
 
-These checks are no longer optional. Since February 2024 Gmail requires every sender to use SPF or DKIM, TLS and well-formed RFC 5322 messages and to keep reported spam below 0.3%; senders of more than 5,000 messages a day also need DMARC with alignment and one-click unsubscribe for marketing mail#s("gmail"). One-click unsubscribe, RFC 8058, is a `List-Unsubscribe` HTTPS URI plus a `List-Unsubscribe-Post` field, both covered by the DKIM signature#s("rfc8058").
+These checks are no longer optional. Since February 2024 Gmail requires every sender to personal Gmail accounts to use SPF or DKIM, TLS and well-formed RFC 5322 messages and to keep reported spam below 0.3%; senders of more than 5,000 messages a day need both SPF and DKIM, plus DMARC with alignment and one-click unsubscribe for marketing mail#s("gmail"). One-click unsubscribe, RFC 8058, is a `List-Unsubscribe` HTTPS URI plus a `List-Unsubscribe-Post` field, both covered by the DKIM signature#s("rfc8058").
 
 A typical deployment therefore looks like this: the application's domain publishes SPF and DMARC, delegates a DKIM selector and a return-path subdomain to the provider, and the provider signs and sends. The library's part is to produce well-formed content, let the operator control the envelope sender, and pass custom headers such as `List-Unsubscribe` through intact, which is what Correio does#s("d-deliv").
 
@@ -346,7 +346,7 @@ The caption's last sentence is the operational point. NIST says "Generating a ne
 
 A row that holds the answer lets every database reader sign in. Hashing helps for long tokens, which is why Phoenix stores a SHA-256 hash#s("phx-token"), but a six-digit code has only a million values and a plain hash can be reversed by trying them all. A *keyed* hash fixes this. Correio computes an HMAC#s("rfc2104") under an application secret over the challenge's bindings and the answer, each field prefixed with its length so no two lists encode alike, and stores only the result; "Raw answers are never persisted"#s("d-pwl"). A reader of the table cannot test codes without the key, and a verifier for one challenge, purpose or address is useless for another.
 
-#fig(fig-verifier(), caption: [The anatomy of a challenge. The identifier and link secret are random tokens. The store keeps an HMAC over length-prefixed bindings and the answer, never the answer itself.])
+#fig(fig-verifier(), caption: [The anatomy of a challenge. The identifier and link secret are random tokens. The store keeps an HMAC, keyed by the application, over the bindings and the answer, never the answer itself.])
 
 == Expiry, Binding and Enumeration
 

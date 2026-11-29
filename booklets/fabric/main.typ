@@ -258,7 +258,7 @@ Two questions must be answered separately: whether a given write may commit, and
 
 == A Typical Deployment
 
-An application using Fabric starts an HTTP client, a database pool and its approval verifier, then a supervised store and sweeper, and only then admits requests.#src(2) Requests start or reopen runs by stable id, so a retried request finds the run it began.#src(1) Approval requests reach a review interface and come back with a person's credential. Fabric ships an in-memory store for tests, a directory store for one host, and a backend port; production durability comes from a PostgreSQL adapter that holds records, revisions and leases, and the directory store does not promise durability across power loss.#src(1, 2)
+An application using Fabric starts an HTTP client, a database pool and its approval verifier, then a supervised store and sweeper, and only then admits requests.#src(2) Requests start or reopen runs by stable id, so a retried request finds the run it began.#src(1) Approval requests reach a review interface and come back with a person's credential. Fabric ships an in-memory store for tests, a directory store for one host, and a backend port; production durability comes from a PostgreSQL adapter that holds records, revisions and leases, and the directory store does not promise durability across power loss.#src(1, 2) The adapter is released separately: `fabric_postgres-v0.4.0` accepts only Fabric 0.5, and `fabric_postgres-v0.5.0` is the release for Fabric 0.6.#src(1, 49)
 
 #fig(fig-deploy(), caption: [A typical deployment. Every node runs the same application; the database is the only shared authority. A run is driven by whichever node holds its lease, and an idle run is driven by none.])
 
@@ -284,11 +284,13 @@ An uncertain effect blocks further dependent progress: an agent's next model tur
 
 == Three Ways Out
 
-Uncertainty ends only by evidence.#src(2, 9)
+Uncertainty ends by evidence, in one of three ways, or by an explicit decision to go on without it.#src(2, 9)
 
 - *A replay contract.* The application may declare that a tool is safe to start again — a read, or a write made idempotent with a key that stays the same across attempts. Neither a timeout nor a "read-only" label proves that; the declaration is the application's promise.
 - *Reconciliation.* A person or a reconciler checks the external system by the action's key and records the actual result, encoded exactly as the tool would have returned it. The body is never called again merely to find out whether it ran.
 - *Late settlement.* Some effects outlive their task, such as a workflow that compensates after cancellation. Such a tool can deliver its own result after it was stopped, as evidence for the same call; it never starts another effect.
+
+The exception is `tool.unconfirmed_reconciliation`, for when nobody can yet say what happened. The model reads that the effect may or may not have happened, and the run goes on without the answer. The open question passes to the application: it tracks the answer from there, and its policy must refuse a second call that would repeat the effect.#src(9)
 
 #codefile("recording what actually happened")[
 ```rust
@@ -303,11 +305,11 @@ fabric.reconcile(handle, uncertain.reference, content)
 
 Mainstream runtimes treat cancellation as a request. Go's `context` closes a `Done` channel when work should stop, and a cancel function does not wait for the work to stop;#src(35) .NET describes cooperative cancellation in which the listener decides how to respond.#src(36) On the BEAM a process can be killed outright, but killing the process that sent a request does not unsend it.
 
-Fabric's design keeps the claims apart: cancellation stops business continuation and keeps unresolved evidence open, and a local task exit or an accepted stop request does not claim the remote effect stopped.#src(2) A cancelled agent passes through a _stopping_ phase in which its tasks are stopped and late settlements are awaited, and it ends with any action past its fence still uncertain unless that action's late result arrived.#src(2, 8) Dropping a handle cancels nothing, because the run lives in the store.#src(1)
+Fabric's design keeps the claims apart: cancellation stops business continuation and keeps unresolved evidence open, and a local task exit or an accepted stop request does not claim the remote effect stopped.#src(2) A cancelled agent passes through a _stopping_ phase in which its tasks are stopped and late settlements are awaited, each only up to its tool's `settle_within` bound, and it ends with any action past its fence still uncertain unless that action's late result arrived.#src(2, 8) Dropping a handle cancels nothing, because the run lives in the store.#src(1)
 
-#fig(fig-stop-claims(), caption: [Four claims a stop can make, in increasing strength. Fabric records which one it has, closes business routing on the first, and keeps cleanup open until the last.])
+#fig(fig-stop-claims(), caption: [Four claims a stop can make, in increasing strength. Fabric records which one it has and closes business routing on the first. A stopping run waits for a tool's late settlement only up to its `settle_within` bound; an owned external job's cleanup stays open until terminal remote evidence arrives.])
 
-#keyidea(title: "Novel in Fabric")[An effect that may have happened is a state of its own, neither error nor success. It blocks dependent progress, survives cancellation and restart, and ends only by evidence: a declared replay, a reconciliation, or the tool's own late result.]
+#keyidea(title: "Novel in Fabric")[An effect that may have happened is a state of its own, neither error nor success. It blocks dependent progress, survives cancellation and restart, and ends by evidence: a declared replay, a reconciliation, or the tool's own late result. An unconfirmed reconciliation lets the run go on without it, and hands the open question to the application.]
 
 // ═════════════════════════════════════════════════════════════
 = Recovery
@@ -339,7 +341,7 @@ Recovery has a latency — lease expiry plus the sweeper's scan plus earlier wor
 
 #opening[An agent runtime is easy to describe as a loop and hard to build as a system. The loop settles almost nothing. Each chapter of this booklet found the same answer to a different question: the things that make an agent safe live outside the model, in code and records it cannot reach.]
 
-Fabric sorts what an agent produces into three kinds. The model produces _proposals_: tool calls, routes, answers, decoded against typed codecs and never trusted to authorize themselves. The application produces _decisions_: a policy for every call; an approval tied to one question and re-decided when used; a handover that ends a run at a call belonging elsewhere. The world produces _evidence_: a committed result, a reconciliation, a late settlement. Execution advances only when a decision is committed and, past a fence, only when evidence has arrived.
+Fabric sorts what an agent produces into three kinds. The model produces _proposals_: tool calls, routes, answers, decoded against typed codecs and never trusted to authorize themselves. The application produces _decisions_: a policy for every call; an approval tied to one question and re-decided when used; a handover that ends a run at a call belonging elsewhere. The world produces _evidence_: a committed result, a reconciliation, a late settlement. Execution advances only when a decision is committed and, past a fence, only when evidence has arrived or the application has explicitly taken the open question over.
 
 Most of the mechanisms are old: compare-and-set, leases and fencing tokens, idempotency keys, complete mediation. Fabric's contribution is to apply them to a loop whose control flow a model chooses — and to add two ideas of its own: the uncertain effect as a first-class state, and the handover as a way to end a run at a call that is not the agent's to make.
 
@@ -354,7 +356,7 @@ The questions travel to any other framework. When the step limit is reached, wha
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Entries 1–10 are Fabric's own documents at version 0.6.0; entries 11–48 are papers, specifications, documentation and a reference implementation. Bracketed numbers in the text, such as #src(2), point to them.
+  Entries 1–10 are Fabric's own documents at version 0.6.0; entries 11–48 are papers, specifications, documentation and a reference implementation; entry 49 is the PostgreSQL adapter's README at release `fabric_postgres-v0.5.0` (commit 9df0398). Bracketed numbers in the text, such as #src(2), point to them.
 ]
 
 #let gh = "https://github.com/gleam-dream/fabric/blob/main/"
@@ -407,6 +409,7 @@ The questions travel to any other framework. When the step limit is reached, wha
   ("The Protection of Information in Computer Systems", "Saltzer and Schroeder, Proceedings of the IEEE 63(9), 1975", "https://web.mit.edu/Saltzer/www/publications/protection/"),
   ("CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition", "MITRE", "https://cwe.mitre.org/data/definitions/367.html"),
   ("BeamWeaver", "caudena/beam_weaver on GitHub", "https://github.com/caudena/beam_weaver"),
+  ("Fabric PostgreSQL adapter README, release fabric_postgres-v0.5.0", "gleam-dream/fabric on GitHub", "https://github.com/gleam-dream/fabric/blob/9df0398a4cf335cd9582d500dd413885c0ae3ead/integrations/fabric_postgres/README.md"),
 )
 
 #{

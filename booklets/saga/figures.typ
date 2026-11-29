@@ -385,7 +385,7 @@
     node-inset: 0pt,
     edge-stroke: 0.6pt + slate,
     node((0, 0), q[Did the attempt crash, time out, or\ return an error `unknown_when` names?], name: <q0>),
-    node((1.3, 0), r("Known failure", "decider, or Failed + rollback", navy), name: <known>),
+    node((1.3, 0), r("Known failure", "no decider: Failed + rollback", navy), name: <known>),
     node((0, 1), q[Did a `compensate` decider\ return a decision?], name: <q1>),
     node((1.3, 1), r("Decision applies", "Abort rolls back · Hold holds", gold), name: <dec>),
     node((0, 2), q[Which `on_unknown` policy\ does the step carry?], name: <q2>),
@@ -393,6 +393,7 @@
     node((0.7, 3), r("RollBack", "Failed · known steps undone", heal), name: <rb>),
     edge(<q0>, <known>, "-|>", label: no, label-side: left),
     edge(<q0>, <q1>, "-|>", label: yes, label-side: right),
+    edge(<known>, <q1>, "-|>", label: el("decider"), label-side: right, label-pos: 0.45),
     edge(<q1>, <dec>, "-|>", label: yes, label-side: left),
     edge(<q1>, <q2>, "-|>", label: no, label-side: right),
     edge(<q2>, <rec>, "-|>"),
@@ -405,7 +406,7 @@
   let rows = (
     ("Completed", "output", "every action returned a result", "heal"),
     ("CompletedWithUnknownEffects", "output + unknown effects", "output reached; an earlier action may have acted", "sup"),
-    ("Failed", "cause + settlement", "stopped; known completions undone", "ok"),
+    ("Failed", "cause + settlement", "stopped; rollback attempted; inspect settlement", "ok"),
     ("Cancelled", "reason + settlement", "stopped by request or owner exit", "ok"),
     ("Unresolved", "step + failure + settlement", "held; nothing undone", "crash"),
   )

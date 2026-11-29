@@ -193,13 +193,13 @@ Expiry solves the dead worker, not the slow one. A worker paused by garbage coll
 
 #fig(fig-stale-writer(), caption: [A paused writer meets a fence. Node A's lease lapses while it is paused, and recovery moves the job on under a new epoch. When A wakes and acknowledges under the old epoch, its update matches no row.])
 
-Grind's fencing token is the *attempt fence*: the job, a fresh attempt identifier and epoch on every claim, the owner including the runtime's incarnation, and a lease checked against the database's clock.#src(34) The check is part of the `WHERE` clause of every write the attempt makes, so it happens inside the write, where no pause can separate the two. A write that matches no row had no authority, whatever the process believed. The retry counter is deliberately not part of the fence: it can be refunded and repeat, so it can never prove ownership.#src(33)
+Grind's fencing token is the *attempt fence*: the job, a fresh attempt identifier and epoch on every claim, the owner including the runtime's incarnation, and a lease checked against the database's clock.#src(34) The check is part of the `WHERE` clause of every write Grind makes for the attempt, its renewals and its acknowledgement, so it happens inside the write, where no pause can separate the two. A write that matches no row had no authority, whatever the process believed. The retry counter is deliberately not part of the fence: it can be refunded and repeat, so it can never prove ownership.#src(33)
 
-#fig(fig-fence(), caption: [The anatomy of an attempt fence. Every write the attempt makes is conditional on all four facts, evaluated by the database in the statement that writes.])
+#fig(fig-fence(), caption: [The anatomy of an attempt fence. Every write Grind makes for the attempt is conditional on all four facts, evaluated by the database in the statement that writes.])
 
 The same discipline governs the acknowledgement. A handler's return value is only a proposal; the job's outcome is whatever the fenced acknowledgement commits. If the acknowledgement fails or its reply is lost, Grind retries the same acknowledgement, never the handler, and a receipt lets a retry find the result of an earlier commit.#src(33)
 
-When a renewal finds that its lease is gone, Grind stops the handler, since nothing it writes can commit any more. That narrows the window in which two attempts of one job run at once without closing it: a node cut off from the database cannot learn that its lease has lapsed.#src(33)
+The fence covers only Grind's own record of the attempt. A handler's queries through `worker.connection` commit on their own, so a stale handler's writes to application tables still land; its effects need their own idempotency or fencing.#src(39) When a renewal finds that its lease is gone, Grind stops the handler, since its acknowledgement can no longer commit. That narrows the window in which two attempts of one job run at once without closing it: a node cut off from the database cannot learn that its lease has lapsed.#src(33)
 
 #keyidea[A lease says when a claim ends. A fence makes sure a claim that has ended cannot write. Retry the write, never the work.]
 
@@ -293,7 +293,7 @@ Three ideas make the hand-over reliable.
 - *Take, then try.* A settlement first commits a statement that moves the job's due time later, and only then runs the function. A crash or a lost connection during the try leaves the job due later rather than at once, so one failing job cannot starve the rest; the delay doubles with each try.#src(36, 33)
 - *One transaction.* The function's own writes, the attributed decision and the change to the job commit together or not at all. If an operator and a settlement race, the first to commit decides.#src(36, 33)
 
-#fig(fig-settlement-tx(), caption: [What one settlement try commits. Grind's checks, the application's writes, an optional follow-up job and the attributed decision share one transaction; any failure inside it leaves the job uncertain and due again.])
+#fig(fig-settlement-tx(), caption: [What one settlement try commits. Grind's checks, the application's writes, an optional follow-up job and the attributed decision share one transaction; any failure inside it leaves the job uncertain and due again. A replay authorised while a cancellation is pending is declined instead: its writes roll back and the job waits for an operator, with no further try.])
 
 The function may run more than once for one abandonment, so it must make only database writes. An effect that should happen after the decision, a notification or an outside call, is a follow-up job admitted in the same transaction: it commits with the decision and then runs with a job's ordinary at-least-once delivery. The design weighed an after-commit hook instead and rejected it: an in-process hook is lost if the node dies between commit and call, and a durable one would be a second delivery mechanism inside the job runner, duplicating what a job already is.#src(36)
 

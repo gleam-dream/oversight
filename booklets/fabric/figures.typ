@@ -379,17 +379,17 @@
 #let fig-stop-claims() = cetz.canvas(length: 1cm, {
   import cetz.draw: *
   let rows = (
-    ("Local task stopped", "the BEAM process is gone", "not that the request was never sent"),
-    ("Stop request accepted", "the remote service took the request", "not that the job stopped"),
-    ("Settlement arrived", "the tool's own late result, once", "definite or still uncertain"),
-    ("Terminal remote evidence", "stopped, completed or failed", "cleanup can end"),
+    ("Local task stopped", "the BEAM process is gone", "does not prove: the request was never sent"),
+    ("Stop request accepted", "the remote service took the request", "does not prove: the job stopped"),
+    ("Settlement arrived", "the tool's own late result, once", "may still be uncertain; waited for only up to settle_within"),
+    ("Terminal remote evidence", "stopped, completed or failed", "an owned external job's cleanup can end"),
   )
   for (i, (a, b, c)) in rows.enumerate() {
     let y = 2.85 - i * 0.8
     let st = if i == 3 { "heal" } else if i == 2 { "sup" } else { "crash" }
     rbox((1.5, y), 2.9, 0.5, st, a, size: 5.3pt)
     content((3.15, y + 0.11), t("proves: " + b, size: 4.9pt, fill: ink), anchor: "west")
-    content((3.15, y - 0.13), ti("does not prove: " + c, size: 4.9pt, fill: if i == 3 { heal } else { crash }), anchor: "west")
+    content((3.15, y - 0.13), ti(c, size: 4.9pt, fill: if i == 3 { heal } else { crash }), anchor: "west")
   }
 })
 

@@ -372,13 +372,14 @@
     text(font: mono, size: 4.9pt, fill: ink, body)
   }))
   let arrow = align(center + horizon, text(fill: gold, size: 9pt)[→])
+  let back = align(center + horizon, text(fill: gold, size: 9pt)[←])
   grid(columns: (1fr, 8pt, 1fr, 8pt, 1fr), row-gutter: 6pt, align: horizon,
     sc(1, "the caller's codec", [name: string\ nickname: #hl[optional] string], c: navy), arrow,
     sc(2, "strict schema sent", [required: [name, nickname]\ nickname: anyOf [\ #h(6pt)#hl[{type: null}], {type: string}]]), arrow,
     sc(3, "the model answers", [{"name": "Ada",\ #h(3pt)"nickname": #hl(c: crash)[null]}], c: slate),
     [], [], [], [], align(center, text(fill: gold, size: 9pt)[↓]),
-    sc(6, "decoded value", [Person(name: "Ada",\ #h(3pt)nickname: #hl(c: heal)[None])], c: heal), arrow,
-    sc(5, "Answer.text", [{"name":"Ada"}\ #text(font: sans, size: 4.8pt, fill: slate)[the cleaned JSON, which\ the same codec decodes]], c: heal), arrow,
+    sc(6, "decoded value", [Person(name: "Ada",\ #h(3pt)nickname: #hl(c: heal)[None])], c: heal), back,
+    sc(5, "Answer.text", [{"name":"Ada"}\ #text(font: sans, size: 4.8pt, fill: slate)[the cleaned JSON, which\ the same codec decodes]], c: heal), back,
     sc(4, "cleaned before validation", [null where the field is optional\ and not nullable: removed\ → {"name": "Ada"}], c: heal),
   )
 }

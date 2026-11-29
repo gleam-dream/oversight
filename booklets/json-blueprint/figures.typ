@@ -217,7 +217,7 @@
   // Number: arbitrary, arrow off the axis
   let y = 3.3 - 4 * 0.62
   content((x0 - 0.15, y + 0.08), tb("codec.number() · Number"), anchor: "east")
-  content((x0 - 0.15, y - 0.14), ti("exact; parse limit 800 digits", size: 4.8pt), anchor: "east")
+  content((x0 - 0.15, y - 0.14), ti("exact; bounded by document bytes", size: 4.8pt), anchor: "east")
   rect((x0, y - 0.18), (X(25.3), y + 0.18), fill: gold.transparentize(25%), stroke: none)
   line((X(25.3), y), (X(26.2), y), stroke: 1.2pt + gold, mark: (end: "stealth", fill: gold, scale: 0.5))
   // axis

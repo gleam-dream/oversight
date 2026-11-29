@@ -210,7 +210,7 @@ The remaining parameters each bind one message to one context.
     [Redirect manipulation], [registers a near-match redirect URI], [exact string matching],
   ))
 
-Hellhound sends all of them on every login and requires S256, and a login may choose its redirect URI only from a list fixed at configuration, compared by exact string equality#cite("design"). In production that exactness has a practical edge: a reverse proxy in front of the application must preserve the public scheme, host and path, or the callback address no longer matches the registered one#cite("design").
+Hellhound sends `state`, a PKCE challenge and `nonce` on every login and requires S256. It checks an `iss` the provider returns whenever one is present, and requires it when the provider advertises support or the application configures it to; by default a provider that does not advertise support may omit it#cite("config", "design"). A login may choose its redirect URI only from a list fixed at configuration, compared by exact string equality#cite("design"). In production that exactness has a practical edge: a reverse proxy in front of the application must preserve the public scheme, host and path, or the callback address no longer matches the registered one#cite("design").
 
 #keyidea[Each parameter binds one thing: `state` the callback to a browser, PKCE the code to its requester, `nonce` the ID token to the request, `iss` the response to a provider. Remove one and its attack returns.]
 

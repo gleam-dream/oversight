@@ -162,7 +162,7 @@ Three things follow from building the graph out of values. A cycle cannot be wri
 
 In Saga, *compensation* is the decision taken about a failed attempt of a step. A decider sees the input, why the attempt failed and how many attempts remain, and chooses: retry (optionally after a delay), continue with a replacement output, abort and roll back, or *hold*, ending the run unresolved without undoing anything.#src(29, 22) *Undo* is the action that reverses a step known to have completed, given its input and its output.#src(29) Reactor draws the same line between a step's `compensate` callback, called when its run fails, and its `undo` callback, called when a later step fails.#src(16)
 
-Retrying is the most common recovery and the most dangerous. Temporal retries a failed activity by default with no limit, doubling the interval from one second, and recommends idempotent activities "so retries can be processed without duplicate side effects".#src(10, 9) Step Functions attaches retriers to states, three attempts by default, with `Catch` fallbacks once they run out.#src(12) Saga makes every retry an explicit decision with a finite attempt budget, so every run has a bounded worst case.#src(22)
+Retrying is the most common recovery and the most dangerous. Temporal retries a failed activity by default with no limit, doubling the interval from one second, and recommends idempotent activities "so retries can be processed without duplicate side effects".#src(10, 9) Step Functions attaches retriers to states, three attempts by default, with `Catch` fallbacks once they run out.#src(12) Saga makes every retry an explicit decision with a finite attempt budget, so while attempts keep a finite timeout, as they do by default, every run has a bounded worst case. An attempt timeout lifted to `Infinity` with no run deadline leaves a run unbounded.#src(22)
 
 #antipattern(
   [Retrying every failure of a step that charges money or sends a message, because "it usually works the second time".],
@@ -262,13 +262,14 @@ saga.effect("post", post)
 |> durable.recoverable(version: "1", input: text, output: text,
   resolve: fn(operation, _key) {
     case recorded_posting(operation) {
-      Ok(receipt) -> durable.Completed(receipt)
-      Error(Nil) -> durable.NotSent
+      Ok(Some(receipt)) -> durable.Completed(receipt)
+      Ok(None) -> durable.NotSent
+      Error(_) -> durable.MaybeSent
     }
   })
 ```
 
-The canonical case is a local database write. A posting commits in the application's own transaction, and the runner is lost before Saga records it. Sharing a database does not make the two writes atomic, and a missing checkpoint is never evidence that the posting rolled back; the resolver reads the posting record and restores the result, so the posting is not repeated.#src(28) Garcia-Molina and Salem left a stuck saga pending for manual repair;#src(1) Saga reaches the same place with a typed, listable suspension.
+The canonical case is a local database write. A posting commits in the application's own transaction, and the runner is lost before Saga records it. Sharing a database does not make the two writes atomic, and a missing checkpoint is never evidence that the posting rolled back; the resolver reads the posting record and restores the result, so the posting is not repeated.#src(28) It answers `NotSent` only when the read proves the posting never committed; a read that fails proves nothing, so it answers `MaybeSent`. Garcia-Molina and Salem left a stuck saga pending for manual repair;#src(1) Saga reaches the same place with a typed, listable suspension.
 
 #antipattern(
   [Letting a job queue redeliver a durable workflow and treating the redelivery as permission to resubmit the payment.],

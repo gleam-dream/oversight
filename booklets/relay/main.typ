@@ -119,9 +119,9 @@ MCP narrows the envelope. Ids are strings or integers, never null, and must not 
 
 == Who an answer belongs to
 
-The id is a label chosen by the client, valid only while its request is open. Two clients may both use id `1`; one client may reuse `1` once its first request is answered or abandoned; and MCP's own retry pattern sends one logical operation under several ids#src(17). A server that runs requests concurrently and routes answers by id has a race: if request A with id 7 is cancelled and request B arrives with id 7, A's late answer can be written as B's response, and nothing in the envelope reveals the mistake.
+The id is a label chosen by the client, valid only while its request is open. Two clients may both use id `1`; one client may reuse `1` once it has received the answer to its first request#src(16); and MCP's own retry pattern sends one logical operation under several ids#src(17). Cancelling or abandoning a request does not free its id, but a server cannot assume every client obeys that rule. A server that runs requests concurrently and routes answers by id has a race with a client that breaks it: if request A with id 7 is cancelled and request B arrives with id 7 before A's answer, A's late answer can be written as B's response, and nothing in the envelope reveals the mistake.
 
-#fig(fig-id-alias(), caption: [Why a wire id cannot own execution. Routing by id lets a late completion answer a request that reused the id; routing by an identity the server allocates keeps every answer with its own request.])
+#fig(fig-id-alias(), caption: [Why a wire id cannot own execution. Routing by id lets a late completion answer a request that reused the id too early, which a conforming client never does; routing by an identity the server allocates keeps every answer with its own request even when a peer breaks the rule.])
 
 Relay states the fix as an invariant: wire ids never own execution#src(15). Each inbound message gets a fresh, server-allocated _exchange_ that records where its answer may go, and each admitted piece of handler work gets its own identity. Once an exchange has answered, or been closed by cancellation, it swallows any later output, so a slow handler cannot answer a request that is no longer its own#src(15). The client's id is echoed and nothing more.
 
@@ -135,7 +135,7 @@ The `2026-07-28` revision removed the handshake and the sessions#src(10). MCP is
 
 Statelessness also helps intermediaries. Every HTTP request mirrors its protocol version, method and tool or resource name into headers (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`), so gateways and load balancers can route without parsing JSON; the server must refuse any request whose headers disagree with its body, with HTTP 400 and −32020, because a gateway applying policy to the header while the server executes the body is exactly the confusion an attacker wants#src(18).
 
-#keyidea[Statelessness moves the agreement from the connection into the message. Any replica can serve any request, and state that must persist becomes an explicit, authorized handle.]
+#keyidea[Statelessness moves the agreement from the connection into the message. Any replica that shares the keys protecting client-held state can serve any request, and state that must persist becomes an explicit, authorized handle.]
 
 Relay implements only the modern revision. It keeps the legacy handshake as a separate strategy in its design rather than a mode of the same state machine, because grafting a session onto stateless requests would invent prerequisites the new revision deliberately removed; that strategy is designed but not built#src(15).
 
@@ -201,13 +201,13 @@ A server that needs more information _answers_ the original request with an `Inp
 
 #fig(fig-mrtr(), caption: [One tool call in two rounds. The first round ends with an input request and signed state; the client asks the user, then repeats the call with a new id, the answers and the state. No server process remembers the first round.])
 
-The pattern keeps servers stateless: whatever the second round needs from the first travels in `requestState`, which the client returns unread. Any replica can finish the call.
+The pattern keeps servers stateless: whatever the second round needs from the first travels in `requestState`, which the client returns unread. Any replica that holds the key protecting that state can finish the call.
 
 == Client-held state must be signed
 
 State that passes through the client is attacker-controlled input. The specification requires servers to protect its integrity, with an HMAC or authenticated encryption, whenever it influences authorization or business logic, and recommends binding into it the authenticated principal, a short expiry and a digest of the originating request; even then, state is not single-use unless the server enforces that#src(17). A message authentication code works because only the key holder can produce a valid tag: the server appends HMAC(key, payload) to what it hands out and recomputes it on return, so any edit makes the tags disagree.
 
-The same idea secures pagination. A listing that has more items returns a `nextCursor`, which the client sends back to get the next page#src(11)\; in a stateless protocol the cursor is client-held state too. Relay signs both its cursors and its request state with an HMAC under a random server key, binding each to the listing or operation it belongs to, so a forged cursor or a state carried from one tool to another is refused#src(15). Its design is candid that the state does not yet bind the caller's principal; an application whose second round authorizes something should check the principal again on that round#src(15).
+The same idea secures pagination. A listing that has more items returns a `nextCursor`, which the client sends back to get the next page#src(11)\; in a stateless protocol the cursor is client-held state too. Relay signs both its cursors and its request state with an HMAC under a random server key, binding each to the listing or operation it belongs to, so a forged cursor or a state carried from one tool to another is refused#src(15). Each `server.new` makes its own key and Relay 0.3.0 offers no way to set one, so replicas are interchangeable only when they serve the same `Server` value; a server built separately refuses another's cursors and state#src(15). Its design is candid that the state does not yet bind the caller's principal; an application whose second round authorizes something should check the principal again on that round#src(15).
 
 On the client, Relay returns `InputRequired` with an opaque continuation that remembers the client, the tool, the arguments and the state; the application answers each request and resumes. Because the continuation keeps its origin, answers cannot be redirected to another tool#src(15).
 
@@ -245,9 +245,9 @@ Relay binds to the loopback address by default, checks `Host` and `Origin` again
 
 == Deployment shapes
 
-Three shapes cover most deployments. A _local tool process_ is spawned by a desktop or IDE host over stdio and trusts its parent. A _remote endpoint_ sits behind TLS and often a gateway, is protected by OAuth, and runs as several stateless replicas, which `2026-07-28` makes straightforward. A _mounted endpoint_ lives inside an existing web application's router, sharing its login, tenants and data; Relay supports this by letting the application build a native context for each request, such as a tenant or principal, which every handler then receives#src(14).
+Three shapes cover most deployments. A _local tool process_ is spawned by a desktop or IDE host over stdio and trusts its parent. A _remote endpoint_ sits behind TLS and often a gateway, is protected by OAuth, and runs as several stateless replicas, which `2026-07-28` makes straightforward as long as they share the key that signs client-held state. A _mounted endpoint_ lives inside an existing web application's router, sharing its login, tenants and data; Relay supports this by letting the application build a native context for each request, such as a tenant or principal, which every handler then receives#src(14).
 
-#fig(fig-deployment(), caption: [Three common deployments. A local child trusts its parent; a remote endpoint scales as stateless replicas behind a gateway and an authorization server; a mounted endpoint shares an application's routing and identity.], placement: none)
+#fig(fig-deployment(), caption: [Three common deployments. A local child trusts its parent; a remote endpoint scales as stateless replicas sharing one signing key behind a gateway and an authorization server; a mounted endpoint shares an application's routing and identity.], placement: none)
 
 What goes wrong in production is mostly about boundaries: a stdio server that prints debug output and corrupts its own stream; a gateway that routes on headers the server never checks; an endpoint opened to the network without authentication; a long-running tool call killed by a proxy timeout while the work goes on. The next two chapters take up the last of these, and authorization.
 
@@ -364,7 +364,7 @@ For an engineer reading any MCP library, those boundaries make a checklist. Can 
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Bracketed numbers in the text, such as #src(1), point to these works. Relay's own documents are linked at the commit this booklet describes.
+  Bracketed numbers in the text, such as #src(1), point to these works. Relay's own documents are linked at commit `2491ebb`, the 0.3.0 release this booklet describes.
 ]
 
 #let works = (
@@ -381,8 +381,8 @@ For an engineer reading any MCP library, those boundaries make a checklist. Can 
   ("Tools", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/server/tools"),
   ("Resources", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/server/resources"),
   ("Prompts", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/server/prompts"),
-  ("Relay README", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/main/README.md"),
-  ("Relay design layer: typed MCP exchanges", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/main/docs/design/design.typ"),
+  ("Relay README", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/README.md"),
+  ("Relay design layer: typed MCP exchanges", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/design/design.typ"),
   ("Base Protocol overview", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic"),
   ("Multi Round-Trip Requests", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr"),
   ("Transports: Streamable HTTP", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http"),
@@ -390,23 +390,23 @@ For an engineer reading any MCP library, those boundaries make a checklist. Can 
   ("Package mcp: AddTool", "Go SDK for MCP, pkg.go.dev", "https://pkg.go.dev/github.com/modelcontextprotocol/go-sdk/mcp"),
   ("Tools", "FastMCP documentation", "https://gofastmcp.com/servers/tools"),
   ("Calling tools", "MCP TypeScript SDK v2 documentation", "https://ts.sdk.modelcontextprotocol.io/v2/clients/calling.html"),
-  ("Decision record: reuse native definitions and admit schemas explicitly", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/main/docs/adr/0002-reuse-definitions-and-finite-schema-admission.md"),
+  ("Decision record: reuse native definitions and admit schemas explicitly", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0002-reuse-definitions-and-finite-schema-admission.md"),
   ("Transports: stdio", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio"),
   ("Authorization", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"),
   ("HTML Living Standard: Server-sent events", "WHATWG", "https://html.spec.whatwg.org/multipage/server-sent-events.html"),
   ("Subscriptions", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions"),
   ("Cancellation", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation"),
   ("Progress", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress"),
-  ("Decision record: own admission and execution under one deadline", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/main/docs/adr/0010-own-admission-and-execution-under-one-deadline.md"),
+  ("Decision record: own admission and execution under one deadline", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0010-own-admission-and-execution-under-one-deadline.md"),
   ("The Idempotency-Key HTTP Header Field", "IETF HTTPAPI Working Group, Internet-Draft", "https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/"),
-  ("Decision record: preserve delivery evidence and application composition", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/main/docs/adr/0005-preserve-evidence-and-application-composition.md"),
+  ("Decision record: preserve delivery evidence and application composition", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0005-preserve-evidence-and-application-composition.md"),
   ("RFC 9728: OAuth 2.0 Protected Resource Metadata", "IETF, April 2025", "https://datatracker.ietf.org/doc/html/rfc9728"),
   ("RFC 8414: OAuth 2.0 Authorization Server Metadata", "IETF, June 2018", "https://datatracker.ietf.org/doc/html/rfc8414"),
   ("RFC 7636: Proof Key for Code Exchange by OAuth Public Clients", "IETF, September 2015", "https://datatracker.ietf.org/doc/html/rfc7636"),
   ("The OAuth 2.1 Authorization Framework, draft 13", "IETF, 28 May 2025", "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13"),
   ("RFC 8707: Resource Indicators for OAuth 2.0", "IETF, February 2020", "https://datatracker.ietf.org/doc/html/rfc8707"),
   ("RFC 6750: Bearer Token Usage", "IETF, October 2012", "https://datatracker.ietf.org/doc/html/rfc6750"),
-  ("Decision record: separate verification, admission and tool policy", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/main/docs/adr/0004-separate-verification-admission-and-policy.md"),
+  ("Decision record: separate verification, admission and tool policy", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0004-separate-verification-admission-and-policy.md"),
 )
 
 #{

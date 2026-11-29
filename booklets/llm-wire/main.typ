@@ -6,7 +6,7 @@
   short-title: "The Model Call")
 
 // ── Works, cited by key ──────────────────────────────────────
-#let gh = "https://github.com/gleam-dream/llm_wire/blob/main/"
+#let gh = "https://github.com/gleam-dream/llm_wire/blob/38b8198949c825aa13696c3138fd6705619b3684/"
 #let works = (
   ("vaswani", "Attention Is All You Need", "Vaswani et al., arXiv 2017", "https://arxiv.org/abs/1706.03762"),
   ("sennrich", "Neural Machine Translation of Rare Words with Subword Units", "Sennrich, Haddow, Birch, ACL 2016", "https://arxiv.org/abs/1508.07909"),
@@ -427,7 +427,7 @@ LLM Wire is one consistent answer to these rules on the BEAM, and it adds a few 
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Specifications, papers and documentation were read in November 2026; provider documentation changes often. LLM Wire's README, design documents and decision records are cited at the commit described.
+  Specifications, papers and documentation were read in November 2026; provider documentation changes often. LLM Wire's README, design documents and decision records are cited at commit `38b8198`, the 0.3.0 release described.
 ]
 
 #{

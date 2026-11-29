@@ -507,7 +507,7 @@
   content((7.45, 1.25), t("exhausted:  []", size: 4.7pt), anchor: "west")
   content((7.45, 1.0), t("unused:     [exchange 1, exchange 2]", size: 4.7pt), anchor: "west")
   content((7.45, 0.75), t("dropped:    0", size: 4.7pt), anchor: "west")
-  content((7.45, 0.45), ti("the test fails even if the code swallowed the error", size: 4.5pt), anchor: "west")
+  content((7.45, 0.45), ti("assert a clean verdict to fail the test", size: 4.5pt), anchor: "west")
 })
 
 #let fig-recording() = cetz.canvas(length: 1cm, {

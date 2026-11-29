@@ -157,7 +157,7 @@
     ("4", "suggests one", "Ask(eligible)", "a card is shown; nothing happens without a verdict"),
     ("5", "executes that suggestion if the human approves", "Ask + decide(Approve)", "release runs in the verdict's own transaction"),
     ("6", "allows the human a restricted time to veto before automatic execution", "Proceed(Never, Some(hold))", "held; withdraw_as until the hold ends"),
-    ("7", "executes automatically, then necessarily informs humans", "Proceed(PerCent(n), None)", "released; n in 100 sampled for review"),
+    ("7", "executes automatically, then necessarily informs humans", "Proceed(PerCent(n), None)", "released; n in 100 sampled for review; no one is notified"),
     ("8–9", "informs after execution only if asked, or if it decides to", "Proceed(Never, None)", "released; the record answers when asked"),
   )
   for (i, (lvl, desc, code, note)) in rows.enumerate() {
@@ -426,7 +426,7 @@
   content((xd + 0.3, 2.2), t("bound to its showing: refused, OutputChanged", size: 4.8pt, fill: heal), anchor: "west")
   msg(xa, xd, 1.55, "open again → opened #6, output 999", c: heal)
   msg(xa, xd, 1.05, "decide(Approve) on #6 → counts for 999", c: heal)
-  content((xd + 0.25, 1.05), t("one more approval of 999 is still needed", size: 4.8pt, fill: slate), anchor: "west")
+  content((xd + 0.25, 1.05), t("with Bia's correction, two approvals of 999: accepted", size: 4.8pt, fill: heal), anchor: "west")
 })
 
 

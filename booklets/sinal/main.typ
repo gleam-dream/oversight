@@ -266,7 +266,7 @@ Detaching likewise names one particular registration, so a stale handle cannot r
 
 Dapper made the span the unit of tracing.#src(11) OpenTelemetry standardized its shape: a name, start and end timestamps, attributes, events, the parent span's identifier, and a span context with a 16-byte trace id and an 8-byte span id that must propagate to children and across process boundaries.#src(4) The BEAM's `telemetry` has a smaller protocol: a span "will generate a start event and a stop or exception event", with durations from a monotonic clock, a span context added to the metadata, and the original error re-raised on failure.#src(1, 2)
 
-#fig(fig-span(), caption: [The span protocol. The producer reads the clock and creates a fresh context, emits start, runs the work, and emits exactly one terminal event: stop with the duration and stop metadata, or exception with the start metadata and the exception, followed by the re-raise.])
+#fig(fig-span(), caption: [The span protocol. The producer reads the clock and creates a fresh context, emits start, runs the work, and emits at most one terminal event: stop with the duration and stop metadata when the work returns, or exception with the start metadata and the exception, followed by the re-raise, when it raises a catchable exception. A producer killed after start emits neither.])
 
 Sinal gives the protocol types: start metadata, extra stop measurements and stop metadata each have a codec, and the work returns its result together with what the stop event should record.
 

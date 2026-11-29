@@ -227,7 +227,7 @@
   // opportunistic branch
   rect((0.25, 2.55), (10.85, 1.3), radius: 0.08, fill: crash-soft.transparentize(40%), stroke: none)
   content((0.35, 2.48), tb("Opportunistic client", size: 5.3pt, fill: crash), anchor: "north-west")
-  msg(xc, xm, 2.0, "AUTH PLAIN dXNlcjpwYXNz", c: crash)
+  msg(xc, xm, 2.0, "AUTH PLAIN AHVzZXIAcGFzcw==", c: crash)
   msg(xm, xs, 2.0, "AUTH PLAIN …", c: crash)
   content((xc + 0.1, 1.45), t("no TLS offered, so it continues in cleartext:", size: 4.8pt, fill: crash), anchor: "west")
   content((xm + 0.3, 1.45), t("password and message are readable on path", size: 4.8pt, fill: crash), anchor: "west")
@@ -459,31 +459,31 @@
   // HMAC
   content((0.1, 2.1), tb("The verifier that the store keeps instead of the answer", size: 5.6pt, fill: heal), anchor: "west")
   let fields = (
-    ("fixed version label", "domain", 2.65),
     ("example-app", "scope", 1.45),
     ("login", "purpose", 0.85),
-    ("id (43)", "challenge", 1.05),
+    ("challenge id", "challenge", 1.4),
     ("alice@example.com", "destination", 2.15),
-    ("answer", "secret", 0.95),
   )
   let x = 0.1
   for (val, lab, w) in fields {
-    let secret = lab == "secret"
-    rect((x, 1.2), (x + 0.22, 1.6), fill: gold-soft, stroke: 0.4pt + gold)
-    content((x + 0.11, 1.4), tm("n", size: 4.8pt, fill: gold.darken(20%)))
-    rect((x + 0.22, 1.2), (x + w, 1.6), fill: if secret { crash-soft } else { paper }, stroke: 0.4pt + if secret { crash } else { slate })
-    content((x + 0.22 + (w - 0.22) / 2, 1.4), tm(val, size: 4.8pt, fill: if secret { crash } else { ink }))
+    rect((x, 1.2), (x + w, 1.6), fill: paper, stroke: 0.4pt + slate)
+    content((x + w / 2, 1.4), tm(val, size: 4.8pt, fill: ink))
     content((x + w / 2, 1.12), t(lab, size: 4.8pt, fill: slate), anchor: "north")
-    x += w + 0.05
+    x += w + 0.08
   }
-  content((0.1, 0.72), t("each field is preceded by its byte length as a 32-bit integer, so no two field lists encode alike", size: 4.8pt, fill: gold.darken(15%)), anchor: "west")
-  // key and hmac
-  card((1.2, 0.0), 2.2, 0.5, "application key", sub: "32–4096 random bytes", state: "sup")
+  content((x / 2, 0.82), t("the bindings: what this challenge is for", size: 4.8pt, fill: slate), anchor: "north")
+  // the answer, kept apart from the bindings
+  rect((x + 0.4, 1.2), (x + 1.4, 1.6), fill: crash-soft, stroke: 0.4pt + crash)
+  content((x + 0.9, 1.4), tm("answer", size: 4.8pt, fill: crash))
+  content((x + 0.9, 1.12), t("secret", size: 4.8pt, fill: slate), anchor: "north")
+  arr((x + 0.8, 0.85), (5.85, 0.3), c: crash)
+  // key and HMAC
+  card((1.2, 0.0), 2.2, 0.5, "application key", state: "sup")
   card((5.0, 0.0), 2.0, 0.5, "HMAC-SHA-256", state: "dark")
   arr((2.32, 0.0), (3.98, 0.0), c: gold)
   arr((5.0, 0.62), (5.0, 0.27), c: slate)
   arr((6.02, 0.0), (6.95, 0.0), c: heal)
-  content((7.0, 0.1), tm("64 hex characters", size: 5.2pt, fill: heal), anchor: "west")
+  content((7.0, 0.1), tb("stored verifier", size: 5.2pt, fill: heal), anchor: "west")
   content((7.0, -0.16), t("the row stores this; the answer is never persisted", size: 4.8pt, fill: heal), anchor: "west")
 })
 
