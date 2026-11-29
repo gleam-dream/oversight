@@ -8,7 +8,8 @@ request after a disputed order and proposes a payout. Its policy hands the
 `propose_payout` call over to a `decisions` decision point and the run ends: the call
 pays nothing, and no approval is left to expire. The request is expected
 at the `payout` point under its own key when it is admitted, and the call is admitted
-under that key, with the reads the model received. A versioned policy lets a small
+under that key, with the reads the model received, by the recommender version that
+handed it over. A versioned policy lets a small
 payout the seller's dispute won proceed after an undo window stated in the policy rule,
 during which finance may withdraw it; asks someone in finance other than the
 person who asked for the rest; asks two from finance from 500.00, and after an hour two

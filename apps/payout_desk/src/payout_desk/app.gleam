@@ -264,6 +264,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
   )
   use sagas <- result.try(saga_settings(settings, database))
   use agent <- result.try(payout_agent.build(
+    payout_agent.recommender_id,
     settings.script,
     settings.model_fault,
   ))

@@ -10,7 +10,8 @@
 //// - **The gated call.** Fabric's policy hands `propose_payout` over to the
 ////   `payout` decision point (`policy.HandOver`): the tool never runs, the
 ////   model takes no further turn, and the run ends `run.HandedOver` with
-////   the call as the model sent it. No approval exists, so nothing can
+////   the call as the model sent it and, in its reason, the recommender
+////   version that handed it over. No approval exists, so nothing can
 ////   expire and answer the model. `reported` turns the handed-over call
 ////   into a recommendation for `decisions`; the call's run and action are
 ////   its explanation, and the request's key is its key
@@ -24,7 +25,8 @@
 
 import decisions/model.{type Sources} as decisions_model
 import decisions/vocabulary.{
-  type Ref, Agent as AgentRecommender, Recommendation, RunAction,
+  type Recommender, type Ref, Agent as AgentRecommender, Recommendation,
+  RunAction,
 }
 import decisions/wire
 import fabric
@@ -64,7 +66,9 @@ pub type Session {
 }
 
 /// The recommender's identity on the record. A new script or prompt is a
-/// new version, so agreement is counted per version.
+/// new version, so agreement is counted per version. A run records the
+/// version that hands its call over, and the call is filed under that
+/// version whenever its filing runs.
 pub const recommender_id = AgentRecommender(kind: "payout_support", version: "2")
 
 pub const propose = "propose_payout"
@@ -189,30 +193,62 @@ fn tools() -> List(tool.Tool(Session)) {
 /// Fabric's policy: every read runs, and the payout is handed over to the
 /// decision point. A follow-on run already holds the outcome in its
 /// prompt, so a second proposal there is refused.
-fn gate(
-  session: Session,
-  action: policy.Action,
-) -> Result(policy.Decision, String) {
-  case action.name == propose, session.settled {
-    True, None -> Ok(policy.HandOver(handed_over_reason))
-    True, Some(_) -> Ok(policy.Deny("the payout is already decided"))
-    False, _ -> Ok(policy.Allow)
+///
+/// The handover's reason names `recommender`, the version handing it over,
+/// so the record keeps it with the run (`handed_over_by`).
+fn gate(recommender: Recommender) -> policy.Policy(Session) {
+  fn(session: Session, action: policy.Action) {
+    case action.name == propose, session.settled {
+      True, None -> Ok(policy.HandOver(handover_reason(recommender)))
+      True, Some(_) -> Ok(policy.Deny("the payout is already decided"))
+      False, _ -> Ok(policy.Allow)
+    }
   }
 }
 
 const handed_over_reason = "finance decides payouts at the payout decision point"
 
+/// The reason a run records when it hands its proposal over: why, and the
+/// recommender version that produced the call.
+fn handover_reason(recommender: Recommender) -> String {
+  json.to_string(
+    json.object([
+      #("why", json.string(handed_over_reason)),
+      #("recommender", wire.recommender(recommender)),
+    ]),
+  )
+}
+
+/// The recommender version a handed-over run recorded in its reason
+/// (`handover_reason`).
+fn handed_over_by(reason: String) -> Result(Recommender, String) {
+  json.parse(reason, {
+    use by <- decode.field("recommender", wire.recommender_decoder())
+    decode.success(by)
+  })
+  |> result.map_error(fn(_) {
+    "the handover names no recommender version: " <> reason
+  })
+}
+
 /// The agent every run uses, the one that proposes and the follow-on that
-/// tells.
+/// tells. `recommender` is the version a run's handover records
+/// (`recommender_id` in production).
 ///
 /// `unavailable` is a fault point: while it answers `True` the provider
 /// behind the model refuses every call, so the run fails.
 pub fn build(
+  recommender: Recommender,
   script: Script,
   unavailable: fn() -> Bool,
 ) -> Result(Agent(Session, Reply), String) {
   agent.build(fn() {
-    agent.new("payout_support", scripted(script, unavailable), tools(), gate)
+    agent.new(
+      "payout_support",
+      scripted(script, unavailable),
+      tools(),
+      gate(recommender),
+    )
     |> agent.with_system_prompt(
       "You help marketplace sellers with payouts. Read the order, its dispute and the seller's history, then propose a payout. Tell the seller only what the proposal's result says.",
     )
@@ -488,6 +524,10 @@ pub type Handed {
     /// functions.
     action: run.ActionRef,
     arguments_json: String,
+    /// The recommender version that handed the call over, as the run's
+    /// record keeps it: a call filed after a new version is deployed is
+    /// still the older version's recommendation.
+    by: Recommender,
   )
 }
 
@@ -583,14 +623,17 @@ pub fn settle(
   )
   case status {
     run.Finished(run.Completed(answer:)) -> Ok(Answered(answer))
-    run.Finished(run.HandedOver(action:, tool:, arguments_json:, ..))
+    run.Finished(run.HandedOver(action:, tool:, arguments_json:, reason:))
       if tool == propose
     -> {
+      use by <- result.try(
+        handed_over_by(reason) |> result.map_error(RunStopped),
+      )
       use snapshot <- result.map(
         fabric.snapshot(handle) |> result.map_error(unavailable),
       )
       HandedOver(
-        call: Handed(action:, arguments_json:),
+        call: Handed(action:, arguments_json:, by:),
         actions: snapshot.actions,
       )
     }
@@ -644,9 +687,10 @@ fn received_content(
   |> option.from_result
 }
 
-/// The handed-over call as a recommendation for `decisions`: the output it
-/// asks for, the reads the model received, the signals computed from those
-/// reads, and the run and action as its explanation.
+/// The handed-over call as a recommendation for `decisions`, by the
+/// recommender version that handed it over: the output it asks for, the
+/// reads the model received, the signals computed from those reads, and
+/// the run and action as its explanation.
 pub fn recommendation(
   call: Handed,
   actions: List(run.ActionRecord),
@@ -663,7 +707,7 @@ pub fn recommendation(
     received_content(actions, domain.read_history, domain.history_codec())
   Recommendation(
     output:,
-    by: recommender_id,
+    by: call.by,
     explanation: RunAction(
       run: run.id_to_string(call.action.run),
       action: run.action_id_to_string(call.action.id),

@@ -9,7 +9,9 @@ import decisions/entry
 import decisions/occurrence
 import decisions/policy
 import decisions/view
-import decisions/vocabulary.{Approve, Performed, RunAction, Subject, Uncertain}
+import decisions/vocabulary.{
+  Agent, Approve, Performed, RunAction, Subject, Uncertain,
+}
 import decisions_postgres
 import decisions_postgres/queue
 import fabric
@@ -450,4 +452,47 @@ pub fn a_job_killed_between_the_handover_and_the_filing_files_once_test() {
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.outcome == "paid"
   assert told.from_agent
+}
+
+pub fn a_handover_is_filed_under_the_recommender_that_produced_it_test() {
+  use running <- support.with_app("filed_by_producer", fn(s) { s })
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-2014",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  // The run hands its proposal over under recommender version 1, and its
+  // filing job is delivered only after version 2 is deployed.
+  let earlier = Agent(kind: "payout_support", version: "1")
+  assert payout_agent.recommender_id != earlier
+  let assert Ok(old) =
+    payout_agent.build(earlier, payout_agent.Careful, fn() { False })
+  let request = world.request("r-version", "O-2014")
+  let session =
+    payout_agent.Session(
+      request: request.id,
+      seller: request.seller,
+      sources: reads.live(running.db),
+      settled: None,
+    )
+  let assert Ok(payout_agent.HandedOver(..)) =
+    payout_agent.drive(
+      running.deps.runs,
+      old,
+      session,
+      id: payout_agent.run_id(request.id, 0),
+      prompt: payout_agent.prompt(request),
+      within: duration.seconds(10),
+    )
+  // The filing job finds the ended run and files its call under the
+  // version that produced it, not the one deployed now.
+  let assert Ok(Nil) = app.request(running, request, requested_by: "fiona")
+  let assert Ok(id) = app.occurrence_of(running, request.id, 40_000)
+  let known = support.read(running, id)
+  assert known.recommendation.by == earlier
+  let assert RunAction(run: "payout-r-version", ..) =
+    known.recommendation.explanation
 }
