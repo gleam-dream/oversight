@@ -65,7 +65,7 @@ pub type Session {
 
 /// The recommender's identity on the record. A new script or prompt is a
 /// new version, so agreement is counted per version.
-pub const recommender_id = AgentRecommender(kind: "payout_support", version: "1")
+pub const recommender_id = AgentRecommender(kind: "payout_support", version: "2")
 
 pub const propose = "propose_payout"
 
