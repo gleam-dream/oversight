@@ -2,6 +2,11 @@
 
 <a id="adr-0039"></a>
 
+> Superseded in part by
+> [ADR 0046](0046-start-the-payout-follow-on-run-fresh-from-the-world-as-it-is.md#adr-0046):
+> the follow-on run starts fresh from the world as it is and no longer
+> continues the handed-over run's history.
+
 Recorded on 2026-11-16. Supersedes the mechanism of
 [ADR 0035](0035-answer-a-gated-agent-call-from-the-decision-point.md#adr-0035)
 (the approval that never expires, the approver that refuses until the record

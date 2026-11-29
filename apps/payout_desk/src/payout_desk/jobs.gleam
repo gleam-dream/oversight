@@ -8,9 +8,10 @@
 ////   (`ReplayAfterLeaseExpiry`), because every handler here converges on
 ////   what is already recorded.
 //// - **Fabric** owns the agent's conversations (`fabric_postgres`). The run
-////   that proposes ends when its policy hands the proposal over; its
-////   transcript stays there, with no process, for as long as people take,
-////   and the follow-on run that tells the outcome continues from it.
+////   that proposes ends when its policy hands the proposal over; it stays
+////   there, with no process, as the occurrence's explanation. The follow-on
+////   run that tells the outcome is a fresh run, found again by its request
+////   when a telling is delivered twice.
 //// - **decisions** owns the decision record, its wake-ups and settlement
 ////   notices (`decisions_postgres`), and the record of the effect
 ////   (`report`).
@@ -34,8 +35,8 @@ import decisions.{type Desk}
 import decisions/model as decisions_model
 import decisions/occurrence.{type Occurrence}
 import decisions/vocabulary.{
-  type Effect, Manifest, NotPerformed, ParentRun, Performed, RunAction, Subject,
-  Trigger, Uncertain,
+  type Effect, Manifest, NotPerformed, ParentRun, Performed, Subject, Trigger,
+  Uncertain,
 }
 import decisions_postgres
 import fabric/agent.{type Agent}
@@ -741,9 +742,10 @@ fn reconcile(
 // -- payout.tell ------------------------------------------------------------------------
 
 /// Tell the seller a settled payout: the `payout.tell` job's handler. The
-/// follow-on run continues the handed-over run's conversation with the
-/// recorded outcome as the proposal's result. Safe to run twice: the
-/// follow-on run is found by the request, and the seller is told once.
+/// follow-on run is a fresh run built from the world as it is, with the
+/// recorded outcome in its prompt; the handed-over run is never continued.
+/// Safe to run twice: the follow-on run is found by the request, and the
+/// seller is told once.
 pub fn tell(
   deps: Deps,
   conn: pog.Connection,
@@ -761,18 +763,20 @@ pub fn tell(
     use truth <- result.try(
       domain.truth_of(known) |> option.to_result("the outcome is not known yet"),
     )
-    use handed <- result.try(handed_action(known))
     use request <- result.try(
       db.request_of(conn, id) |> result.map_error(db.describe),
     )
-    Ok(#(known, truth, handed, request))
+    use #(request, _) <- result.try(
+      db.request(conn, request) |> result.map_error(db.describe),
+    )
+    Ok(#(known, truth, request))
   }
   case found {
     Error(detail) -> worker.Discarded(detail)
-    Ok(#(known, truth, handed, request)) -> {
+    Ok(#(known, truth, request)) -> {
       let session =
         Session(
-          request:,
+          request: request.id,
           seller: known.subject.id,
           sources: reads.live(conn),
           settled: Some(truth),
@@ -782,16 +786,15 @@ pub fn tell(
           deps.runs,
           deps.agent,
           session,
-          handed:,
+          request:,
           truth:,
           within: duration.seconds(10),
         )
       {
         Ok(payout_agent.Answered(reply)) ->
           deliver(conn, known, Some(reply)) |> answered("told")
-        // The follow-on run ended without an answer, or the run named by
-        // the record has no handover to continue from: the application
-        // tells the seller from the record alone.
+        // The follow-on run ended without an answer: the application tells
+        // the seller from the record alone.
         Ok(payout_agent.HandedOver(..)) | Error(payout_agent.RunStopped(_)) ->
           deliver(conn, known, None) |> answered("told without the agent")
         Error(payout_agent.StillWorking) ->
@@ -800,25 +803,6 @@ pub fn tell(
           worker.Snoozed(duration.milliseconds(300), detail)
       }
     }
-  }
-}
-
-/// The handed-over action an occurrence's explanation names, read back from
-/// Fabric's text forms of its run id and action id.
-fn handed_action(known: Occurrence(Payout)) -> Result(run.ActionRef, String) {
-  case known.recommendation.explanation {
-    RunAction(run: run_text, action: action_text) -> {
-      use id <- result.try(
-        run.parse_id(run_text)
-        |> result.replace_error("not a run id: " <> run_text),
-      )
-      use action <- result.map(
-        run.parse_action_id(action_text)
-        |> result.replace_error("not an action id: " <> action_text),
-      )
-      run.ActionRef(run: id, id: action)
-    }
-    _ -> Error("the recommendation names no handed-over action")
   }
 }
 

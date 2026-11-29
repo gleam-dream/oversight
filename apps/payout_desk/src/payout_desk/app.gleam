@@ -20,8 +20,9 @@
 //// not the in-memory store `support_desk` uses: the run that handed a
 //// proposal over must stay readable while people decide, for an hour or
 //// more, across restarts, and the job that tells the outcome may run on any
-//// node. Only a database store keeps the handed-over run's transcript for
-//// the follow-on run, and lets any node continue from it.
+//// node. Only a database store keeps the handed-over run as the
+//// occurrence's explanation, and lets any node find the follow-on run
+//// again when a telling is delivered twice.
 
 import decisions
 import decisions/store as decisions_store
@@ -263,6 +264,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
   )
   use sagas <- result.try(saga_settings(settings, database))
   use agent <- result.try(payout_agent.build(
+    payout_agent.recommender_id,
     settings.script,
     settings.model_fault,
   ))

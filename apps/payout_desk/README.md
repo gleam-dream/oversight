@@ -8,7 +8,8 @@ request after a disputed order and proposes a payout. Its policy hands the
 `propose_payout` call over to a `decisions` decision point and the run ends: the call
 pays nothing, and no approval is left to expire. The request is expected
 at the `payout` point under its own key when it is admitted, and the call is admitted
-under that key, with the reads the model received. A versioned policy lets a small
+under that key, with the reads the model received, by the recommender version that
+handed it over. A versioned policy lets a small
 payout the seller's dispute won proceed after an undo window stated in the policy rule,
 during which finance may withdraw it; asks someone in finance other than the
 person who asked for the rest; asks two from finance from 500.00, and after an hour two
@@ -20,8 +21,8 @@ Finance decides from its own assistant through three typed MCP tools served by R
 behind Hellhound bearer verification; the card they open is `decisions/view`'s
 document, served with its own codec. The released payout runs as a durable Saga
 (reserve, pay, post) delivered by Grind, and the provider's answer is reported to the
-record. A follow-on agent run then continues the conversation from what really happened
-as the call's result, and the seller hears its reply only when it matches the record. A
+record. A fresh follow-on agent run then reads the world as it is, with what really
+happened in its prompt, and the seller hears its reply only when it matches the record. A
 payout superseded before the agent proposed is not filed: its agent is not driven, or,
 if it was already working, its proposal is refused and its run has already ended; the
 seller is told it was stopped.
