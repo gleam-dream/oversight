@@ -388,19 +388,32 @@ pub fn caller_exit_releases_its_listener_test() {
     process.new_selector()
     |> process.select_specific_monitor(monitor, fn(_) { Nil })
     |> process.selector_receive(5000)
-  let assert Ok(rebound) = server.start_on(handler, secret, listener.port, None)
-  server.stop(rebound)
+  // Nothing in this node holds the port any more: neither the listening
+  // socket nor an accepted connection.
+  assert bound_locally(listener.port) == False
 }
 
-pub fn sessions_survive_web_and_hellhound_restarts_test() {
+@external(erlang, "sso_portal_test_ffi", "bound_locally")
+fn bound_locally(port: Int) -> Bool
+
+/// The portal binds its port once. A Hellhound restart keeps the same
+/// listener, so the address in Hellhound's `redirect_uri` is never released
+/// while the portal runs, and nothing else can take it in between.
+pub fn a_hellhound_restart_keeps_the_portal_listener_test() {
+  let assert Ok(portal) = app.start(options())
+  assert bound_locally(portal.portal.port)
+  let assert Ok(restarted) = app.restart_hellhound(portal)
+  assert restarted.portal == portal.portal
+  assert restarted.portal_url == portal.portal_url
+  assert process.is_alive(portal.portal.pid)
+  app.stop(restarted)
+  assert bound_locally(portal.portal.port) == False
+}
+
+pub fn sessions_survive_a_hellhound_restart_test() {
   let assert Ok(portal) = app.start(options())
   let b =
     sign_in(portal, browser.new(testing.trust_anchor_der(portal.provider)))
-
-  // The web tier restarts: row and custody carry the session.
-  let assert Ok(portal) = app.restart_portal(portal)
-  let assert Ok(#(b, page)) = browser.get(b, portal.portal_url <> "/dashboard")
-  assert page.status == 200
 
   // Hellhound restarts: a new client with empty processes. Custody lives in
   // Postgres, so the same browser session still works and nobody

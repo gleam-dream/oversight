@@ -20,6 +20,7 @@ import clinic_registration/jobs
 import clinic_registration/llm
 import clinic_registration/messaging
 import clinic_registration/owner.{type Owner}
+import clinic_registration/routed
 import clinic_registration/store
 import clinic_registration/telemetry
 import clinic_registration/web
@@ -66,9 +67,9 @@ pub type Config {
     lease: Duration,
     /// The Grind schema; a restart reuses it.
     jobs_schema: String,
-    /// The loopback port the desk listens on; 0 picks a free one. With
-    /// sign-in configured it is the port of the relying party's redirect
-    /// URI, which the provider must know before the listener binds.
+    /// The loopback port the desk listens on; 0, the default, takes the
+    /// port the operating system assigns. The relying party's redirect URI
+    /// is built from the port the listener bound.
     port: Int,
     /// How staff sign in to the desk and who is staff. `None`, the
     /// default, refuses every desk request.
@@ -221,11 +222,22 @@ pub fn start(config: Config) -> Result(App, String) {
     use collector <- result.try(telemetry.start())
     let secret = wisp.random_string(64)
     // The Hellhound client is started by the owner, so it stops with the
-    // listener that uses it.
+    // listener that uses it. The listener binds first: the relying party's
+    // redirect URI names the port it bound, and until the routes exist the
+    // desk answers 503.
     case
       owner.start(fn() {
-        use sign_in <- result.try(start_sign_in(config.sign_in))
-        web.start(
+        use routed <- result.try(routed.start(starting))
+        use port <- result.try(web.start(
+          routed.handler(routed),
+          config.port,
+          secret,
+        ))
+        use sign_in <- result.try(start_sign_in(
+          config.sign_in,
+          base_url_of(port) <> "/auth/callback",
+        ))
+        let routes =
           web.Routes(
             db:,
             pool:,
@@ -233,10 +245,9 @@ pub fn start(config: Config) -> Result(App, String) {
             admit:,
             sign_in:,
             channel: config.channel,
-          ),
-          config.port,
-          secret,
-        )
+          )
+        routed.install(routed, web.handle(_, routes))
+        Ok(port)
       })
     {
       Ok(started) -> Ok(#(started, swept, collector))
@@ -274,6 +285,7 @@ pub fn start(config: Config) -> Result(App, String) {
 /// Build and start the Hellhound client the desk signs staff in through.
 fn start_sign_in(
   sign_in: Option(SignIn),
+  redirect_uri: String,
 ) -> Result(Option(web.SignIn), String) {
   case sign_in {
     None -> Ok(None)
@@ -282,7 +294,7 @@ fn start_sign_in(
         "sign-in: " <> hellhound.describe_start_error(error)
       }
       use client <- result.try(
-        hellhound.new(relying_party) |> result.map_error(describe),
+        hellhound.new(relying_party(redirect_uri)) |> result.map_error(describe),
       )
       use Nil <- result.try(
         hellhound.start(client) |> result.map_error(describe),
@@ -342,5 +354,14 @@ pub fn admit(app: App, message: Inbound) -> Result(jobs.Admission, String) {
 
 /// The desk's HTTP root.
 pub fn base_url(app: App) -> String {
-  "http://127.0.0.1:" <> int.to_string(app.port)
+  base_url_of(app.port)
+}
+
+fn base_url_of(port: Int) -> String {
+  "http://127.0.0.1:" <> int.to_string(port)
+}
+
+/// What the desk answers before its routes exist.
+fn starting(_request: wisp.Request) -> wisp.Response {
+  wisp.response(503)
 }

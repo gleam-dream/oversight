@@ -31,7 +31,10 @@ import decisions_postgres
 import envoy
 import fabric/store as fabric_store
 import fabric_postgres
+import gleam/bytes_tree
 import gleam/erlang/process.{type Pid}
+import gleam/http/request.{type Request}
+import gleam/http/response.{type Response}
 import gleam/int
 import gleam/list
 import gleam/option.{None}
@@ -54,6 +57,7 @@ import payout_desk/desks.{type Desks, Desks}
 import payout_desk/domain
 import payout_desk/jobs
 import payout_desk/provider.{type Provider}
+import payout_desk/routed.{type Routed}
 import pog
 import relay/authorization
 import relay/http as mcp_http
@@ -145,6 +149,7 @@ pub type App {
     resource_server: hellhound.Client,
     mcp: mcp_http.Handler(auth.Principal),
     listener: Pid,
+    routed: Routed(Request(mist.Connection), Response(mist.ResponseData)),
     mcp_url: String,
     supervisors: List(Pid),
   )
@@ -332,7 +337,16 @@ pub fn start(settings: Settings) -> Result(App, String) {
     },
   )
 
-  let port = free_port()
+  // The listener binds first, so the desk's address is the port the
+  // operating system gave it and holds until `stop`. The token audience
+  // names that address; until the endpoint exists the listener answers 503.
+  use #(routed, listener, port) <- result.try(case listen() {
+    Ok(bound) -> Ok(bound)
+    Error(detail) -> {
+      shutdown(infrastructure.pid)
+      Error(detail)
+    }
+  })
   let mcp_url = "http://127.0.0.1:" <> int.to_string(port) <> "/mcp"
   let tools =
     desk_tools.Deps(
@@ -378,22 +392,17 @@ pub fn start(settings: Settings) -> Result(App, String) {
       |> mcp_http.handler
       |> result.map_error(mcp_http.describe_start_error),
     )
-    use listener <- result.try(
-      mcp_http.mist_handler(mcp)
-      |> mist.new
-      |> mist.bind("127.0.0.1")
-      |> mist.port(port)
-      |> mist.start
-      |> result.map_error(fn(e) { "listener: " <> string.inspect(e) }),
-    )
-    Ok(#(provider, resource_server, mcp, listener.pid))
+    routed.install(routed, mcp_http.mist_handler(mcp))
+    Ok(#(provider, resource_server, mcp))
   }
   case started {
     Error(detail) -> {
+      shutdown(listener)
+      routed.stop(routed)
       shutdown(infrastructure.pid)
       Error(detail)
     }
-    Ok(#(provider, resource_server, mcp, listener)) ->
+    Ok(#(provider, resource_server, mcp)) ->
       Ok(
         App(
           settings:,
@@ -408,6 +417,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
           resource_server:,
           mcp:,
           listener:,
+          routed:,
           mcp_url:,
           swept:,
           supervisors: [infrastructure.pid],
@@ -420,6 +430,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
 /// drains its running jobs, and the Fabric store hands its runs off.
 pub fn stop(app: App) -> Nil {
   shutdown(app.listener)
+  routed.stop(app.routed)
   mcp_http.stop(app.mcp)
   hellhound.stop(app.resource_server)
   identity.stop_provider(app.identity)
@@ -512,8 +523,40 @@ pub fn occurrence_of(
   }
 }
 
-@external(erlang, "payout_desk_ffi", "free_port")
-fn free_port() -> Int
+/// Bind the MCP listener on loopback at an OS-assigned port, serving 503
+/// until an endpoint is installed. Returns the holder, the listener's
+/// supervisor and its port.
+fn listen() -> Result(
+  #(Routed(Request(mist.Connection), Response(mist.ResponseData)), Pid, Int),
+  String,
+) {
+  use routed <- result.try(routed.start(unavailable))
+  let bound = process.new_subject()
+  use started <- result.try(
+    routed.handler(routed)
+    |> mist.new
+    |> mist.bind("127.0.0.1")
+    |> mist.port(0)
+    |> mist.after_start(fn(port, _, _) { process.send(bound, port) })
+    |> mist.start
+    |> result.map_error(fn(e) {
+      routed.stop(routed)
+      "listener: " <> string.inspect(e)
+    }),
+  )
+  case process.receive(bound, 5000) {
+    Ok(port) -> Ok(#(routed, started.pid, port))
+    Error(Nil) -> {
+      shutdown(started.pid)
+      routed.stop(routed)
+      Error("listener did not report its port")
+    }
+  }
+}
+
+fn unavailable(_req: Request(mist.Connection)) -> Response(mist.ResponseData) {
+  response.new(503) |> response.set_body(mist.Bytes(bytes_tree.new()))
+}
 
 @external(erlang, "payout_desk_ffi", "shutdown")
 fn shutdown(pid: Pid) -> Nil

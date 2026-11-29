@@ -452,16 +452,11 @@ pub fn extraction(
 
 // -- A member of staff signing in --------------------------------------------------
 
-/// A loopback port that was free a moment ago, for an application whose
-/// callback address must be known before its listener binds.
-@external(erlang, "clinic_registration_ffi", "free_port")
-pub fn free_port() -> Int
-
-/// The desk's sign-in at this provider, for a desk listening on `port`,
-/// with each `#(subject, validator)` pair as a member of staff.
+/// The desk's sign-in at this provider, with each `#(subject, validator)`
+/// pair as a member of staff. The desk gives the relying party its callback
+/// address once its listener has bound.
 pub fn staff_sign_in(
   services: Services,
-  port: Int,
   members: List(#(String, Validator)),
 ) -> Result(access.SignIn, String) {
   let issuer = identity.issuer(services.identity)
@@ -472,13 +467,7 @@ pub fn staff_sign_in(
       }),
     ),
   )
-  access.SignIn(
-    relying_party: identity.config(
-      services.identity,
-      "http://127.0.0.1:" <> int.to_string(port) <> "/auth/callback",
-    ),
-    staff:,
-  )
+  access.SignIn(relying_party: identity.config(services.identity, _), staff:)
 }
 
 /// Walk a browser through the desk's login as `subject`: `GET /login` on

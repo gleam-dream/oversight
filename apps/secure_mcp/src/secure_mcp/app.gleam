@@ -4,9 +4,11 @@
 
 import envoy
 import gleam/bit_array
+import gleam/bytes_tree
 import gleam/crypto
 import gleam/erlang/process
 import gleam/http/request.{type Request}
+import gleam/http/response.{type Response}
 import gleam/int
 import gleam/io
 import gleam/option.{type Option}
@@ -25,6 +27,7 @@ import relay/authorization
 import relay/http as mcp_http
 import relay/server
 import secure_mcp/auth.{type Principal}
+import secure_mcp/routed.{type Routed}
 import secure_mcp/tools.{type ReportWorker}
 import secure_mcp/web
 import sinal/correlation.{type Correlation}
@@ -84,13 +87,18 @@ pub type Running {
     report_worker: ReportWorker,
     mcp: mcp_http.Handler(Principal),
     listener: process.Pid,
+    routed: Routed(Request(mist.Connection), Response(mist.ResponseData)),
     base_url: String,
     mcp_url: String,
   )
 }
 
 pub fn start(options: Options) -> Result(Running, String) {
-  let port = free_port()
+  // The listener binds first, so the app's address is the port the operating
+  // system gave it and holds until `stop`. The token audience and Hellhound's
+  // redirect URI name that address; until the routes exist it answers 503.
+  use routed <- result.try(routed.start(unavailable))
+  use #(listener, port) <- result.try(listen(routed.handler(routed)))
   let base_url = "http://127.0.0.1:" <> int.to_string(port)
   let mcp_url = base_url <> "/mcp"
   let configured = envoy.get(client_secret_variable)
@@ -151,19 +159,12 @@ pub fn start(options: Options) -> Result(Running, String) {
   // disconnect); `mcp_http.handle` inside the wisp router would buffer.
   let endpoint = mcp_http.mist_handler(mcp)
   let metadata_path = authorization.metadata_path(protection)
-  use started <- result.try(
-    fn(req: Request(mist.Connection)) {
-      case req.path == "/mcp" || req.path == metadata_path {
-        True -> endpoint(req)
-        False -> browser(req)
-      }
+  routed.install(routed, fn(req: Request(mist.Connection)) {
+    case req.path == "/mcp" || req.path == metadata_path {
+      True -> endpoint(req)
+      False -> browser(req)
     }
-    |> mist.new
-    |> mist.bind("127.0.0.1")
-    |> mist.port(port)
-    |> mist.start
-    |> result.map_error(fn(e) { "app listener: " <> string.inspect(e) }),
-  )
+  })
   Ok(Running(
     provider:,
     hellhound: hellhound_client,
@@ -171,10 +172,37 @@ pub fn start(options: Options) -> Result(Running, String) {
     jobs:,
     report_worker:,
     mcp:,
-    listener: started.pid,
+    listener:,
+    routed:,
     base_url:,
     mcp_url:,
   ))
+}
+
+/// Bind the app's listener on loopback at an OS-assigned port and return its
+/// supervisor and that port.
+fn listen(
+  handler: fn(Request(mist.Connection)) -> Response(mist.ResponseData),
+) -> Result(#(process.Pid, Int), String) {
+  let bound = process.new_subject()
+  use started <- result.try(
+    handler
+    |> mist.new
+    |> mist.bind("127.0.0.1")
+    |> mist.port(0)
+    |> mist.after_start(fn(port, _, _) { process.send(bound, port) })
+    |> mist.start
+    |> result.map_error(fn(e) { "app listener: " <> string.inspect(e) }),
+  )
+  use port <- result.try(
+    process.receive(bound, 5000)
+    |> result.replace_error("app listener did not report its port"),
+  )
+  Ok(#(started.pid, port))
+}
+
+fn unavailable(_req: Request(mist.Connection)) -> Response(mist.ResponseData) {
+  response.new(503) |> response.set_body(mist.Bytes(bytes_tree.new()))
 }
 
 fn start_hellhound(
@@ -225,15 +253,13 @@ fn start_jobs(
 /// Stops everything in reverse order. Grind drains its running jobs first.
 pub fn stop(running: Running) -> Nil {
   shutdown(running.listener)
+  routed.stop(running.routed)
   mcp_http.stop(running.mcp)
   let _ = grind.stop(running.jobs)
   hellhound.stop(running.resource_server)
   hellhound.stop(running.hellhound)
   testing.stop_provider(running.provider)
 }
-
-@external(erlang, "secure_mcp_ffi", "free_port")
-fn free_port() -> Int
 
 @external(erlang, "secure_mcp_ffi", "shutdown")
 fn shutdown(pid: process.Pid) -> Nil

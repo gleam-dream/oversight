@@ -100,12 +100,16 @@ pub const session_cookie = "clinic_session"
 /// session lifetime still applies within it.
 const session_seconds = 28_800
 
-/// Start the HTTP server on a loopback port (0 picks a free one) and
+/// Start the HTTP server on a loopback port (0: an OS-assigned one) and
 /// return the bound port. Call it from the process that owns the server
 /// (`clinic_registration/owner`).
-pub fn start(routes: Routes, port: Int, secret: String) -> Result(Int, String) {
+pub fn start(
+  handler: fn(wisp.Request) -> wisp.Response,
+  port: Int,
+  secret: String,
+) -> Result(Int, String) {
   let bound = process.new_subject()
-  wisp_mist.handler(handle(_, routes), secret)
+  wisp_mist.handler(handler, secret)
   |> mist.new
   |> mist.bind("127.0.0.1")
   |> mist.port(port)

@@ -140,11 +140,9 @@ pub fn boot(
       provider_ports: scripted.ports(services),
     )
     |> fn(config) {
-      let port = scripted.free_port()
-      let assert Ok(sign_in) = scripted.staff_sign_in(services, port, staff())
+      let assert Ok(sign_in) = scripted.staff_sign_in(services, staff())
       app.Config(
         ..config,
-        port:,
         sign_in: Some(sign_in),
         channel: Some(channel()),
       )

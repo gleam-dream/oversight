@@ -2,6 +2,11 @@
 
 <a id="adr-0018"></a>
 
+> Superseded in part by
+> [ADR 0047](0047-bind-application-listeners-before-routing-them.md#adr-0047):
+> the portal binds an OS-assigned port once and keeps it; nothing retries a
+> bind or rebinds a released address.
+
 ## Decision
 
 - The SSO application's server helper owns a Gleam actor around each Mist supervision tree.

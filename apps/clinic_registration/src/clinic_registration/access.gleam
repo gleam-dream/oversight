@@ -28,8 +28,9 @@ pub const least_secret_bytes = 32
 pub type SignIn {
   SignIn(
     /// The relying-party configuration of the desk at the clinic's OpenID
-    /// provider. Its redirect URI is the desk's `/auth/callback`.
-    relying_party: hellhound_config.Config,
+    /// provider, given the redirect URI: the desk's `/auth/callback` at the
+    /// address its listener bound.
+    relying_party: fn(String) -> hellhound_config.Config,
     /// The validator each verified subject acts as.
     staff: Staff,
   )

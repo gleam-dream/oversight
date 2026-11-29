@@ -20,10 +20,11 @@ import pog
 import sso_portal/billing_api.{type BillingApi}
 import sso_portal/hellhound_records
 import sso_portal/keys
-import sso_portal/server.{type Server, Server}
+import sso_portal/server.{type Server}
 import sso_portal/session_store
 import sso_portal/telemetry.{type Telemetry}
 import sso_portal/web
+import wisp
 
 /// The audience the provider puts in access tokens and the billing API
 /// requires.
@@ -92,10 +93,11 @@ pub fn start(options: Options) -> Result(App, String) {
   let records = hellhound_records.new(db, records_table)
   let sealing_key = keys.sealing_key
   use billing_api <- result.try(start_billing_api(options, provider))
-  use port <- result.try(
-    server.free_port() |> result.replace_error("no free port"),
-  )
-  let portal_url = "http://127.0.0.1:" <> int.to_string(port)
+  // The portal binds first, so its address is the port the operating system
+  // gave it and holds until `stop`. Hellhound's `redirect_uri` names that
+  // address; until Hellhound is up the portal answers 503.
+  use portal <- result.try(server.start(starting, keys.secret_key_base, None))
+  let portal_url = "http://127.0.0.1:" <> int.to_string(portal.port)
   use hellhound <- result.try(start_hellhound(
     options,
     provider,
@@ -115,12 +117,12 @@ pub fn start(options: Options) -> Result(App, String) {
       sealing_key:,
       hellhound:,
       billing_client:,
-      // Placeholder: `serve_portal` starts the listener on this port.
-      portal: Server(pid: process.self(), port:),
+      portal:,
       portal_url:,
       secret_key_base: keys.secret_key_base,
     )
   serve_portal(app)
+  Ok(app)
 }
 
 pub fn stop(app: App) -> Nil {
@@ -133,17 +135,12 @@ pub fn stop(app: App) -> Nil {
   telemetry.stop(app.telemetry)
 }
 
-/// Restart only the web tier: a new mist server on the same address with the
-/// same Hellhound client, database and cookie key.
-pub fn restart_portal(app: App) -> Result(App, String) {
-  server.stop(app.portal)
-  serve_portal(app)
-}
-
 /// Restart Hellhound (a deploy, or a node crash): a new client over the same
 /// Postgres records and sealing key. Its processes start empty; custody
-/// comes back from the table.
+/// comes back from the table. The portal keeps its listener and address and
+/// answers 503 while Hellhound restarts.
 pub fn restart_hellhound(app: App) -> Result(App, String) {
+  server.serve(app.portal, starting)
   hellhound.stop(app.hellhound)
   use hellhound <- result.try(start_hellhound(
     app.options,
@@ -152,8 +149,9 @@ pub fn restart_hellhound(app: App) -> Result(App, String) {
     app.sealing_key,
     app.portal_url,
   ))
-  server.stop(app.portal)
-  serve_portal(App(..app, hellhound:))
+  let app = App(..app, hellhound:)
+  serve_portal(app)
+  Ok(app)
 }
 
 /// What the portal's routes need from the running system.
@@ -168,20 +166,14 @@ pub fn context(app: App) -> web.Context {
   )
 }
 
-fn serve_portal(app: App) -> Result(App, String) {
+fn serve_portal(app: App) -> Nil {
   let context = context(app)
-  // The OS may hold the port briefly after the old listener closes.
-  use portal <- result.try(
-    retry(10, fn() {
-      server.start_on(
-        web.handle(_, context),
-        app.secret_key_base,
-        app.portal.port,
-        None,
-      )
-    }),
-  )
-  Ok(App(..app, portal:))
+  server.serve(app.portal, web.handle(_, context))
+}
+
+/// What the portal answers before Hellhound is up.
+fn starting(_request: wisp.Request) -> wisp.Response {
+  wisp.response(503)
 }
 
 fn start_hellhound(
@@ -288,15 +280,4 @@ pub fn connect_database() -> Result(pog.Connection, String) {
     |> result.map_error(fn(e) { "migrate: " <> string.inspect(e) }),
   )
   Ok(db)
-}
-
-fn retry(times: Int, run: fn() -> Result(a, String)) -> Result(a, String) {
-  case run() {
-    Ok(value) -> Ok(value)
-    Error(error) if times <= 1 -> Error(error)
-    Error(_) -> {
-      process.sleep(50)
-      retry(times - 1, run)
-    }
-  }
 }
