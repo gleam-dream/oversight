@@ -213,9 +213,9 @@ saga.effect("charge_payment", fn(reservation, key) {
 |> saga.unknown_when(fn(error) { error == MaybeCharged })
 ```
 
-An explicit decision from the step's decider applies, except a retry with no attempt left in the step's budget, which settles nothing. When no decision settles the outcome, the step's policy does, and the default is *reconcile*: the run ends unresolved, nothing is undone, and the completed steps are held. Rolling back is something a step opts into.#src(24, 29)
+An explicit decision from the step's decider applies, except a retry with no attempt left in the step's budget: after a known failure the run then fails with the retry limit reached, and an unknown outcome stays unsettled. When no decision settles an unknown outcome, the step's policy does, and the default is *reconcile*: the run ends unresolved, nothing is undone, and the completed steps are held. Rolling back is something a step opts into.#src(24, 29)
 
-#fig(fig-unknown-rule(), caption: [The rule for unknown outcomes. Only an outcome that no decision settles reaches the step's policy, and a retry the budget no longer allows settles nothing, and the default leaves completed work in place for reconciliation.])
+#fig(fig-unknown-rule(), caption: [The rule for unknown outcomes. Only an outcome that no decision settles reaches the step's policy. A retry the budget no longer allows fails a known attempt and leaves an unknown one to the policy, whose default leaves completed work in place for reconciliation.])
 
 The reason is concrete. When crashes and timeouts rolled back by default, a provider that answered after the step's timeout "left a possibly taken charge with its reservation released".#src(24) Rolling back an uncertain payment releases stock the customer may already have paid for. Holding keeps the reservation until someone establishes what the provider did.
 
