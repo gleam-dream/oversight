@@ -3,6 +3,7 @@
 //// the portal itself.
 
 import envoy
+import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
 import gleam/option.{type Option, None, Some}
@@ -64,6 +65,8 @@ pub type App {
     billing_api: BillingApi,
     telemetry: Telemetry,
     db: pog.Connection,
+    /// The pool's supervisor, stopped with the app.
+    db_pool: process.Pid,
     /// Hellhound's records in Postgres, and the key that seals them. Both
     /// outlive a Hellhound client.
     records: Store,
@@ -96,7 +99,11 @@ pub fn start(options: Options) -> Result(App, String) {
     testing.stop_provider(provider)
     undo()
   }
-  use db <- result.try(connect_database() |> undoing(undo))
+  use #(db, db_pool) <- result.try(connect_database() |> undoing(undo))
+  let undo = fn() {
+    stop_database(db_pool)
+    undo()
+  }
   let records = hellhound_records.new(db, records_table)
   let sealing_key = keys.sealing_key
   use billing_api <- result.try(
@@ -136,6 +143,7 @@ pub fn start(options: Options) -> Result(App, String) {
       billing_api:,
       telemetry:,
       db:,
+      db_pool:,
       records:,
       sealing_key:,
       hellhound:,
@@ -155,6 +163,7 @@ pub fn stop(app: App) -> Nil {
   billing_api.stop(app.billing_api)
   hellhound.stop(app.billing_api.hellhound)
   testing.stop_provider(app.provider)
+  stop_database(app.db_pool)
   telemetry.stop(app.telemetry)
 }
 
@@ -278,7 +287,9 @@ fn start_billing_client(
   })
 }
 
-pub fn connect_database() -> Result(pog.Connection, String) {
+/// A pool on `DATABASE_URL` with the portal's tables migrated, and the
+/// pool's supervisor for `stop_database`.
+pub fn connect_database() -> Result(#(pog.Connection, process.Pid), String) {
   use url <- result.try(
     envoy.get("DATABASE_URL")
     |> result.replace_error("DATABASE_URL is not set (use with-postgres.sh)"),
@@ -294,15 +305,34 @@ pub fn connect_database() -> Result(pog.Connection, String) {
     |> result.map_error(fn(e) { "postgres: " <> string.inspect(e) }),
   )
   let db = started.data
-  use _ <- result.try(
-    session_store.migrate(db)
-    |> result.map_error(fn(e) { "migrate: " <> string.inspect(e) }),
-  )
-  use _ <- result.try(
+  let migrated = {
+    use _ <- result.try(
+      session_store.migrate(db)
+      |> result.map_error(fn(e) { "migrate: " <> string.inspect(e) }),
+    )
     hellhound_records.migrate(db, records_table)
-    |> result.map_error(fn(e) { "migrate: " <> string.inspect(e) }),
-  )
-  Ok(db)
+    |> result.map_error(fn(e) { "migrate: " <> string.inspect(e) })
+  }
+  case migrated {
+    Ok(_) -> Ok(#(db, started.pid))
+    Error(reason) -> {
+      stop_database(started.pid)
+      Error(reason)
+    }
+  }
+}
+
+/// Close a pool `connect_database` started, without taking the caller down
+/// with it, and wait until its connections are gone.
+pub fn stop_database(pool: process.Pid) -> Nil {
+  let monitor = process.monitor(pool)
+  process.unlink(pool)
+  exit(pool, atom.create("shutdown"))
+  let _ =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(_) { Nil })
+    |> process.selector_receive(5000)
+  Nil
 }
 
 /// `result`, after running `undo` when it is an error.
@@ -315,3 +345,6 @@ fn undoing(result: Result(a, String), undo: fn() -> Nil) -> Result(a, String) {
     }
   }
 }
+
+@external(erlang, "erlang", "exit")
+fn exit(pid: process.Pid, reason: atom.Atom) -> Bool

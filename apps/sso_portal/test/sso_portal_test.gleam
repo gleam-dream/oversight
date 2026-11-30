@@ -576,10 +576,11 @@ pub fn hellhound_records_hold_nothing_readable_test() {
 }
 
 pub fn the_postgres_store_passes_hellhound_conformance_test() {
-  let assert Ok(db) = app.connect_database()
+  let assert Ok(#(db, pool)) = app.connect_database()
   let table = "hellhound_conformance_records"
   let assert Ok(Nil) = hellhound_records.migrate(db, table)
   assert testing.check_store(hellhound_records.new(db, table)) == Ok(Nil)
+  app.stop_database(pool)
 }
 
 pub fn a_session_ended_elsewhere_sends_the_user_to_login_test() {
@@ -623,7 +624,7 @@ fn custody_reference(portal: App) -> String {
 
 // The writer must actually wait on PostgreSQL's row lock before expiry.
 pub fn guarded_write_waiting_on_a_row_lock_cannot_outlive_its_deadline_test() {
-  let assert Ok(db) = app.connect_database()
+  let assert Ok(#(db, pool)) = app.connect_database()
   let table = "hellhound_deadline_records"
   let assert Ok(Nil) = hellhound_records.migrate(db, table)
   let records = hellhound_records.new(db, table)
@@ -681,6 +682,7 @@ pub fn guarded_write_waiting_on_a_row_lock_cannot_outlive_its_deadline_test() {
     })
   assert process.receive(replies, 3000) == Ok(Ok(store.DeadlineElapsed))
   assert store.get(records, original.key) == Ok(Some(original))
+  app.stop_database(pool)
 }
 
 fn wait_for_guarded_writer(
@@ -707,7 +709,7 @@ fn wait_for_guarded_writer(
 
 // A connection lost during COMMIT is not a confirmed storage refusal.
 pub fn commit_connection_loss_preserves_unknown_outcome_test() {
-  let assert Ok(db) = app.connect_database()
+  let assert Ok(#(db, pool)) = app.connect_database()
   let table = "hellhound_commit_loss_records"
   let assert Ok(Nil) = hellhound_records.migrate(db, table)
   let records = hellhound_records.new(db, table)
@@ -742,6 +744,7 @@ pub fn commit_connection_loss_preserves_unknown_outcome_test() {
   // Independent subsequent evidence can settle this attempt; the failed
   // acknowledgement itself must not claim that knowledge.
   assert store.get(records, original.key) == Ok(Some(original))
+  app.stop_database(pool)
 }
 
 // --- Telemetry ---------------------------------------------------------------
