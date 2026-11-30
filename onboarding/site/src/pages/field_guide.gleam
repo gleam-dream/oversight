@@ -362,6 +362,12 @@ fn replay_frame(frame: retrace.Frame) -> Element(Msg) {
           html.b([], [html.text(frame.status)]),
         ),
       ],
+      [
+        booklets.card(
+          booklets.retrace,
+          "The Retrace booklet explains the ideas this scrub rests on: why Model-View-Update makes a session replayable, how model replay differs from recording the page, keeping private data out of a capture, and why an old session must replay on the build that recorded it.",
+        ),
+      ],
     ]),
   )
 }

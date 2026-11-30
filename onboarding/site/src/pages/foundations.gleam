@@ -18,6 +18,7 @@ import pages/foundations/pipeline.{
   SlowObserver, ViaForwarder,
 }
 import pages/foundations/sinal_widget
+import site/booklets
 import site/browser
 import site/context.{type Context}
 import site/live
@@ -905,6 +906,14 @@ fn gun_section(model: Model, context: Context) -> Element(Msg) {
           ),
         ]),
       ]),
+      booklets.shelf(
+        [
+          #("Sinal", booklets.sinal),
+          #("JSON Blueprint", booklets.json_blueprint),
+          #("HTTP Gun", booklets.http_gun),
+        ],
+        "One booklet per library takes this module's ideas further: telemetry and the cost of observing, parsing at the boundary and schemas as contracts, and what an outbound HTTP call really involves.",
+      ),
       ui.carry_forward(
         "Sinal reports, Blueprint describes, Gun reaches. Each is bounded, each is typed, and each leaves the decisions to your application.",
       ),
