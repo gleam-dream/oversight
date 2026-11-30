@@ -68,11 +68,10 @@ pub fn run(url: String) -> Result(Nil, String) {
   use services <- result.try(scripted.start())
   // Felipe at reception signs in through the clinic's OpenID provider as
   // subject `felipe`; the channel signs its deliveries with this run's
-  // secret. The provider must know the desk's callback address before the
-  // desk listens, so the desk takes a port chosen first.
-  let port = scripted.free_port()
+  // secret. The desk builds its callback address from the port its
+  // listener bound.
   use sign_in <- result.try(
-    scripted.staff_sign_in(services, port, [
+    scripted.staff_sign_in(services, [
       #("felipe", domain.validator("felipe", [domain.reception])),
     ]),
   )
@@ -85,7 +84,6 @@ pub fn run(url: String) -> Result(Nil, String) {
         messaging_base: scripted.messaging_base(services),
         provider_ports: scripted.ports(services),
       ),
-      port:,
       sign_in: Some(sign_in),
       channel: Some(channel),
     ),

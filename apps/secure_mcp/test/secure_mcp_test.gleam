@@ -44,6 +44,17 @@ fn with_app_options(
   result
 }
 
+/// A start that fails after the listener bound leaves no listener behind.
+pub fn a_failed_start_stops_what_it_started_test() {
+  let before = listening_sockets()
+  // Grind refuses this database URL, after the listener and provider start.
+  let assert Error(_) = app.start(app.options("not a database url"))
+  assert listening_sockets() == before
+}
+
+@external(erlang, "secure_mcp_test_ffi", "listening_sockets")
+fn listening_sockets() -> Int
+
 fn sign_in(running: app.Running, user: String) -> client.SignedIn {
   let assert Ok(signed_in) =
     client.sign_in(running.base_url, trust(running), user)

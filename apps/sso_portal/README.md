@@ -47,4 +47,5 @@ SSO_PORTAL_SECRET_KEY_BASE=$(openssl rand -hex 32) \
 
 The [composition contract](../../docs/design/design-layer.pdf) describes
 custody, refresh and listener ownership. [ADR 0018](../../docs/adr/0018-isolate-sso-listener-startup-and-shutdown.md)
-records the listener decision.
+and [ADR 0047](../../docs/adr/0047-bind-application-listeners-before-routing-them.md)
+record the listener decisions.

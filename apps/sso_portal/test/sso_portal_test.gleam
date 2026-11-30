@@ -388,19 +388,45 @@ pub fn caller_exit_releases_its_listener_test() {
     process.new_selector()
     |> process.select_specific_monitor(monitor, fn(_) { Nil })
     |> process.selector_receive(5000)
-  let assert Ok(rebound) = server.start_on(handler, secret, listener.port, None)
-  server.stop(rebound)
+  // Nothing in this node holds the port any more: neither the listening
+  // socket nor an accepted connection.
+  assert bound_locally(listener.port) == False
 }
 
-pub fn sessions_survive_web_and_hellhound_restarts_test() {
+@external(erlang, "sso_portal_test_ffi", "bound_locally")
+fn bound_locally(port: Int) -> Bool
+
+/// The portal binds its port once. A Hellhound restart keeps the same
+/// listener, so the address in Hellhound's `redirect_uri` is never released
+/// while the portal runs, and nothing else can take it in between.
+pub fn a_hellhound_restart_keeps_the_portal_listener_test() {
+  let assert Ok(portal) = app.start(options())
+  assert bound_locally(portal.portal.port)
+  let assert Ok(restarted) = app.restart_hellhound(portal)
+  assert restarted.portal == portal.portal
+  assert restarted.portal_url == portal.portal_url
+  assert process.is_alive(portal.portal.pid)
+  app.stop(restarted)
+  assert bound_locally(portal.portal.port) == False
+}
+
+/// A start that fails after the portal bound its listener leaves no
+/// listener behind: neither the portal's nor those started before it.
+pub fn a_failed_start_stops_what_it_started_test() {
+  let before = listening_sockets()
+  // Hellhound refuses a refresh margin over an hour, after the portal binds.
+  let assert Error(_) =
+    app.start(app.Options(..options(), refresh_margin: Some(duration.hours(2))))
+  assert eventually(2000, fn() { listening_sockets() == before })
+}
+
+@external(erlang, "sso_portal_test_ffi", "listening_sockets")
+fn listening_sockets() -> Int
+
+pub fn sessions_survive_a_hellhound_restart_test() {
   let assert Ok(portal) = app.start(options())
   let b =
     sign_in(portal, browser.new(testing.trust_anchor_der(portal.provider)))
-
-  // The web tier restarts: row and custody carry the session.
-  let assert Ok(portal) = app.restart_portal(portal)
-  let assert Ok(#(b, page)) = browser.get(b, portal.portal_url <> "/dashboard")
-  assert page.status == 200
 
   // Hellhound restarts: a new client with empty processes. Custody lives in
   // Postgres, so the same browser session still works and nobody
@@ -550,10 +576,11 @@ pub fn hellhound_records_hold_nothing_readable_test() {
 }
 
 pub fn the_postgres_store_passes_hellhound_conformance_test() {
-  let assert Ok(db) = app.connect_database()
+  let assert Ok(#(db, pool)) = app.connect_database()
   let table = "hellhound_conformance_records"
   let assert Ok(Nil) = hellhound_records.migrate(db, table)
   assert testing.check_store(hellhound_records.new(db, table)) == Ok(Nil)
+  app.stop_database(pool)
 }
 
 pub fn a_session_ended_elsewhere_sends_the_user_to_login_test() {
@@ -597,7 +624,7 @@ fn custody_reference(portal: App) -> String {
 
 // The writer must actually wait on PostgreSQL's row lock before expiry.
 pub fn guarded_write_waiting_on_a_row_lock_cannot_outlive_its_deadline_test() {
-  let assert Ok(db) = app.connect_database()
+  let assert Ok(#(db, pool)) = app.connect_database()
   let table = "hellhound_deadline_records"
   let assert Ok(Nil) = hellhound_records.migrate(db, table)
   let records = hellhound_records.new(db, table)
@@ -655,6 +682,7 @@ pub fn guarded_write_waiting_on_a_row_lock_cannot_outlive_its_deadline_test() {
     })
   assert process.receive(replies, 3000) == Ok(Ok(store.DeadlineElapsed))
   assert store.get(records, original.key) == Ok(Some(original))
+  app.stop_database(pool)
 }
 
 fn wait_for_guarded_writer(
@@ -681,7 +709,7 @@ fn wait_for_guarded_writer(
 
 // A connection lost during COMMIT is not a confirmed storage refusal.
 pub fn commit_connection_loss_preserves_unknown_outcome_test() {
-  let assert Ok(db) = app.connect_database()
+  let assert Ok(#(db, pool)) = app.connect_database()
   let table = "hellhound_commit_loss_records"
   let assert Ok(Nil) = hellhound_records.migrate(db, table)
   let records = hellhound_records.new(db, table)
@@ -716,6 +744,7 @@ pub fn commit_connection_loss_preserves_unknown_outcome_test() {
   // Independent subsequent evidence can settle this attempt; the failed
   // acknowledgement itself must not claim that knowledge.
   assert store.get(records, original.key) == Ok(Some(original))
+  app.stop_database(pool)
 }
 
 // --- Telemetry ---------------------------------------------------------------
