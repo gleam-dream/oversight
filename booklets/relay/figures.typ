@@ -430,7 +430,7 @@
   import cetz.draw: *
   let top = 4.2
   let bot = -0.1
-  lane(1.1, top, bot, "Browser page", sub: "from evil.example", state: "crash", w: 1.9)
+  lane(1.1, top, bot, "Browser page", sub: "from evil.example:8080", state: "crash", w: 1.9)
   lane(5.0, top, bot, "DNS", state: "off", w: 1.2)
   lane(9.4, top, bot, "Local MCP server", sub: "127.0.0.1:8080", state: "ok", w: 2.2)
   msg(1.1, 5.0, 3.75, "evil.example?", c: slate)
@@ -439,7 +439,7 @@
   msg(1.1, 5.0, 2.55, "evil.example? (again)", c: slate)
   msg(5.0, 1.1, 2.2, "127.0.0.1", c: crash, dashed: true)
   msg(1.1, 9.4, 1.45, "POST http://evil.example:8080/ · tools/call", c: crash)
-  content((5.25, 1.38), box(fill: paper, inset: 1pt, tm("Host: evil.example:8080 · Origin: http://evil.example", size: 4.8pt, fill: crash)), anchor: "north")
+  content((5.25, 1.38), box(fill: paper, inset: 1pt, tm("Host: evil.example:8080 · Origin: http://evil.example:8080", size: 4.8pt, fill: crash)), anchor: "north")
   // server checks
   rect((7.9, 0.15), (10.95, 0.85), radius: 0.07, fill: heal-soft, stroke: 0.6pt + heal)
   content((9.42, 0.64), tb("Host and Origin allow-lists", size: 5pt, fill: heal))

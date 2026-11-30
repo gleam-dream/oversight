@@ -95,7 +95,7 @@ A complete pipeline has more stages than any one library should own: instrumenta
 
 #fig(fig-layers(), caption: [The stages of a telemetry pipeline. Sinal covers instrumentation, dispatch and handling. Aggregation, export and the backend belong to adapters and applications.])
 
-Sinal stops at the handler. Its README says it "does not provide an exporter, metric aggregation, durable delivery, remote trace propagation",#src(24) and its design assigns those to adapters "that own their own capacity and shutdown policy".#src(25) What it adds instead are types on the events and explicit control over where handlers run and how long they live, the subjects of the chapters that follow.
+Sinal stops at the handler. Its README says it "does not provide an exporter, metric aggregation, durable delivery, remote trace propagation",#src(24) and its design assigns them to adapters, each of which owns its export transport, retry and retention and bounds its own memory and recovery policy.#src(25) What it adds instead are types on the events and explicit control over where handlers run and how long they live, the subjects of the chapters that follow.
 
 // ═════════════════════════════════════════════════════════════
 = A Shared Registry, Typed

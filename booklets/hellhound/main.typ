@@ -180,7 +180,7 @@ Hellhound bounds the refetch by time alone: one key cache starts at most one unk
 
 == The Flow
 
-RFC 6749 §4.1 defines it#cite("rfc6749"). The client redirects the browser to the authorization endpoint with its `client_id`, a registered `redirect_uri`, the scopes and a `state`; the provider authenticates the person and redirects back with a `code` and the same `state`; the client posts the code to the token endpoint. The code must expire shortly, ten minutes at most, may be used only once, and a second use should make the provider revoke the tokens it already issued for it#cite("rfc6749"). OpenID Connect adds `scope=openid`, a `nonce` and the ID token#cite("core").
+RFC 6749 §4.1 defines it#cite("rfc6749"). The client redirects the browser to the authorization endpoint with its `client_id`, a registered `redirect_uri`, the scopes and a `state`; the provider authenticates the person and redirects back with a `code` and the same `state`; the client posts the code to the token endpoint. The code must expire shortly, with a maximum lifetime of ten minutes recommended, may be used only once, and a second use should make the provider revoke the tokens it already issued for it#cite("rfc6749"). OpenID Connect adds `scope=openid`, a `nonce` and the ID token#cite("core").
 
 #fig(fig-code-flow(), caption: [The code flow with PKCE and OpenID Connect, as a Hellhound relying party runs it. Steps 1 to 5 pass through the browser and can be observed or forged there; steps 6 and 7 are a direct, authenticated exchange with the provider.])
 

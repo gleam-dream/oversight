@@ -131,7 +131,7 @@ tool.define("reserve", "Hold a book for the member.",
 
 Every agent framework has a step limit. LangGraph counts super-steps and raises `GraphRecursionError` at its recursion limit, 10,007 by default in current versions.#src(21) The OpenAI Agents SDK counts turns with `max_turns` and raises `MaxTurnsExceeded`.#src(22) Fabric bounds model attempts (eight by default), each model call, each tool body, the number of tool bodies running at once, result size, and, when asked, tokens.#src(2) Two of its choices teach something general.
 
-First, *unreported usage is not zero*. Token budgets are opt-in, and if a provider does not report usage for a run with a token limit, the run ends as unverifiable rather than counting the missing value as nothing.#src(2)
+First, *unreported usage is not zero*. Token budgets are opt-in, and if a provider does not report usage for a run with a token limit, the run cannot be admitted to another turn: a reply that would continue the run ends it as unverifiable rather than counting the missing value as nothing. A valid final answer without usage still completes the run.#src(2)
 
 Second, *the last turn needs its own rule*. If the model requests a tool on its final permitted turn, the tool's result can never be shown to the model. A runtime that runs it anyway performs an effect nobody reads. Fabric's oracle comparison against BeamWeaver, an Elixir agent library,#src(48) captured exactly this case: with a limit of two model calls, BeamWeaver ran the final tool, and Fabric deliberately refuses it.#src(8) The rule is general: admission refuses a tool whose result cannot reach another permitted turn.#src(2)
 
@@ -194,7 +194,7 @@ Fabric does not track provenance through the model the way CaMeL does. What it g
 
 Some calls are not the agent's to decide at all. A large refund belongs to finance, possibly days later, in another system. Before Fabric had a word for this, applications had two workarounds and both failed. Parking the run on an approval nobody would give ends in expiry, which the model reads as a rejection, so it takes another turn and may tell the customer something the record contradicts. Filing the call from inside a tool body lets the run continue at once, and makes the filing itself an effect whose result can be lost.#src(6)
 
-Fabric's answer is a policy decision, _handover_. The call never runs, no model turn follows, and the run ends at once, naming the call and its arguments as its outcome, in the same commit that admitted the model's reply. Other calls of that reply that had not started are withdrawn, and any pending approval of the run is voided, so nothing is left to expire.#src(6) The application files the call keyed by the action's identity. When the other system has decided, Fabric reconstructs the conversation with the decision in place of the call's result, and a new run continues from it as though the call had returned.#src(6, 1) A policy decision suits this because it is known before any effect and is one commit; a tool outcome would come too late, after the body had already been reached.#src(6)
+Fabric's answer is a policy decision, _handover_. The call never runs, no model turn follows, and the run ends naming the call and its arguments as its outcome. A handover decided when the model's reply is admitted ends the run at once, in the same commit that admitted the reply, and the reply's other calls that had not started are withdrawn. A handover decided later, when an approval is rechecked, first stops the batch's work in flight as a cancellation does, so a running sibling body can become an uncertain effect, and the run ends once the batch has stopped. Either way any pending approval of the run is voided, so nothing is left to expire.#src(6) The application files the call keyed by the action's identity. When the other system has decided, Fabric reconstructs the conversation with the decision in place of the call's result, and a new run continues from it as though the call had returned.#src(6, 1) A policy decision suits this because it is known before any effect and is one commit; a tool outcome would come too late, after the body had already been reached.#src(6)
 
 #fig(fig-handover(), caption: [Three ways to keep a call from the agent. Parking lets the model speak after expiry; filing in a body makes the filing an uncertain effect; a handover ends the run in one commit, and a follow-on run continues from the decision.])
 
@@ -359,7 +359,7 @@ The questions travel to any other framework. When the step limit is reached, wha
   Entries 1–10 are Fabric's own documents at version 0.6.0; entries 11–48 are papers, specifications, documentation and a reference implementation; entry 49 is the PostgreSQL adapter's README at release `fabric_postgres-v0.5.0` (commit 9df0398). Bracketed numbers in the text, such as #src(2), point to them.
 ]
 
-#let gh = "https://github.com/gleam-dream/fabric/blob/main/"
+#let gh = "https://github.com/gleam-dream/fabric/blob/v0.6.0/"
 #let works = (
   ("Fabric README", "gleam-dream/fabric on GitHub", gh + "README.md"),
   ("Fabric design layer", "gleam-dream/fabric on GitHub", gh + "docs/design/design.typ"),

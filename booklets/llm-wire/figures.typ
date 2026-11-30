@@ -514,11 +514,11 @@
     ("text", "\"Let me check.\"", "ok"),
     ("future_block", "a type not yet known", "ghost"),
     ("redacted_thinking", "encrypted data", "sup"),
-    ("tool_use", "id, name, input", "ok"),
+    ("tool_use", "rebuilt: id, name, input", "ok"),
   )
   let col(x0, title, c) = content((x0 + 1.8, 3.55), tb(title, size: 5.4pt, fill: c))
   col(0, "the provider's response, in order", navy)
-  col(4.6, "the next request: same order, same bytes", heal)
+  col(4.6, "the next request: same order; reasoning and text verbatim", heal)
   for (i, (ty, inner, stv)) in blocks.enumerate() {
     let y = 3.05 - i * 0.55
     let s = S(stv)

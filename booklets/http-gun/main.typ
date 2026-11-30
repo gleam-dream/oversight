@@ -87,7 +87,7 @@ HTTP/2 multiplexes: each exchange is a *stream*, and frames from many streams in
 
 #fig(fig-hol(), caption: [Where each wire blocks. HTTP/1.1 serialises exchanges on a connection; HTTP/2 interleaves streams over one TCP byte order, so one loss stalls them all; HTTP/3 delivers each QUIC stream on its own.])
 
-A multiplexed connection also needs a way for a receiver to slow one stream without stopping the others. HTTP/2 uses flow-control windows: the receiver advertises how many octets it will accept per stream and per connection, and widens the window as it consumes.#src(3) A server can also cap how many streams a client opens at once; RFC 9113 recommends allowing at least 100.#src(3) Chapter three returns to the same question one level up: inside a client, who decides when the next bytes may arrive?
+A multiplexed connection also needs a way for a receiver to slow one stream without stopping the others. HTTP/2 uses flow-control windows: the receiver advertises how many octets it will accept per stream and per connection, and widens the window as it consumes.#src(3) A server can also cap how many streams a client opens at once; RFC 9113 recommends allowing at least 100.#src(3) Chapter two returns to the same question one level up: inside a client, who decides when the next bytes may arrive?
 
 == Where HTTP Gun Stands
 
@@ -119,7 +119,7 @@ Bursts to a new origin expose a subtle ordering problem. If a pool prepares one 
 
 An idle connection may have been closed by the server, a load balancer or a NAT table while it sat in the pool. Many clients answer by retrying: OkHttp silently recovers from stale pooled connections by default, and Go retries an idempotent request after a network error on a connection that had worked before.#src(24, 15) HTTP Gun never resends a request, so it checks first: before reusing an idle HTTP/1.1 connection it asks Gun whether the connection is still in a connected state, and discards it before handing it any request if not.#src(36) The check is a point-in-time observation; a peer can still close a moment later, and that failure is reported rather than hidden.#src(36)
 
-HTTP/2 gives servers a graceful exit. A GOAWAY frame names the highest stream the server may have processed; streams above it were not processed and can be retried safely on a new connection.#src(3) A client that learns a connection is going away should stop placing new streams on it and let the streams it carries finish. Chapter five shows how that signal becomes evidence a caller can act on.
+HTTP/2 gives servers a graceful exit. A GOAWAY frame names the highest stream the server may have processed; streams above it were not processed and can be retried safely on a new connection.#src(3) A client that learns a connection is going away should stop placing new streams on it and let the streams it carries finish. Chapter four shows how that signal becomes evidence a caller can act on.
 
 == Streaming: Push, Pull and the Unbounded Mailbox
 
@@ -214,7 +214,7 @@ Retries are, in Marc Brooker's word, "selfish": each one spends more of a server
     table.header[Client][Automatic retry][Ref.],
     [Go `net/http`], [Idempotent requests, after a network error on a previously used connection.], [#src(15)],
     [OkHttp], [Unreachable addresses and stale pooled connections, silently.], [#src(24)],
-    [Req], [GET and HEAD on 408, 429 and 5xx, up to 3 times, honouring `Retry-After`.], [#src(22)],
+    [Req], [GET and HEAD on 408, 429, 500, 502, 503 and 504, up to 3 times, honouring `Retry-After`.], [#src(22)],
     [HTTP Gun], [Nothing. Gun's own automatic reconnection is turned off.], [#src(36)],
   ))
 

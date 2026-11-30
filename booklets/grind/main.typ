@@ -331,7 +331,7 @@ Finished jobs must eventually be deleted, and how long they live decides what ca
 
 #fig(fig-retention(), caption: [What lives as long as a finished job row. Receipts, reconciliation and retained uniqueness end at pruning; an uncertain job is never pruned; the application's own ledger keeps its own retention.])
 
-Defaults reflect what the rows are for: Oban prunes finished jobs after 60 seconds, River after 24 hours, GoodJob after 14 days.#src(20, 28, 25) Grind's long window follows from its receipts, and deduplication or audit history that must outlive it belongs in an application-owned record.#src(32) Its pruner also shows how `SKIP LOCKED` replaces coordination: where Oban runs some maintenance only on an elected leader, every Grind node may prune, and concurrent pruners skip each other's rows.#src(21, 33)
+Defaults reflect what the rows are for: Oban prunes finished jobs after 60 seconds, River completed and cancelled jobs after 24 hours and discarded ones after seven days, GoodJob finished jobs after 14 days.#src(20, 28, 25) Grind's long window follows from its receipts, and deduplication or audit history that must outlive it belongs in an application-owned record.#src(32) Its pruner also shows how `SKIP LOCKED` replaces coordination: where Oban runs some maintenance only on an elected leader, every Grind node may prune, and concurrent pruners skip each other's rows.#src(21, 33)
 
 // ═════════════════════════════════════════════════════════════
 #heading(numbering: none)[Conclusion: Durable Rows as Authority]

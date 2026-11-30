@@ -162,7 +162,7 @@ Three things follow from building the graph out of values. A cycle cannot be wri
 
 In Saga, *compensation* is the decision taken about a failed attempt of a step. A decider sees the input, why the attempt failed and how many attempts remain, and chooses: retry (optionally after a delay), continue with a replacement output, abort and roll back, or *hold*, ending the run unresolved without undoing anything.#src(29, 22) *Undo* is the action that reverses a step known to have completed, given its input and its output.#src(29) Reactor draws the same line between a step's `compensate` callback, called when its run fails, and its `undo` callback, called when a later step fails.#src(16)
 
-Retrying is the most common recovery and the most dangerous. Temporal retries a failed activity by default with no limit, doubling the interval from one second, and recommends idempotent activities "so retries can be processed without duplicate side effects".#src(10, 9) Step Functions attaches retriers to states, three attempts by default, with `Catch` fallbacks once they run out.#src(12) Saga makes every retry an explicit decision with a finite attempt budget, so while attempts keep a finite timeout, as they do by default, every run has a bounded worst case. An attempt timeout lifted to `Infinity` with no run deadline leaves a run unbounded.#src(22)
+Retrying is the most common recovery and the most dangerous. Temporal retries a failed activity by default with no limit, doubling the interval from one second, and recommends idempotent activities "so retries can be processed without duplicate side effects".#src(10, 9) Step Functions attaches retriers to states, three retries by default, with `Catch` fallbacks once they run out.#src(12) Saga makes every retry an explicit decision with a finite attempt budget, so while attempts keep a finite timeout, as they do by default, every run has a bounded worst case. An attempt timeout lifted to `Infinity` with no run deadline leaves a run unbounded.#src(22)
 
 #antipattern(
   [Retrying every failure of a step that charges money or sends a message, because "it usually works the second time".],
@@ -213,9 +213,9 @@ saga.effect("charge_payment", fn(reservation, key) {
 |> saga.unknown_when(fn(error) { error == MaybeCharged })
 ```
 
-An explicit decision from the step's decider always applies. When none settles the outcome, the step's policy does, and the default is *reconcile*: the run ends unresolved, nothing is undone, and the completed steps are held. Rolling back is something a step opts into.#src(24, 29)
+An explicit decision from the step's decider applies, except a retry with no attempt left in the step's budget, which settles nothing. When no decision settles the outcome, the step's policy does, and the default is *reconcile*: the run ends unresolved, nothing is undone, and the completed steps are held. Rolling back is something a step opts into.#src(24, 29)
 
-#fig(fig-unknown-rule(), caption: [The rule for unknown outcomes. Only an outcome that no decision settles reaches the step's policy, and the default leaves completed work in place for reconciliation.])
+#fig(fig-unknown-rule(), caption: [The rule for unknown outcomes. Only an outcome that no decision settles reaches the step's policy, and a retry the budget no longer allows settles nothing, and the default leaves completed work in place for reconciliation.])
 
 The reason is concrete. When crashes and timeouts rolled back by default, a provider that answered after the step's timeout "left a possibly taken charge with its reservation released".#src(24) Rolling back an uncertain payment releases stock the customer may already have paid for. Holding keeps the reservation until someone establishes what the provider did.
 
@@ -301,7 +301,7 @@ What goes wrong in production is predictable. Retries without keys duplicate cha
 
 #opening[The saga began as an answer to locks: a long transaction became a sequence of short ones, and atomicity became a business promise to finish the work or compensate what was done. Forty years later the steps are calls to services that no transaction coordinator reaches, and the hardest failure is not an error but silence.]
 
-Saga's answer has two ideas worth carrying to any ecosystem. The first is to build the workflow as a graph of typed values, so that the compiler rules out cycles and dangling references and a shared step runs once. The second is to treat an unobserved effect as a first-class outcome: record it, never let a later success erase it, hold rather than roll back when nobody decided, and on recovery ask for evidence instead of re-running the call.
+Saga's answer has two ideas worth carrying to any ecosystem. The first is to build the workflow as a graph of typed values, so that the compiler checks every connection's type and rules out cycles, building the definition rejects a port captured from another workflow, and a shared step runs once. The second is to treat an unobserved effect as a first-class outcome: record it, never let a later success erase it, hold rather than roll back when nobody decided, and on recovery ask for evidence instead of re-running the call.
 
 None of this makes a remote effect transactional, and Saga does not claim to. An idempotency key is a request, isolation between sagas is the application's design, and some effects cannot be reversed. What a saga coordinator can give is an honest account of which steps completed, which were undone, which are held and which nobody can yet vouch for. The application, with its own records and its providers', does the rest.
 
