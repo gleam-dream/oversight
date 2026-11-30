@@ -150,7 +150,7 @@ saga.define("order", fn(order) {
 
 #fig(fig-diamond(), caption: [The workflow above as a graph. Every edge is a typed port. `loaded` is consumed twice but produced by one step, so `load_order` runs once per run; the two consumers are independent and may run at the same time.])
 
-Three things follow from building the graph out of values. A cycle cannot be written, because a step can only consume a port that already exists; where other planners reject cycles and unknown references at run time, here no expression that compiles produces one.#src(26) Sharing is explicit: two consumers of one port share one step, so a shared producer runs once.#src(26) And the workflow's input, output, business error and undo error are all the application's own types; the library requires no error type of its own.#src(29) The definition is built and validated once, then every run executes it with values of its own.#src(22)
+Three things follow from building the graph out of values. A cycle cannot be written, because a step can only consume a port that already exists; where other planners reject cycles and unknown references at run time, here no expression that compiles produces a cycle, and a port captured from another workflow, which still type-checks, is rejected when the definition is built.#src(26, 29) Sharing is explicit: two consumers of one port share one step, so a shared producer runs once.#src(26) And the workflow's input, output, business error and undo error are all the application's own types; the library requires no error type of its own.#src(29) The definition is built and validated once, then every run executes it with values of its own.#src(22)
 
 // ═════════════════════════════════════════════════════════════
 = Compensation, Undo and Retry
@@ -213,9 +213,9 @@ saga.effect("charge_payment", fn(reservation, key) {
 |> saga.unknown_when(fn(error) { error == MaybeCharged })
 ```
 
-An explicit decision from the step's decider applies, except a retry with no attempt left in the step's budget: after a known failure the run then fails with the retry limit reached, and an unknown outcome stays unsettled. When no decision settles an unknown outcome, the step's policy does, and the default is *reconcile*: the run ends unresolved, nothing is undone, and the completed steps are held. Rolling back is something a step opts into.#src(24, 29)
+An explicit decision from the step's decider applies, except a retry that cannot run. A retry decided after another step has begun settling the run is refused and recorded as superseded, whatever attempts remain. A retry with no attempt left in the step's budget fails the run with the retry limit reached after a known failure, and leaves an unknown outcome unsettled. When no decision settles an unknown outcome, the step's policy does, and the default is *reconcile*: the run ends unresolved, nothing is undone, and the completed steps are held. Rolling back is something a step opts into.#src(24, 29)
 
-#fig(fig-unknown-rule(), caption: [The rule for unknown outcomes. Only an outcome that no decision settles reaches the step's policy. A retry the budget no longer allows fails a known attempt and leaves an unknown one to the policy, whose default leaves completed work in place for reconciliation.])
+#fig(fig-unknown-rule(), caption: [The rule for unknown outcomes. Only an outcome that no decision settles reaches the step's policy. A retry refused once settling has begun is superseded; one the budget no longer allows fails a known attempt and leaves an unknown one to the policy, whose default leaves completed work in place for reconciliation.])
 
 The reason is concrete. When crashes and timeouts rolled back by default, a provider that answered after the step's timeout "left a possibly taken charge with its reservation released".#src(24) Rolling back an uncertain payment releases stock the customer may already have paid for. Holding keeps the reservation until someone establishes what the provider did.
 
