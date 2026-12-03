@@ -24,7 +24,7 @@ import clinic_registration/llm
 import clinic_registration/messaging.{type Messaging}
 import clinic_registration/store
 import clinic_registration/telemetry
-import decisions.{type Desk, type Refusal}
+import decisions.{type Desk, type Ordinary, type Refusal}
 import decisions/model
 import decisions/occurrence
 import decisions/vocabulary.{NotPerformed, Performed, Ref, Uncertain}
@@ -54,7 +54,7 @@ pub type Env {
     jobs: grind.Grind,
     /// The pool the decision record's transactions start on.
     pool: decisions_postgres.Pool,
-    desk: Desk(Registration, decisions_postgres.Tx),
+    desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
     configuration: llm.Configuration,
     provider: llm.Provider,
     llm_client: http_gun.Client,
@@ -335,19 +335,20 @@ fn attempt(
       worker.Succeeded("its deadline passed before a recommendation")
     Ok(isolated.Failed(failure:, attempts:)) -> {
       let retry =
-        model.retryable(failure) && list.length(attempts) < env.max_attempts
+        model.retryable(failure.cause)
+        && list.length(attempts) < env.max_attempts
       telemetry.emit(
         telemetry.attempt_failed(),
         telemetry.AttemptFailed(
           occurrence: key,
-          failure: model.describe(failure),
+          failure: model.describe(failure.cause),
           attempts: list.length(attempts),
           retry:,
         ),
       )
       case retry {
-        True -> worker.Failed(model.describe(failure))
-        False -> worker.Discarded(model.describe(failure))
+        True -> worker.Failed(model.describe(failure.cause))
+        False -> worker.Discarded(model.describe(failure.cause))
       }
     }
     Error(refusal) -> refused(refusal)

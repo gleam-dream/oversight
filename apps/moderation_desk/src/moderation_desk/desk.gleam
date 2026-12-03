@@ -29,7 +29,7 @@
 //// the claim, opens the card again and records the refusal of that
 //// showing. A refusal is recorded once per card, after a restart too.
 
-import decisions.{type Desk, type Ticket}
+import decisions.{type Desk, type Ordinary, type Ticket}
 import decisions/model
 import decisions/occurrence
 import decisions/view
@@ -107,7 +107,7 @@ type State {
     /// Who the application is, as its telemetry events say.
     source: String,
     store: Store,
-    desk: Desk(Action, Tx),
+    desk: Desk(Action, Ordinary, Tx),
     self: Subject(Message),
     hints: Subject(Hint),
     /// The subscription to the card the process last held.
@@ -124,7 +124,7 @@ type State {
 /// `name` so that a restarted process takes the same name.
 pub fn supervised(
   store_name: store.Name,
-  desk: Desk(Action, Tx),
+  desk: Desk(Action, Ordinary, Tx),
   person: Person,
   name: Name(Message),
   source source: String,
@@ -519,7 +519,7 @@ pub fn reviewer(name: String) -> Validator {
 /// working outside the desk processes would.
 pub fn decide_now(
   s: Store,
-  desk: Desk(Action, Tx),
+  desk: Desk(Action, Ordinary, Tx),
   validator: Validator,
   id: String,
   verdict: Verdict(Action),

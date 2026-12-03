@@ -85,7 +85,7 @@ pub fn action() -> Key(String) {
 }
 
 /// The declaration of the point.
-pub fn declaration() -> decisions.Point(Action) {
+pub fn declaration() -> decisions.Point(Action, decisions.Ordinary) {
   decisions.point(name, wire.codec(domain.action_codec()))
   |> decisions.allowing(ApproveRejectOrCorrect)
   |> decisions.fact(action(), domain.action_name)

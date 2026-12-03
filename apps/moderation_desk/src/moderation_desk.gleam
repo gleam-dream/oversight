@@ -458,8 +458,8 @@ fn stale_card(a: App) -> Nil {
   say(
     "verdicts on the record: "
     <> string.join(
-      list.map(occurrence.verdicts(known), fn(pair) {
-        pair.0 <> " " <> verdict_name(pair.1)
+      list.map(occurrence.verdicts(known), fn(given) {
+        given.by <> " " <> verdict_name(given.verdict)
       }),
       ", ",
     )

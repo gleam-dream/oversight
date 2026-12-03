@@ -24,7 +24,7 @@
 //// new one (`store.named`). The desk comes before the runtime and
 //// neither uses the other, so a runtime restart leaves the desk running.
 
-import decisions.{type Desk}
+import decisions.{type Desk, type Ordinary}
 import decisions/learning
 import decisions/store as port
 import decisions/vocabulary
@@ -236,7 +236,7 @@ pub fn source(app: App) -> String {
 }
 
 /// The desk over the application's store.
-pub fn desk_of(_app: App) -> Desk(Action, Tx) {
+pub fn desk_of(_app: App) -> Desk(Action, Ordinary, Tx) {
   wiring.desk()
 }
 

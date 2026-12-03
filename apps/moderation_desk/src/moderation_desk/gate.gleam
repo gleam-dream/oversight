@@ -10,7 +10,7 @@
 //// (`decisions/learning.candidate_under`): a candidate's autonomy is the
 //// candidate policy's answer to the candidate model's output.
 
-import decisions.{type Desk}
+import decisions.{type Desk, type Ordinary}
 import decisions/learning.{type Example, Archive}
 import decisions/model
 import decisions/occurrence
@@ -77,7 +77,7 @@ pub type Outcome {
 /// a page at a time.
 pub fn examples(
   s: Store,
-  desk: Desk(Action, Tx),
+  desk: Desk(Action, Ordinary, Tx),
 ) -> Result(List(Example(Action)), String) {
   let archive =
     Archive(
@@ -101,7 +101,7 @@ pub fn examples(
 
 fn judged(
   s: Store,
-  desk: Desk(Action, Tx),
+  desk: Desk(Action, Ordinary, Tx),
   after: Option(store.Cursor),
   so_far: List(occurrence.Occurrence(Action)),
 ) -> List(occurrence.Occurrence(Action)) {
@@ -197,7 +197,7 @@ pub fn clears(report: Report, threshold: Threshold) -> Bool {
 /// the report clears the threshold.
 pub fn publish_if_clear(
   s: Store,
-  desk: Desk(Action, Tx),
+  desk: Desk(Action, Ordinary, Tx),
   candidate: Candidate,
   threshold: Threshold,
   across across: Int,

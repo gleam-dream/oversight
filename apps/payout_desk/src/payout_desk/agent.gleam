@@ -143,7 +143,9 @@ fn read_tool(
         content: captured.body,
       )
     },
-    fn(failure) { tool.Explain(decisions_model.describe(failure)) },
+    fn(failure: decisions_model.Failure) {
+      tool.Explain(decisions_model.describe(failure.cause))
+    },
   )
   // A read is safe to start again after a crash.
   |> tool.with_replay(3)
@@ -698,7 +700,9 @@ pub fn recommendation(
   use output <- result.map(
     codec.decode_json(domain.payout_codec(), call.arguments_json)
     |> result.map_error(fn(e) {
-      decisions_model.Undecodable(codec.describe_decode_error(e))
+      decisions_model.failure(
+        decisions_model.Undecodable(codec.describe_decode_error(e)),
+      )
     }),
   )
   let dispute: Option(Dispute) =

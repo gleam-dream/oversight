@@ -19,6 +19,7 @@ import hellhound/config
 import hellhound/store
 import hellhound/testing
 import pog
+import sinal
 import sso_portal/app.{type App}
 import sso_portal/billing_api
 import sso_portal/browser.{type Browser}
@@ -749,8 +750,20 @@ pub fn commit_connection_loss_preserves_unknown_outcome_test() {
 
 // --- Telemetry ---------------------------------------------------------------
 
-@external(erlang, "owned_handlers_ffi", "handlers_with_id_prefix")
-fn collector_handlers(prefix: String) -> Int
+/// How many events the Sinal subscriptions whose stable id starts with
+/// `prefix` observe. Sinal 0.3 keeps subscriptions in its own table, so
+/// native telemetry lists one bridge per event and none of these ids.
+fn collector_handlers(prefix: String) -> Int {
+  sinal.handlers()
+  |> list.filter(fn(handler) {
+    case handler.name {
+      sinal.StableId(id) -> string.starts_with(id, prefix)
+      sinal.Labelled(_) | sinal.Anonymous -> False
+    }
+  })
+  |> list.flat_map(fn(handler) { handler.events })
+  |> list.length
+}
 
 /// The collector's process owns its handlers: they record the portal's
 /// requests while the portal runs, and once it stops they are detached and

@@ -11,7 +11,7 @@
 ////   recommends, its policy lets the answer through, and its gated tool
 ////   informs the payout that consulted it, in the same transaction.
 
-import decisions.{type Desk, type Gated, Gated}
+import decisions.{type Desk, type Gated, type Ordinary, Gated}
 import decisions/fact
 import decisions/store.{type Port}
 import decisions/vocabulary.{
@@ -37,7 +37,7 @@ pub type Desks {
   )
 }
 
-pub fn payout(desks: Desks) -> Desk(Payout, Tx) {
+pub fn payout(desks: Desks) -> Desk(Payout, Ordinary, Tx) {
   decisions.desk(
     domain.payout_point(validity: desks.validity),
     drives: fn(_) { write_instruction(desks) },
@@ -60,7 +60,7 @@ pub fn payout(desks: Desks) -> Desk(Payout, Tx) {
   })
 }
 
-pub fn risk(desks: Desks) -> Desk(Risk, Tx) {
+pub fn risk(desks: Desks) -> Desk(Risk, Ordinary, Tx) {
   decisions.desk(
     domain.risk_point(),
     drives: fn(_) { inform_payout(desks) },

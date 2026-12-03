@@ -31,7 +31,7 @@
 //// | `payout.reconcile` | occurrence id | Settles an uncertain payout by asking the provider |
 //// | `payout.tell` | occurrence id | Runs the follow-on run with what really happened, and tells the seller what the record says |
 
-import decisions.{type Desk}
+import decisions.{type Desk, type Ordinary}
 import decisions/model as decisions_model
 import decisions/occurrence.{type Occurrence}
 import decisions/vocabulary.{
@@ -92,7 +92,7 @@ pub type Deps {
   )
 }
 
-fn payouts(deps: Deps) -> Desk(Payout, decisions_postgres.Tx) {
+fn payouts(deps: Deps) -> Desk(Payout, Ordinary, decisions_postgres.Tx) {
   desks.payout(deps.desks)
 }
 
@@ -242,6 +242,11 @@ pub fn propose(
           worker.Succeeded("superseded before the agent proposed")
         Ended(vocabulary.DeadlinePassed) ->
           worker.Succeeded("its deadline passed before the agent proposed")
+        // Only a bundle recalls what it handed over, and none hands an
+        // item to the payout point. A recalled payout would be ended as
+        // the two above are, so it is not driven either.
+        Ended(vocabulary.Recalled) ->
+          worker.Succeeded("recalled before the agent proposed")
         Attempts(failed) ->
           drive_and_admit(deps, conn, request, requested_by, failed)
         // Without the record the job cannot tell which run is this
@@ -331,7 +336,7 @@ fn drive_and_admit(
             key: request_key(request.id),
             trigger: Trigger("request", request.id),
             about: Subject("seller", request.seller),
-            failure: decisions_model.Declined(detail),
+            failure: decisions_model.failure(decisions_model.Declined(detail)),
           ))
         {
           Ok(_) -> worker.Failed(detail)
@@ -365,7 +370,7 @@ fn admit(
       reads.live(conn),
     )
   {
-    Error(failure) -> worker.Failed(decisions_model.describe(failure))
+    Error(failure) -> worker.Failed(decisions_model.describe(failure.cause))
     Ok(recommendation) -> {
       let proposal =
         decisions.proposal(

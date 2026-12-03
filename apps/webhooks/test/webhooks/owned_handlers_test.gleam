@@ -1,12 +1,27 @@
 //// The telemetry collector's process owns its handlers.
 
 import gleam/erlang/process
+import gleam/list
+import gleam/string
+import sinal
 import webhooks/receiver
 import webhooks/support
 import webhooks/telemetry
 
-@external(erlang, "owned_handlers_ffi", "handlers_with_id_prefix")
-fn collector_handlers(prefix: String) -> Int
+/// How many events the Sinal subscriptions whose stable id starts with
+/// `prefix` observe. Sinal 0.3 keeps subscriptions in its own table, so
+/// native telemetry lists one bridge per event and none of these ids.
+fn collector_handlers(prefix: String) -> Int {
+  sinal.handlers()
+  |> list.filter(fn(handler) {
+    case handler.name {
+      sinal.StableId(id) -> string.starts_with(id, prefix)
+      sinal.Labelled(_) | sinal.Anonymous -> False
+    }
+  })
+  |> list.flat_map(fn(handler) { handler.events })
+  |> list.length
+}
 
 /// The collector's handlers record a delivery while the service runs, and
 /// once the service stops they are detached and the collector holds

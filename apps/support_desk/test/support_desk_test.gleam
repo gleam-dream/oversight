@@ -217,8 +217,13 @@ fn assert_stopped(pid: process.Pid) -> Nil {
 @external(erlang, "support_desk_lifecycle_test_ffi", "linked_processes")
 fn linked_processes() -> List(process.Pid)
 
-@external(erlang, "support_desk_lifecycle_test_ffi", "ticket_handler_count")
-fn ticket_handler_count() -> Int
+/// How many Sinal subscriptions observe the ticket-opened event. A
+/// subscription whose owner exited is listed until Sinal removes it.
+fn ticket_handler_count() -> Int {
+  list.count(sinal.handlers(), fn(handler) {
+    list.contains(handler.events, ["support_desk", "ticket", "opened"])
+  })
+}
 
 // Helpers -------------------------------------------------------------------
 

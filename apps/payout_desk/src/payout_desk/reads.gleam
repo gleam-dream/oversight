@@ -22,7 +22,7 @@ pub fn live(db: pog.Connection) -> Sources {
     resolve: fn(ref: Ref) {
       content(db)(ref)
       |> result.map_error(fn(_) {
-        model.ReadFailed(ref.kind, ref.id, "not on record")
+        model.failure(model.ReadFailed(ref.kind, ref.id, "not on record"))
       })
     },
     read: fn(name, argument) {
@@ -34,6 +34,7 @@ pub fn live(db: pog.Connection) -> Sources {
         fetch: fn() { fetch(db, name, argument) },
       )
       |> result.map_error(model.ReadFailed(name, argument, _))
+      |> result.map_error(model.failure)
     },
   )
 }
@@ -77,7 +78,7 @@ pub fn content(db: pog.Connection) -> fn(Ref) -> Result(String, model.Failure) {
         |> result.replace_error(Nil)
       _ -> db.evidence().get(db, ref) |> result.replace_error(Nil)
     }
-    |> result.replace_error(model.NotRecorded(ref.kind, ref.id))
+    |> result.replace_error(model.failure(model.NotRecorded(ref.kind, ref.id)))
   }
 }
 

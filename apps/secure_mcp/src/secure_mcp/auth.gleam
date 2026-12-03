@@ -16,7 +16,9 @@ pub type Principal {
 /// Local RFC 9068 validation: signature against the issuer's cached keys,
 /// `typ` `at+jwt`, issuer, exact audience, `exp`, `nbf`/`iat`. No request per
 /// token, so a revoked token stays valid until it expires.
-pub fn jwt_verifier(validator: resource.Validator) -> Verifier(Principal) {
+pub fn jwt_verifier(
+  validator: resource.Validator(String),
+) -> Verifier(Principal) {
   let verify =
     resource.verifier(
       validator,
@@ -36,10 +38,14 @@ fn refuse(kind: resource.ErrorKind) -> authorization.VerificationError {
   }
 }
 
-fn attest(claims: resource.AccessClaims) -> Attestation(Principal) {
+fn attest(claims: resource.AccessClaims(String)) -> Attestation(Principal) {
   let scopes = resource.scopes(claims)
   authorization.attestation(
-    Principal(resource.subject(claims), resource.client_id(claims), scopes),
+    Principal(
+      resource.subject(claims),
+      Some(resource.client_id(claims)),
+      scopes,
+    ),
     resource.audiences(claims),
     scopes,
   )

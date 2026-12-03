@@ -12,7 +12,7 @@
 //// The caller is the person the bearer token names (`auth`); the decision
 //// sets they hold are the application's (`db.validator`).
 
-import decisions.{type Desk, Ticket}
+import decisions.{type Desk, type Ordinary, Ticket}
 import decisions/occurrence.{type Occurrence}
 import decisions/policy
 import decisions/view.{type View}
@@ -36,7 +36,7 @@ pub type Deps {
     db: pog.Connection,
     /// The pool the decision record's transactions start on.
     pool: decisions_postgres.Pool,
-    desk: fn() -> Desk(Payout, decisions_postgres.Tx),
+    desk: fn() -> Desk(Payout, Ordinary, decisions_postgres.Tx),
   )
 }
 

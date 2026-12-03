@@ -17,7 +17,7 @@ import clinic_registration/domain.{
 }
 import clinic_registration/store
 import decisions/learning.{type Read, Read}
-import decisions/model.{type Failure, type Model, type Sources}
+import decisions/model.{type Cause, type Failure, type Model, type Sources}
 import decisions/vocabulary.{
   type Explanation, type Manifest, type Ref, Manifest, ModelCall, Receipt,
   Recommendation, Ref,
@@ -145,9 +145,9 @@ pub fn reader() -> model.Reader(Context) {
   fn(manifest: Manifest, sources: Sources) {
     use ref <- result.try(
       list.find(manifest.refs, fn(ref) { ref.kind == "conversation" })
-      |> result.replace_error(model.Declined(
-        "the context names no conversation",
-      )),
+      |> result.replace_error(
+        model.failure(model.Declined("the context names no conversation")),
+      ),
     )
     use text <- result.try(sources.resolve(ref))
     use conversation <- result.try(decoded(
@@ -183,11 +183,11 @@ fn decoded(
 ) -> Result(a, Failure) {
   codec.decode_json(with, text)
   |> result.map_error(fn(problem) {
-    model.ReadFailed(
+    model.failure(model.ReadFailed(
       read:,
       argument:,
       reason: codec.describe_decode_error(problem),
-    )
+    ))
   })
 }
 
@@ -196,7 +196,8 @@ fn decoded(
 pub fn sources(db: pog.Connection) -> Sources {
   model.Sources(resolve: store.resolver(db), read: fn(name, argument) {
     case fetch(db, name, argument) {
-      Error(reason) -> Error(model.ReadFailed(read: name, argument:, reason:))
+      Error(reason) ->
+        Error(model.failure(model.ReadFailed(read: name, argument:, reason:)))
       Ok(fetch) ->
         model.capture(
           store.evidence(),
@@ -206,6 +207,7 @@ pub fn sources(db: pog.Connection) -> Sources {
           fetch:,
         )
         |> result.map_error(model.ReadFailed(read: name, argument:, reason: _))
+        |> result.map_error(model.failure)
     }
   })
 }
@@ -292,9 +294,9 @@ pub fn prepared(
   |> llm_wire.with_output("registration", domain.extraction_codec())
   |> llm_wire.prepare(provider.config, _)
   |> result.map_error(fn(problem) {
-    model.Declined(
+    model.failure(model.Declined(
       "the request was refused: " <> error.describe_prepare_error(problem),
-    )
+    ))
   })
 }
 
@@ -343,7 +345,9 @@ pub fn live(
           argument: key,
           reason: _,
         ))
-      Error(failure) -> Error(transport_failure(failure, provider))
+        |> result.map_error(model.failure)
+      Error(failure) ->
+        Error(model.failure(transport_failure(failure, provider)))
     }
   })
 }
@@ -372,7 +376,7 @@ fn build(
     use captured <- result.try(ask(call_key(prepared), prepared, sources))
     // A failure after the exchange was captured points at it, so the
     // recorded attempt shows what the provider answered.
-    let with_exchange = model.with_evidence(_, [captured.ref])
+    let with_exchange = model.Failure(_, [captured.ref], [])
     use exchange <- result.try(
       parse(captured.body) |> result.map_error(with_exchange),
     )
@@ -394,7 +398,7 @@ fn build(
   })
 }
 
-fn transport_failure(failure: llm_wire.Failure, provider: Provider) -> Failure {
+fn transport_failure(failure: llm_wire.Failure, provider: Provider) -> Cause {
   case failure.error {
     error.DeadlineExceeded(_) -> model.Deadline(after: provider.deadline)
     _ ->
@@ -478,7 +482,7 @@ fn exchange_with(
   }
 }
 
-fn answer_of(exchange: Exchange) -> Result(Extraction, Failure) {
+fn answer_of(exchange: Exchange) -> Result(Extraction, Cause) {
   case exchange.ending {
     Answered ->
       codec.decode_json(domain.extraction_codec(), exchange.text)
@@ -526,7 +530,7 @@ pub fn to_json(exchange: Exchange) -> json.Json {
   ])
 }
 
-fn parse(document: String) -> Result(Exchange, Failure) {
+fn parse(document: String) -> Result(Exchange, Cause) {
   json.parse(document, {
     use request <- decode.field("request", decode.string)
     use ending <- decode.field("ending", decode.string)
@@ -571,8 +575,14 @@ pub fn exchange(
 ) -> Result(Exchange, Failure) {
   case explanation {
     Receipt(evidence:) if evidence.kind == call_read ->
-      content(evidence) |> result.try(parse)
-    _ -> Error(model.Declined("the explanation is not an llm exchange"))
+      content(evidence)
+      |> result.try(fn(document) {
+        parse(document) |> result.map_error(model.failure)
+      })
+    _ ->
+      Error(
+        model.failure(model.Declined("the explanation is not an llm exchange")),
+      )
   }
 }
 

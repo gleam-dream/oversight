@@ -42,7 +42,7 @@ pub type Summary {
 /// Every payout record, whether or not its agent proposed.
 pub fn records(
   db: decisions_postgres.Pool,
-  desk: decisions.Desk(Payout, decisions_postgres.Tx),
+  desk: decisions.Desk(Payout, decisions.Ordinary, decisions_postgres.Tx),
 ) -> Result(List(decisions.Record(Payout)), String) {
   decisions_postgres.transaction(db, fn(tx) {
     use ids <- result.try(
@@ -78,7 +78,7 @@ pub fn summary(records: List(decisions.Record(Payout))) -> Summary {
 
 fn lowered(known: Occurrence(Payout)) -> Bool {
   list.any(occurrence.verdicts(known), fn(given) {
-    case given.1 {
+    case given.verdict {
       Correct(output:, ..) ->
         output.amount_cents < known.recommendation.output.amount_cents
       _ -> False

@@ -17,7 +17,7 @@ import clinic_registration/desk
 import clinic_registration/domain.{type Registration}
 import clinic_registration/llm
 import clinic_registration/store
-import decisions.{type Desk}
+import decisions.{type Desk, type Ordinary}
 import decisions/learning.{type Example, type Replay, type Tally, Archive}
 import decisions/model
 import decisions/occurrence.{type Occurrence}
@@ -39,14 +39,14 @@ import pog
 /// recommendation).
 pub fn records(
   db: decisions_postgres.Pool,
-  desk: Desk(Registration, decisions_postgres.Tx),
+  desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
 ) -> Result(List(decisions.Record(Registration)), String) {
   records_after(db, desk, None, [])
 }
 
 fn records_after(
   db: decisions_postgres.Pool,
-  desk: Desk(Registration, decisions_postgres.Tx),
+  desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
   after: Option(String),
   so_far: List(decisions.Record(Registration)),
 ) -> Result(List(decisions.Record(Registration)), String) {
@@ -75,7 +75,7 @@ fn records_after(
 /// The registrations that began: the occurrences among the records.
 pub fn recorded(
   db: decisions_postgres.Pool,
-  desk: Desk(Registration, decisions_postgres.Tx),
+  desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
 ) -> Result(List(Occurrence(Registration)), String) {
   use all <- result.map(records(db, desk))
   list.filter_map(all, fn(record) {
@@ -90,7 +90,7 @@ pub fn recorded(
 /// superseded before a recommendation, and how many are still expected.
 pub fn coverage(
   db: decisions_postgres.Pool,
-  desk: Desk(Registration, decisions_postgres.Tx),
+  desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
 ) -> Result(learning.Coverage, String) {
   records(db, desk) |> result.map(learning.coverage)
 }
@@ -131,11 +131,11 @@ fn describe_export_error(error: learning.ExportError) -> String {
       <> "("
       <> ref.id
       <> "): "
-      <> model.describe(failure)
+      <> model.describe(failure.cause)
   }
 }
 
-/// The examples as `decision-example.v1` documents, as a training lake
+/// The examples as `decision-example.v2` documents, as a training lake
 /// keeps them, each as JSON text.
 pub fn documents(examples: List(Example(Registration))) -> List(String) {
   list.filter_map(examples, fn(example) {

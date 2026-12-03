@@ -13,7 +13,7 @@ import pog
 pub type Fixture {
   Fixture(
     provider: testing.Provider,
-    validator: resource.Validator,
+    validator: resource.Validator(String),
     token: String,
     principal: domain.Principal,
     db: pog.Connection,

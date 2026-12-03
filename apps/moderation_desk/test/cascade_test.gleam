@@ -67,8 +67,9 @@ pub fn a_hanging_classifier_is_killed_and_retried_test() {
   support.receive_all(a, [post])
   support.settle(a, [post], within: 5000)
   let known = support.occurrence(a, post)
-  let assert [occurrence.Attempt(failure: model.Deadline(_), ..)] =
-    known.attempts
+  let assert [
+    occurrence.Attempt(failure: model.Failure(cause: model.Deadline(_), ..), ..),
+  ] = known.attempts
   assert app.numbers(a).deadlines == 1
   assert support.visibility(a, post) == Ok(domain.Published)
   app.stop(a)
@@ -106,7 +107,7 @@ pub fn a_raising_classifier_is_set_aside_after_three_attempts_test() {
     ))
   assert list.length(attempts) == 3
   assert list.all(attempts, fn(attempt) {
-    case attempt.failure {
+    case attempt.failure.cause {
       model.Raised(_) -> True
       _ -> False
     }

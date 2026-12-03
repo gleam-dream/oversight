@@ -47,8 +47,6 @@ provider on loopback.
 from their release tags in the
 [decisions repository](https://github.com/gleam-dream/decisions)
 ([ADR 0040](../../docs/adr/0040-pin-integration-packages-to-their-release-tags.md)).
-Hellhound is pinned to an unreleased commit that carries the sealed-cookie
-login until that version is on Hex.
 
 ## Run
 
