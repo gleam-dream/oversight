@@ -22,7 +22,7 @@ http_gun = ">= 0.4.0 and < 0.5.0"
 llm_wire = ">= 0.3.0 and < 0.4.0"
 json_blueprint = ">= 3.0.0 and < 3.1.0"
 sinal = ">= 0.2.0 and < 0.3.0"
-hellhound = ">= 0.4.0 and < 0.5.0"
+hellhound = ">= 0.5.0 and < 0.6.0"
 # The core is on Hex. The two integrations are released as Git tags of
 # gleam-dream/decisions.
 decisions = ">= 0.3.0 and < 0.4.0"

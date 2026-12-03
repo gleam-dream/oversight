@@ -31,7 +31,7 @@ packages = [
   { name = "gramps", version = "6.0.1", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_erlang", "gleam_http", "gleam_stdlib"], otp_app = "gramps", source = "hex", outer_checksum = "D55636072DEE173F6586A5679D3C02EC7A0DE3F8646B78C351B72908FF223DF7" },
   { name = "grind", version = "0.3.1", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "pgo", "pog", "sinal"], otp_app = "grind", source = "hex", outer_checksum = "FE84648EED610665C136E8003E22BCAFEFCA5D87B580A25FF6E691D917CB6E97" },
   { name = "gun", version = "2.6.0", build_tools = ["make", "rebar3"], requirements = ["cowlib"], otp_app = "gun", source = "hex", outer_checksum = "69BB957F4BD6C475B5714460FD65C26FC7EB85760AA64B74754DE36CE5CCED7D" },
-  { name = "hellhound", version = "0.4.0", build_tools = ["gleam"], requirements = ["exception", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "gose", "http_gun", "kryptos", "simplifile", "sinal", "telemetry"], otp_app = "hellhound", source = "hex", outer_checksum = "533996957D424732AA59A92654A1E376D3C2A93B0B79C656627FDBF4507BCE7F" },
+  { name = "hellhound", version = "0.5.0", build_tools = ["gleam"], requirements = ["exception", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "gose", "http_gun", "kryptos", "simplifile", "sinal", "telemetry"], otp_app = "hellhound", source = "hex", outer_checksum = "D6685F06198B6ACF051F6E5CE37869A9DF333AB167ECCBDFB4B943E681A4E992" },
   { name = "houdini", version = "1.2.1", build_tools = ["gleam"], requirements = [], otp_app = "houdini", source = "hex", outer_checksum = "6F8AC2F12974567FB744BEA66AC93CEB76AAEA19AD28564623F76CDA9BC26A85" },
   { name = "hpack_erl", version = "0.3.0", build_tools = ["rebar3"], requirements = [], otp_app = "hpack", source = "hex", outer_checksum = "D6137D7079169D8C485C6962DFE261AF5B9EF60FBC557344511C1E65E3D95FB0" },
   { name = "http_gun", version = "0.4.1", build_tools = ["gleam"], requirements = ["cowlib", "file_streams", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "gun", "simplifile", "sinal", "youid"], otp_app = "http_gun", source = "hex", outer_checksum = "AB8E343FD8B68DBC234F04B344CD0B4C5F81CBF6CCBB60AC790B2212C06E5E41" },
@@ -68,7 +68,7 @@ gleam_stdlib = { version = ">= 0.70.0 and < 2.0.0" }
 gleam_time = { version = ">= 1.11.0 and < 2.0.0" }
 gleeunit = { version = ">= 1.0.0 and < 2.0.0" }
 grind = { version = ">= 0.3.0 and < 0.4.0" }
-hellhound = { version = ">= 0.4.0 and < 0.5.0" }
+hellhound = { version = ">= 0.5.0 and < 0.6.0" }
 http_gun = { version = ">= 0.4.0 and < 0.5.0" }
 json_blueprint = { version = ">= 3.0.0 and < 3.1.0" }
 llm_wire = { version = ">= 0.3.0 and < 0.4.0" }

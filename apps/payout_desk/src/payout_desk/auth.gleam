@@ -20,7 +20,9 @@ pub const scope = "payouts"
 
 /// Local RFC 9068 validation: signature against the issuer's keys, `typ`
 /// `at+jwt`, issuer, exact audience, `exp`, `nbf` and `iat`.
-pub fn jwt_verifier(validator: resource.Validator) -> Verifier(Principal) {
+pub fn jwt_verifier(
+  validator: resource.Validator(String),
+) -> Verifier(Principal) {
   let verify =
     resource.verifier(
       validator,
@@ -40,7 +42,7 @@ fn refuse(kind: resource.ErrorKind) -> authorization.VerificationError {
   }
 }
 
-fn attest(claims: resource.AccessClaims) -> Attestation(Principal) {
+fn attest(claims: resource.AccessClaims(String)) -> Attestation(Principal) {
   let scopes = resource.scopes(claims)
   authorization.attestation(
     Principal(resource.subject(claims)),

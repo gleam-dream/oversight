@@ -98,7 +98,7 @@ fn track(state: Tokens, message: Message) -> actor.Next(Tokens, Message) {
 
 fn handle(
   request: Request,
-  validator: resource.Validator,
+  validator: resource.Validator(String),
   tokens: Subject(Message),
 ) -> Response {
   case request.method, wisp.path_segments(request) {

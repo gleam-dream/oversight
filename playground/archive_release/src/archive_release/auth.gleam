@@ -10,7 +10,7 @@ import sinal/correlation
 pub const audience = "https://archive.example.test"
 
 pub fn admit(
-  validator: resource.Validator,
+  validator: resource.Validator(String),
   raw: String,
 ) -> Result(Principal, authorization.AdmissionError) {
   let verify =
@@ -41,7 +41,7 @@ pub fn admit(
 }
 
 fn attest(
-  claims: resource.AccessClaims,
+  claims: resource.AccessClaims(String),
 ) -> authorization.Attestation(Principal) {
   authorization.attestation(
     Principal(resource.issuer(claims), resource.subject(claims)),
@@ -59,7 +59,9 @@ fn refuse(kind: resource.ErrorKind) -> authorization.VerificationError {
 }
 
 /// Build once per driver and share the exact value between agent and handler.
-pub fn approvers(validator: resource.Validator) -> approvers.Approvers(String) {
+pub fn approvers(
+  validator: resource.Validator(String),
+) -> approvers.Approvers(String) {
   use token, request <- approvers.new("archive-hellhound")
   use claims <- result.try(
     resource.verify(validator, token) |> result.map_error(denial),
