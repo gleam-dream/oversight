@@ -7,8 +7,8 @@
 # You should check this file into your source control repository.
 
 packages = [
-  { name = "correio", version = "0.2.0", build_tools = ["gleam"], requirements = ["gen_smtp", "gleam_erlang", "gleam_otp", "gleam_stdlib"], otp_app = "correio", source = "hex", outer_checksum = "87E88E7294DF415426C3DCB16EA3F09F8500309F413656A1D06BE237BB2F6ADC" },
-  { name = "correio_mailbox", version = "0.2.0", build_tools = ["gleam"], requirements = ["correio", "gleam_http", "gleam_stdlib"], source = "git", repo = "https://github.com/gleam-dream/correio.git", commit = "10ba78566e1cb2ffc638fb825e3145e4f4ab7476", path = "adapters/correio_mailbox" },
+  { name = "correio", version = "0.3.0", build_tools = ["gleam"], requirements = ["gen_smtp", "gleam_erlang", "gleam_otp", "gleam_stdlib"], otp_app = "correio", source = "hex", outer_checksum = "A69CF1967E3703162D0C264730B57AFB196F3A81721E14116A032327B542760C" },
+  { name = "correio_mailbox", version = "0.2.1", build_tools = ["gleam"], requirements = ["correio", "gleam_http", "gleam_stdlib"], source = "git", repo = "https://github.com/gleam-dream/correio.git", commit = "d59d994aab491f8c81de0e35597b758393696cc6", path = "adapters/correio_mailbox" },
   { name = "envoy", version = "1.2.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "envoy", source = "hex", outer_checksum = "9C6FBB6BFA02A52798BEEC5977A738CAD6E4A057F4B67FD0C8061AD2502C191A" },
   { name = "gen_smtp", version = "1.3.0", build_tools = ["rebar3"], requirements = ["ranch"], otp_app = "gen_smtp", source = "hex", outer_checksum = "0B73FBF069864ECBCE02FE653B16D3F35FD889D0FDD4E14527675565C39D84E6" },
   { name = "gleam_crypto", version = "1.6.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleam_crypto", source = "hex", outer_checksum = "2DE9E4EF53CF6FEE049D4F765731F7178F7A11AEFAE00EEE63BF7536B354AD3F" },
@@ -22,8 +22,8 @@ packages = [
 ]
 
 [requirements]
-correio = { version = ">= 0.2.0 and < 0.3.0" }
-correio_mailbox = { git = "https://github.com/gleam-dream/correio.git", ref = "correio_mailbox-v0.2.0", path = "adapters/correio_mailbox" }
+correio = { version = ">= 0.3.0 and < 0.4.0" }
+correio_mailbox = { git = "https://github.com/gleam-dream/correio.git", ref = "correio_mailbox-v0.2.1", path = "adapters/correio_mailbox" }
 envoy = { version = ">= 1.2.0 and < 2.0.0" }
 gleam_crypto = { version = ">= 1.6.0 and < 2.0.0" }
 gleam_erlang = { version = ">= 1.0.0 and < 2.0.0" }
