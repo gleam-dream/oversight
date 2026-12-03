@@ -9,6 +9,6 @@
     "9df0398a4cf335cd9582d500dd413885c0ae3ead" = "sha256-3QFiS5PWeMIF3qqqjjCVlIIlkxgiX3FmtcTBBvX0WB4=";
   };
   "https://github.com/gleam-dream/saga.git" = {
-    "7788ebd7d5fe41c74945cec8957c904ba514f91e" = "sha256-6lt2rFdy0L2V10gJdww8m4nLkMGwMGtYeYkCEJtq+XU=";
+    "2adf61b4ce1561f24401663b337d9f4ddc551680" = "sha256-RTIiopALR2i/eKgaQM1ApxmBP5PXuAL1Y5XRzi5vggY=";
   };
 }

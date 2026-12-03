@@ -14,7 +14,7 @@ gleam_time = ">= 1.11.0 and < 2.0.0"
 pog = ">= 4.1.0 and < 4.2.0"
 envoy = ">= 1.0.0 and < 2.0.0"
 saga = ">= 0.3.0 and < 0.4.0"
-saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.0", path = "integrations/saga_postgres" }
+saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.1", path = "integrations/saga_postgres" }
 grind = ">= 0.3.0 and < 0.4.0"
 http_gun = ">= 0.4.0 and < 0.5.0"
 sinal = ">= 0.2.0 and < 0.3.0"

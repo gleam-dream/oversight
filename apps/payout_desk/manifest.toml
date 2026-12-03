@@ -44,8 +44,8 @@ packages = [
   { name = "pgo", version = "0.20.0", build_tools = ["rebar3"], requirements = ["backoff", "opentelemetry_api", "pg_types"], otp_app = "pgo", source = "hex", outer_checksum = "2F11E6649CEB38E569EF56B16BE1D04874AE5B11A02867080A2817CE423C683B" },
   { name = "pog", version = "4.1.0", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "pgo"], otp_app = "pog", source = "hex", outer_checksum = "E4AFBA39A5FAA2E77291836C9683ADE882E65A06AB28CA7D61AE7A3AD61EBBD5" },
   { name = "relay", version = "0.3.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "mist", "sinal"], otp_app = "relay", source = "hex", outer_checksum = "68CF68188D02CBD10FC8BD832C2F3232C27EB94BF791E2E340B21A156F1378CB" },
-  { name = "saga", version = "0.3.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "sinal"], otp_app = "saga", source = "hex", outer_checksum = "CEF215C45CB4513010BC46EEF810772C4963A2ED3A758F79405A93E65ACF4813" },
-  { name = "saga_postgres", version = "0.2.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_stdlib", "gleam_time", "pgo", "pog", "saga", "sinal"], source = "git", repo = "https://github.com/gleam-dream/saga.git", commit = "7788ebd7d5fe41c74945cec8957c904ba514f91e", path = "integrations/saga_postgres" },
+  { name = "saga", version = "0.3.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "sinal"], otp_app = "saga", source = "hex", outer_checksum = "9ED0349DD25ADF05BB50B16D34EB39CF24CA530902F15B8405ABC810425BDD69" },
+  { name = "saga_postgres", version = "0.2.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_stdlib", "gleam_time", "pgo", "pog", "saga", "sinal"], source = "git", repo = "https://github.com/gleam-dream/saga.git", commit = "2adf61b4ce1561f24401663b337d9f4ddc551680", path = "integrations/saga_postgres" },
   { name = "simplifile", version = "2.7.0", build_tools = ["gleam"], requirements = ["filepath", "gleam_stdlib"], otp_app = "simplifile", source = "hex", outer_checksum = "A2727627B063E87351934C7F7F008F2D1FDB16F6DE0B8C79F9E46459CFC9C164" },
   { name = "sinal", version = "0.2.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_otp", "gleam_stdlib", "telemetry"], otp_app = "sinal", source = "hex", outer_checksum = "189D51F9DF72FDC25B0644CD0479523339D00CA2F9BA09E91515E5160EE68E0C" },
   { name = "splitter", version = "1.3.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "splitter", source = "hex", outer_checksum = "8F1485306E0D59168A39E12ED8844F9F616EC59C3C63AFCFDAE04DBD68690CBC" },
@@ -74,5 +74,5 @@ pgo = { version = ">= 0.20.0 and < 0.21.0" }
 pog = { version = ">= 4.1.0 and < 4.2.0" }
 relay = { version = ">= 0.3.0 and < 0.4.0" }
 saga = { version = ">= 0.3.0 and < 0.4.0" }
-saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.0", path = "integrations/saga_postgres" }
+saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.1", path = "integrations/saga_postgres" }
 sinal = { version = ">= 0.2.0 and < 0.3.0" }
