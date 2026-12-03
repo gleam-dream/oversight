@@ -24,7 +24,7 @@ import clinic_registration/routed
 import clinic_registration/store
 import clinic_registration/telemetry
 import clinic_registration/web
-import decisions.{type Desk}
+import decisions.{type Desk, type Ordinary}
 import decisions/store as port
 import decisions_postgres
 import gleam/erlang/process
@@ -115,7 +115,7 @@ pub type App {
     /// The same pool, as the decision record's transactions start on it.
     pool: decisions_postgres.Pool,
     jobs: grind.Grind,
-    desk: Desk(Registration, decisions_postgres.Tx),
+    desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
     /// The decision record's store, for its queue and wake-up functions.
     records: decisions_postgres.Store,
     /// What the start-up `sweep` admitted.
@@ -316,8 +316,10 @@ fn migrate(url: String) -> Result(Nil, String) {
       pog.start(pog.pool_size(config, 1))
       |> result.replace_error("no database to migrate"),
     )
-    // Every migration of the record's, the second included: a 0.3 node
-    // refuses to append to a schema without it.
+    // Every migration of the record's. The third drops the append function
+    // a decisions_postgres 0.4 node calls, so where nodes are replaced one
+    // by one it runs only once none of them is left: the deploy step the
+    // module documentation names.
     use Nil <- result.try(
       decisions_postgres.migrate(decisions_postgres.pool(config.pool_name))
       |> result.map_error(decisions_postgres.describe_migrate_error),

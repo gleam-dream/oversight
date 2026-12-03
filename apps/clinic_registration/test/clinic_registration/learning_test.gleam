@@ -62,7 +62,7 @@ pub fn the_record_teaches_and_gates_version_2_test() {
   let documents = evaluation.documents(examples)
   assert list.length(documents) == 6
   let assert [text, ..] = documents
-  assert support.field(text, ["format"], decode.string) == "decision-example.v1"
+  assert support.field(text, ["format"], decode.string) == "decision-example.v2"
   assert support.field(
       text,
       ["reads"],
@@ -92,7 +92,7 @@ pub fn the_record_teaches_and_gates_version_2_test() {
   let other = evaluation.replay(examples, llm.second_prompt(), provider)
   assert list.length(other.unanswered) == 6
   assert list.all(other.unanswered, fn(pair) {
-    case pair.1 {
+    case pair.1.cause {
       model.NotRecorded(read: "llm_wire.call", ..) -> True
       _ -> False
     }

@@ -6,7 +6,7 @@
 //// Everything here is pure. The boundaries (`agent`, `desk_tools`, `jobs`,
 //// `workflow`, `db`) call it.
 
-import decisions.{type Point}
+import decisions.{type Ordinary, type Point}
 import decisions/fact
 import decisions/model.{type Reader, type Sources}
 import decisions/occurrence.{type Occurrence}
@@ -127,7 +127,7 @@ pub const seller_suspended = "seller_suspended"
 /// released at once. `validity` is how long a payout may wait for its
 /// verdicts. A suspended seller's pending payouts, held ones included, are
 /// superseded.
-pub fn payout_point(validity validity: Duration) -> Point(Payout) {
+pub fn payout_point(validity validity: Duration) -> Point(Payout, Ordinary) {
   decisions.point(payout_point_name, payout_record_codec())
   |> decisions.allowing(ApproveRejectOrCorrect)
   |> decisions.fact(amount(), fn(payout: Payout) {
@@ -143,7 +143,7 @@ pub fn payout_point(validity validity: Duration) -> Point(Payout) {
 
 /// The `risk` point: a rule answers, and its settlement informs the payout
 /// that consulted it.
-pub fn risk_point() -> Point(Risk) {
+pub fn risk_point() -> Point(Risk, Ordinary) {
   decisions.point(risk_point_name, wire.codec(risk_codec()))
 }
 
@@ -354,7 +354,7 @@ pub fn read_case() -> Reader(Case) {
   fn(context: Manifest, sources: Sources) {
     use ref <- result.try(case context.refs {
       [ref, ..] -> Ok(ref)
-      [] -> Error(model.Declined("the context names no request"))
+      [] -> Error(model.failure(model.Declined("the context names no request")))
     })
     use text <- result.try(sources.resolve(ref))
     use request <- result.try(decoded(request_codec(), "request", text))
@@ -397,7 +397,9 @@ fn decoded(
 ) -> Result(a, model.Failure) {
   codec.decode_json(codec, text)
   |> result.map_error(fn(error) {
-    model.Undecodable(name <> ": " <> codec.describe_decode_error(error))
+    model.failure(model.Undecodable(
+      name <> ": " <> codec.describe_decode_error(error),
+    ))
   })
 }
 
@@ -550,6 +552,15 @@ pub fn truth_of(known: Occurrence(Payout)) -> Option(Truth) {
       Some(Rejected(option.unwrap(reason.note, reason.category)))
     occurrence.Lapsed(vocabulary.Superseded(event:)) -> Some(Superseded(event))
     occurrence.Lapsed(vocabulary.DeadlinePassed) -> Some(Expired)
+    // Only a bundle recalls, and only an occurrence it handed over, and
+    // only a policy that denies turns a payout down by itself. No bundle
+    // point hands an item to the payout point and no published version
+    // denies, so neither arrives; both branches are here for the exhaustive
+    // match, and say what would be true: nothing can be decided, nothing
+    // was paid.
+    occurrence.Lapsed(vocabulary.Recalled) -> Some(Expired)
+    occurrence.Denied(reason:, ..) ->
+      Some(Refused(option.unwrap(reason.note, reason.category)))
     occurrence.TakenBack(by:) -> Some(Withdrawn(by))
     occurrence.Blocked(reason:) -> Some(Refused(reason))
   }

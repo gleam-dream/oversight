@@ -3,7 +3,7 @@
 //// store, so the post, its trigger and anything the record says commit
 //// together.
 
-import decisions.{type Desk}
+import decisions.{type Desk, type Ordinary}
 import decisions/occurrence
 import decisions/store as port
 import decisions/vocabulary.{Assessment, Ref, Right, Wrong}
@@ -116,7 +116,7 @@ pub type Edited {
 /// not supersede its own trigger.
 pub fn edit(
   s: Store,
-  desk: Desk(Action, Tx),
+  desk: Desk(Action, Ordinary, Tx),
   post_id: String,
   text: String,
 ) -> Result(Edited, String) {
@@ -159,7 +159,7 @@ pub type Appeal {
 /// the post again.
 pub fn appeal(
   s: Store,
-  desk: Desk(Action, Tx),
+  desk: Desk(Action, Ordinary, Tx),
   post_id: String,
   judged: Appeal,
 ) -> Result(Nil, String) {

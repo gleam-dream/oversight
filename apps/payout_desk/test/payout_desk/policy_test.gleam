@@ -65,7 +65,8 @@ pub fn a_rejection_is_told_with_its_reason_test() {
       "bia",
       Reject(Reason("buyer_won", Some("the buyer won the dispute in full"))),
     )
-  let assert occurrence.Rejected(_) = known.status
+  let assert occurrence.Rejected(by: occurrence.ByValidator("bia"), ..) =
+    known.status
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.outcome == "rejected"
   assert told.from_agent

@@ -219,7 +219,7 @@ pub fn consent() -> fact.Key(Bool) {
 /// the same contact supersedes one not yet released; reception may take
 /// back a registration the policy let proceed while it is held; the
 /// manager reviews the sampled ones after release.
-pub fn point() -> decisions.Point(Registration) {
+pub fn point() -> decisions.Point(Registration, decisions.Ordinary) {
   decisions.point(point_name, wire.codec(registration_codec()))
   |> decisions.allowing(ApproveRejectOrCorrect)
   |> decisions.valid_for(duration.hours(24))

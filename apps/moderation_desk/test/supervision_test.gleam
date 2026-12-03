@@ -217,7 +217,7 @@ pub fn a_moderator_killed_mid_verdict_loses_nothing_test() {
   let assert Ok(again) = process.named(name)
   assert again != pid
   let known = support.occurrence(a, insult)
-  let assert [#("ana", _)] = occurrence.verdicts(known)
+  let assert [occurrence.Given(by: "ana", ..)] = occurrence.verdicts(known)
   assert support.visibility(a, insult) == Ok(domain.Hidden(domain.Abuse))
   support.check(a)
   app.stop(a)

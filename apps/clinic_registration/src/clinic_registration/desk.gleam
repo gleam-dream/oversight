@@ -11,7 +11,7 @@
 import clinic_registration/domain.{type Context, type Registration}
 import clinic_registration/llm
 import clinic_registration/store
-import decisions.{type Card, type Desk, type Gated, Gated}
+import decisions.{type Card, type Desk, type Gated, type Ordinary, Gated}
 import decisions/model as decisions_model
 import decisions/occurrence
 import decisions/policy.{type Policy}
@@ -113,7 +113,7 @@ fn no_patient_with(
 
 /// The desk over `port`: the point, the tool and its release check, and
 /// the newest stored policy version, read in the verb's own transaction.
-pub fn new(over port: port.Port(Tx)) -> Desk(Registration, Tx) {
+pub fn new(over port: port.Port(Tx)) -> Desk(Registration, Ordinary, Tx) {
   decisions.desk(
     domain.point(),
     drives: fn(_) { register_patient() },
@@ -186,7 +186,7 @@ pub fn card(db: pog.Connection, card: Card(Registration)) -> CardDocument {
       })
       |> option.from_result,
     attempts: list.map(shown.attempts, fn(attempt) {
-      decisions_model.describe(attempt.failure)
+      decisions_model.describe(attempt.failure.cause)
     }),
     policy_version: shown.policy_version,
   )

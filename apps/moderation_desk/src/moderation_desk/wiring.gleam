@@ -19,7 +19,7 @@
 //// | `policy` | `current` | the published policy version |
 //// | `models` | `classifier` | the classifier version in use |
 
-import decisions.{type Desk, Gated}
+import decisions.{type Desk, type Ordinary, Gated}
 import decisions/model.{type Failure}
 import decisions/policy.{type Fault, type Policy}
 import decisions/store as port
@@ -62,13 +62,13 @@ pub const renderer = "moderation-card-1"
 
 /// The desk of the point over the store. It holds no state: build it
 /// wherever it is needed.
-pub fn desk() -> Desk(Action, Tx) {
+pub fn desk() -> Desk(Action, Ordinary, Tx) {
   desk_over(store.port())
 }
 
 /// The desk of the point over `port`: the store's own port, or one a test
 /// wraps to make a write fail.
-pub fn desk_over(port: port.Port(Tx)) -> Desk(Action, Tx) {
+pub fn desk_over(port: port.Port(Tx)) -> Desk(Action, Ordinary, Tx) {
   decisions.desk(
     point.declaration(),
     drives: fn(_) { gated() },
@@ -298,13 +298,14 @@ pub fn content(s: Store) -> fn(Ref) -> Result(String, Failure) {
     case ref.kind {
       "post" ->
         store.get(tx, revisions, revision_key(ref.id, ref.revision))
-        |> result.replace_error(model.NotRecorded(
-          read: "post",
-          argument: ref.id,
-        ))
+        |> result.replace_error(
+          model.failure(model.NotRecorded(read: "post", argument: ref.id)),
+        )
       kind ->
         store.evidence().get(tx, ref)
-        |> result.replace_error(model.NotRecorded(read: kind, argument: ref.id))
+        |> result.replace_error(
+          model.failure(model.NotRecorded(read: kind, argument: ref.id)),
+        )
     }
   }
 }

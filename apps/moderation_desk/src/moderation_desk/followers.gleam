@@ -6,7 +6,7 @@
 
 import decisions.{type HandlerFailure}
 import decisions/occurrence.{type Occurrence}
-import decisions/vocabulary.{DeadlinePassed, Superseded}
+import decisions/vocabulary.{DeadlinePassed, Recalled, Superseded}
 import decisions_otp/store.{type Tx}
 import gleam/int
 import gleam/list
@@ -27,13 +27,19 @@ pub fn settlement(known: Occurrence(Action)) -> Result(Settlement, Nil) {
       if event == point.release_refused
     -> Ok(domain.Unreleased(domain.ReleaseRefused))
     occurrence.Expired(cause: Superseded(_)) -> Ok(domain.Superseded)
+    // Only a bundle recalls, and only an occurrence it handed over. No
+    // bundle point hands an item to this one, so this never arrives; a
+    // recall would end the occurrence as a supersession does, with nothing
+    // for the platform to do.
+    occurrence.Expired(cause: Recalled) -> Ok(domain.Superseded)
     occurrence.Expired(cause: DeadlinePassed) ->
       Ok(domain.Unreleased(domain.NobodyDecided))
-    occurrence.Rejected(_) -> Ok(domain.Unreleased(domain.ModeratorRejected))
+    occurrence.Rejected(..) -> Ok(domain.Unreleased(domain.ModeratorRejected))
     occurrence.Withdrawn(_) -> Ok(domain.TakenBack)
     occurrence.Refused(_) -> Ok(domain.Unreleased(domain.ReleaseRefused))
     occurrence.Recommended(_)
     | occurrence.Awaiting(_)
+    | occurrence.WaitingForReturns
     | occurrence.Accepted(..)
     | occurrence.Held(..) -> Error(Nil)
   }

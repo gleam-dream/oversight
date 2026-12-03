@@ -349,7 +349,7 @@ pub fn evidence() -> model.Evidence(pog.Connection) {
 /// it (`decisions.publishable`).
 pub fn publish(
   db: pog.Connection,
-  point: decisions.Point(o),
+  point: decisions.Point(o, kind),
   published: Policy,
 ) -> Result(Nil, DbError) {
   use Nil <- result.try(

@@ -20,10 +20,8 @@ import gleam/list
 import gleam/time/duration
 import support
 
-fn failures(known: occurrence.Occurrence(a)) -> List(model.Failure) {
-  list.map(known.attempts, fn(attempt) {
-    model.without_evidence(attempt.failure)
-  })
+fn failures(known: occurrence.Occurrence(a)) -> List(model.Cause) {
+  list.map(known.attempts, fn(attempt) { attempt.failure.cause })
 }
 
 pub fn a_provider_failure_is_an_attempt_and_the_job_retries_test() {
@@ -60,7 +58,7 @@ pub fn an_undecodable_answer_is_an_attempt_with_its_exchange_kept_test() {
   let assert [model.Undecodable(_)] = failures(known)
   // The failed attempt points at the exchange it could not read.
   let assert [attempt] = known.attempts
-  let assert [exchange] = attempt.evidence
+  let assert [exchange] = attempt.failure.evidence
   assert exchange.kind == llm.call_read
   // Both exchanges are evidence; only the second one is on the
   // recommendation.

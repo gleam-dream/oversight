@@ -362,6 +362,7 @@ pub fn resolver(db: pog.Connection) -> model.Resolver {
       argument: ref.id,
       reason: _,
     ))
+    |> result.map_error(model.failure)
   }
 }
 

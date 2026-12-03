@@ -6,7 +6,7 @@
 //// (`decisions_otp/isolated`); under replay the same models run as plain
 //// functions over the record.
 
-import decisions.{type Desk, type HandlerFailure}
+import decisions.{type Desk, type HandlerFailure, type Ordinary}
 import decisions/fact
 import decisions/model.{type Failure, type Model, type Sources, Sources}
 import decisions/occurrence.{type Occurrence}
@@ -57,7 +57,9 @@ fn decoded(
   argument: String,
 ) -> Result(a, Failure) {
   domain.from_text(codec, text)
-  |> result.map_error(fn(reason) { model.ReadFailed(read:, argument:, reason:) })
+  |> result.map_error(fn(reason) {
+    model.failure(model.ReadFailed(read:, argument:, reason:))
+  })
 }
 
 /// The post the context names.
@@ -67,7 +69,7 @@ pub fn post_of(context: Manifest, sources: Sources) -> Result(Post, Failure) {
       use text <- result.try(sources.resolve(ref))
       decoded(domain.post_codec(), text, "post", ref.id)
     }
-    _ -> Error(model.NotRecorded(read: "post", argument: ""))
+    _ -> Error(model.failure(model.NotRecorded(read: "post", argument: "")))
   }
 }
 
@@ -128,7 +130,7 @@ pub fn rules() -> Model(Action) {
             reads: [],
           ),
         )
-      None -> Error(model.Declined("no rule applies"))
+      None -> Error(model.failure(model.Declined("no rule applies")))
     }
   })
 }
@@ -173,16 +175,12 @@ pub fn classifier(
 /// deadline.
 pub fn cascade(version: String, fault: Fault, timing: Timing) -> Model(Action) {
   model.cascade([
-    model.stage(isolated.model(
-      rules(),
-      within: timing.rules_within,
-      heap: model_heap(),
-    )),
-    model.stage(isolated.model(
+    isolated.model(rules(), within: timing.rules_within, heap: model_heap()),
+    isolated.model(
       classifier(version, fault, timing.classifier_ms),
       within: timing.classifier_within,
       heap: model_heap(),
-    )),
+    ),
   ])
 }
 
@@ -197,8 +195,8 @@ fn model_heap() -> isolated.HeapLimit {
 /// no latency.
 pub fn candidate(version: String) -> Model(Action) {
   model.cascade([
-    model.stage(rules()),
-    model.stage(classifier(version, scripted.Healthy, 0)),
+    rules(),
+    classifier(version, scripted.Healthy, 0),
   ])
 }
 
@@ -220,7 +218,7 @@ pub fn sources(s: Store) -> Sources {
       )
     })
     |> result.map_error(fn(reason) {
-      model.ReadFailed(read: name, argument:, reason:)
+      model.failure(model.ReadFailed(read: name, argument:, reason:))
     })
   })
 }
@@ -231,7 +229,7 @@ pub fn sources(s: Store) -> Sources {
 pub type Env {
   Env(
     store: Store,
-    desk: Desk(Action, Tx),
+    desk: Desk(Action, Ordinary, Tx),
     /// Who the application is, as its telemetry events say.
     source: String,
     timing: Timing,
@@ -320,7 +318,7 @@ fn attempt(
     | Ok(isolated.Skipped(_))
     | Ok(isolated.Lapsed(_)) -> Ok(Nil)
     Ok(isolated.Failed(failure:, ..)) ->
-      Error(decisions.ApplicationFailed(model.describe(failure)))
+      Error(decisions.ApplicationFailed(model.describe(failure.cause)))
     Error(refusal) -> Error(decisions.DeskRefused(refusal))
   }
 }

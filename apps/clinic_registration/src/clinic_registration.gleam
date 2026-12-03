@@ -599,6 +599,12 @@ fn describe_account(
     occurrence.Undecided -> "not decided yet"
     occurrence.TurnedDown(by:, reason:) ->
       "turned down by " <> by <> " (" <> reason.category <> ")"
+    occurrence.Denied(version:, reason:) ->
+      "denied by policy version "
+      <> int.to_string(version)
+      <> " ("
+      <> reason.category
+      <> ")"
     occurrence.Lapsed(..) -> "lapsed"
     occurrence.TakenBack(by:) -> "taken back by " <> by
     occurrence.Blocked(reason:) -> "blocked: " <> reason
@@ -618,6 +624,7 @@ fn describe_outcome(outcome: policy.Outcome) -> String {
     policy.Ask(eligible) -> "ask " <> string.join(policy.sets(eligible), " or ")
     policy.Proceed(..) -> "proceed"
     policy.Consult(point:) -> "consult " <> point
+    policy.Deny(reason:) -> "deny (" <> reason.category <> ")"
   }
 }
 

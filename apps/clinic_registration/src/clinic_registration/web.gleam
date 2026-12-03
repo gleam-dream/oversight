@@ -47,7 +47,7 @@ import clinic_registration/domain.{type Inbound, type Registration}
 import clinic_registration/jobs
 import clinic_registration/llm
 import clinic_registration/telemetry
-import decisions.{type Desk, type Refusal, Ticket}
+import decisions.{type Desk, type Ordinary, type Refusal, Ticket}
 import decisions/occurrence
 import decisions/vocabulary.{
   type Validator, type Verdict, Approve, Correct, Reject,
@@ -78,7 +78,7 @@ pub type Routes {
     db: pog.Connection,
     /// The pool the decision record's transactions start on.
     pool: decisions_postgres.Pool,
-    desk: Desk(Registration, decisions_postgres.Tx),
+    desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
     admit: fn(Inbound) -> Result(jobs.Admission, String),
     /// How staff sign in, and as whom they use the desk. `None` refuses
     /// every desk request.
@@ -622,9 +622,26 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
     | decisions.NotSettled
     | decisions.NotConsulting
     | decisions.KeyTaken(..)
-    | // The desk admits no bundle member: no registration is one.
-      decisions.BadBundle(..) -> error_response(409, "not_possible", detail)
+    | // The registration point is an ordinary one that no bundle hands an
+      // item to, so no bundle verb reaches this desk.
+      decisions.UnknownItem(..)
+    | decisions.ReasonGivenTwice(..)
+    | decisions.ReasonMissing(..)
+    | decisions.ItemUnjudged(..)
+    | decisions.BadJudgment(..)
+    | decisions.NothingLeft
+    | decisions.ItemHandedOver(..)
+    | decisions.NotHandedOver(..)
+    | decisions.ReservedParent(..) ->
+      error_response(409, "not_possible", detail)
+    // The policy in force denies what this verdict would leave. Nothing
+    // was released; the staff member rejects the registration or corrects
+    // it to something the policy allows.
+    decisions.PolicyDenies(..) -> error_response(409, "policy_denies", detail)
     decisions.ConsultFailed(..)
+    | decisions.HandOverFailed(..)
+    | decisions.ReturnFailed(..)
+    | decisions.RecallFailed(..)
     | decisions.NoPolicy(..)
     | decisions.Unpublishable(..)
     | decisions.Unreadable(..)

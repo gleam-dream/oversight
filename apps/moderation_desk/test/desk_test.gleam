@@ -94,8 +94,10 @@ pub fn a_card_corrected_by_a_senior_is_refused_as_stale_test() {
   assert snapshot.told > 0
   assert snapshot.decided == 1
   let known = support.occurrence(a, insult)
-  let assert [#("carla", Correct(..)), #("ana", Approve)] =
-    occurrence.verdicts(known)
+  let assert [
+    occurrence.Given(by: "carla", verdict: Correct(..), ..),
+    occurrence.Given(by: "ana", verdict: Approve, ..),
+  ] = occurrence.verdicts(known)
   let assert occurrence.Released(final:, ..) = known.status
   assert final == correction
   assert support.visibility(a, insult)
@@ -164,7 +166,7 @@ pub fn a_reviewer_works_the_sampled_queue_test() {
       occurrence: first,
     ))
   let assert Ok(known) = known
-  let assert [#("dev", _)] = occurrence.reviews(known)
+  let assert [occurrence.Given(by: "dev", ..)] = occurrence.reviews(known)
   support.check(a)
   app.stop(a)
 }

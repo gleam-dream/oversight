@@ -449,7 +449,7 @@ pub fn token(app: App, subject: String) -> String {
 /// The payout desk over this application's store.
 pub fn payout_desk(
   app: App,
-) -> decisions.Desk(domain.Payout, decisions_postgres.Tx) {
+) -> decisions.Desk(domain.Payout, decisions.Ordinary, decisions_postgres.Tx) {
   desks.payout(app.desks)
 }
 
