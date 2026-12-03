@@ -316,10 +316,12 @@ fn migrate(url: String) -> Result(Nil, String) {
       pog.start(pog.pool_size(config, 1))
       |> result.replace_error("no database to migrate"),
     )
-    // Every migration of the record's. The third drops the append function
-    // a decisions_postgres 0.4 node calls, so where nodes are replaced one
-    // by one it runs only once none of them is left: the deploy step the
-    // module documentation names.
+    // Every migration of the record's, applied at every start. The third
+    // drops the append function a decisions_postgres 0.4 node calls, so
+    // this application is not upgraded node by node across that release:
+    // every 0.4 node stops before the first 0.5 node starts. A deployment
+    // that replaces nodes one by one migrates in a deploy step instead,
+    // once no 0.4 node is left.
     use Nil <- result.try(
       decisions_postgres.migrate(decisions_postgres.pool(config.pool_name))
       |> result.map_error(decisions_postgres.describe_migrate_error),
