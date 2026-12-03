@@ -1493,8 +1493,20 @@ pub fn an_outdated_schema_is_refused_at_boot_test() {
 @external(erlang, "checkout_test_ffi", "registered_name")
 fn registered_name(pid: process.Pid) -> String
 
-@external(erlang, "checkout_test_ffi", "handlers_with_id_prefix")
-fn collector_handlers(prefix: String) -> Int
+/// How many events the Sinal subscriptions whose stable id starts with
+/// `prefix` observe. Sinal 0.3 keeps subscriptions in its own table, so
+/// native telemetry lists one bridge per event and none of these ids.
+fn collector_handlers(prefix: String) -> Int {
+  sinal.handlers()
+  |> list.filter(fn(handler) {
+    case handler.name {
+      sinal.StableId(id) -> string.starts_with(id, prefix)
+      sinal.Labelled(_) | sinal.Anonymous -> False
+    }
+  })
+  |> list.flat_map(fn(handler) { handler.events })
+  |> list.length
+}
 
 /// The collector's process attaches the twelve handlers and owns them:
 /// while the application runs they are attached once, a replacement

@@ -22,7 +22,7 @@ saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_p
 llm_wire = ">= 0.3.0 and < 0.4.0"
 http_gun = ">= 0.4.0 and < 0.5.0"
 json_blueprint = ">= 3.0.0 and < 3.1.0"
-sinal = ">= 0.2.0 and < 0.3.0"
+sinal = ">= 0.3.0 and < 0.4.0"
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

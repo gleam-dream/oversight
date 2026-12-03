@@ -32,6 +32,7 @@ import http_gun
 import http_gun/config as http_config
 import http_gun/destination
 import pog
+import sinal
 
 @external(erlang, "support_ffi", "unique")
 pub fn unique() -> Int
@@ -43,9 +44,14 @@ fn quiet_pool_shutdown() -> Nil
 @external(erlang, "support_ffi", "once")
 pub fn once(key: String) -> Bool
 
-/// How many telemetry handlers are attached to events under `prefix`.
-@external(erlang, "support_ffi", "handlers")
-pub fn handlers(prefix: List(String)) -> Int
+/// How many Sinal subscriptions observe events under `prefix`, counted once
+/// for each such event. Sinal 0.3 keeps subscriptions in its own table, so
+/// native telemetry lists one bridge per event however many subscribe.
+pub fn handlers(prefix: List(String)) -> Int {
+  sinal.handlers()
+  |> list.flat_map(fn(handler) { handler.events })
+  |> list.count(fn(event) { list.take(event, list.length(prefix)) == prefix })
+}
 
 @external(erlang, "support_ffi", "ensure")
 fn ensure(body: fn() -> a, cleanup: fn() -> b) -> a

@@ -1,11 +1,19 @@
 //// The telemetry collector's process owns its handlers.
 
 import gleam/erlang/process
+import gleam/list
 import research_agent/events
 import research_agent/telemetry
+import sinal
 
-@external(erlang, "owned_handlers_ffi", "handlers")
-fn handlers(prefix: List(String)) -> Int
+/// How many Sinal subscriptions observe events under `prefix`, counted once
+/// for each such event. Sinal 0.3 keeps subscriptions in its own table, so
+/// native telemetry lists one bridge per event however many subscribe.
+fn handlers(prefix: List(String)) -> Int {
+  sinal.handlers()
+  |> list.flat_map(fn(handler) { handler.events })
+  |> list.count(fn(event) { list.take(event, list.length(prefix)) == prefix })
+}
 
 /// The collector's handlers are attached while it runs and record events
 /// emitted from any process. Once it stops they are detached and it holds

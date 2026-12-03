@@ -24,6 +24,7 @@ import relay/http
 import relay/testing as relay_testing
 import relay/tool as relay_tool
 import relay_run
+import sinal
 import sinal/correlation
 import tool_hub
 import tool_hub/assistant
@@ -964,8 +965,20 @@ pub fn scripted_provider_refuses_a_negative_length_test() {
   scripted_llm.stop(provider)
 }
 
-@external(erlang, "owned_handlers_ffi", "handlers_with_id_prefix")
-fn collector_handlers(prefix: String) -> Int
+/// How many events the Sinal subscriptions whose stable id starts with
+/// `prefix` observe. Sinal 0.3 keeps subscriptions in its own table, so
+/// native telemetry lists one bridge per event and none of these ids.
+fn collector_handlers(prefix: String) -> Int {
+  sinal.handlers()
+  |> list.filter(fn(handler) {
+    case handler.name {
+      sinal.StableId(id) -> string.starts_with(id, prefix)
+      sinal.Labelled(_) | sinal.Anonymous -> False
+    }
+  })
+  |> list.flat_map(fn(handler) { handler.events })
+  |> list.length
+}
 
 /// The collector's process owns its handlers: they record the hub's work
 /// while it runs, and once the hub stops they are detached and the

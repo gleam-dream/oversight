@@ -32,6 +32,7 @@ import llm_wire
 import llm_wire/error
 import llm_wire/message
 import llm_wire/testing as wire_testing
+import sinal
 
 pub fn main() -> Nil {
   gleeunit.main()
@@ -701,8 +702,14 @@ pub fn the_scripted_provider_refuses_a_negative_length_test() {
 
 // Telemetry ---------------------------------------------------------------
 
-@external(erlang, "telemetry_test_ffi", "handlers")
-fn handlers(prefix: List(String)) -> Int
+/// How many Sinal subscriptions observe events under `prefix`, counted once
+/// for each such event. Sinal 0.3 keeps subscriptions in its own table, so
+/// native telemetry lists one bridge per event however many subscribe.
+fn handlers(prefix: List(String)) -> Int {
+  sinal.handlers()
+  |> list.flat_map(fn(handler) { handler.events })
+  |> list.count(fn(event) { list.take(event, list.length(prefix)) == prefix })
+}
 
 fn observed_handlers() -> Int {
   handlers(["grind"]) + handlers(["http_gun"]) + handlers(["llm_wire"])
