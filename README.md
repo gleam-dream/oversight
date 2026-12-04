@@ -73,12 +73,12 @@ holds its inputs once, and follow its
   process, as in the
   [payout desk's](apps/payout_desk/test/payout_desk/copy_cost_test.gleam).
 
-Each Fabric application passes `agent.build` a builder, and Fabric 0.6 builds
+Each Fabric application passes `agent.build` a builder, and Fabric builds
 the agent in each process that runs it, so a run copies the builder and its
 captures instead of the built agent with its tool codecs
 ([Fabric ADR 0023](https://github.com/gleam-dream/fabric/blob/main/docs/adr/0023-build-the-agent-in-each-process-from-its-builder.md)).
-Every application, the payout desk included, runs on Fabric 0.6 from Hex, and
-those that keep runs in PostgreSQL take `fabric_postgres` from its 0.5.0 tag.
+Every application, the payout desk included, runs on Fabric 0.7 from Hex, and
+those that keep runs in PostgreSQL take `fabric_postgres` from its 0.6.0 tag.
 
 ## Run an example
 
