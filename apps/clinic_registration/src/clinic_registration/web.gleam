@@ -646,6 +646,10 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
     | decisions.Unpublishable(..)
     | decisions.Unreadable(..)
     | decisions.Unencodable(..)
+    | // Only a recommendation or a recorded failure is refused for its
+      // reads, and no card verb writes either; like the others here it is
+      // the operator's to fix, so it is logged.
+      decisions.ContradictoryReads(..)
     | decisions.StoreFailed(..) -> {
       wisp.log_warning("desk: " <> detail)
       error_response(503, "unavailable", "the desk cannot do this now")

@@ -112,21 +112,18 @@ pub fn export(
 /// proposes what the dispute owes less the fee.
 pub fn stricter() -> Model(Payout) {
   model.over(domain.read_case(), fn(case_: domain.Case) {
-    Ok(
-      Recommendation(
-        output: Payout(
-          seller: case_.request.seller,
-          order: case_.request.order,
-          amount_cents: case_.dispute.seller_owed_cents
-            - case_.dispute.fee_cents,
-          reason: "dispute correction, less the chargeback fee",
-        ),
-        by: Rules(name: "seller_bears_fee", version: "1"),
-        explanation: RuleFired("owed_less_fee"),
-        signals: [],
-        reads: [],
+    Ok(Recommendation(
+      output: Payout(
+        seller: case_.request.seller,
+        order: case_.request.order,
+        amount_cents: case_.dispute.seller_owed_cents - case_.dispute.fee_cents,
+        reason: "dispute correction, less the chargeback fee",
       ),
-    )
+      by: Rules(name: "seller_bears_fee", version: "1"),
+      explanation: RuleFired("owed_less_fee"),
+      signals: [],
+      reads: vocabulary.no_reads,
+    ))
   })
 }
 
@@ -153,7 +150,7 @@ pub fn replay(
     })
   let changes =
     list.map(examples, fn(example) {
-      let known = example.known
+      let known = learning.known(example)
       Change(
         occurrence: known.id,
         proposed_cents: known.recommendation.output.amount_cents,

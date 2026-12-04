@@ -322,6 +322,9 @@ fn migrate(url: String) -> Result(Nil, String) {
     // every 0.4 node stops before the first 0.5 node starts. A deployment
     // that replaces nodes one by one migrates in a deploy step instead,
     // once no 0.4 node is left.
+    // decisions_postgres 0.6 adds no migration, and the same order holds
+    // across it: a node on core 0.5 can record a failure cause a node on
+    // core 0.4 cannot read, so every older node stops first.
     use Nil <- result.try(
       decisions_postgres.migrate(decisions_postgres.pool(config.pool_name))
       |> result.map_error(decisions_postgres.describe_migrate_error),

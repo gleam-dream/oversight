@@ -26,13 +26,9 @@ pub fn live(db: pog.Connection) -> Sources {
       })
     },
     read: fn(name, argument) {
-      model.capture(
-        db.evidence(),
-        db,
-        source: name,
-        request: argument,
-        fetch: fn() { fetch(db, name, argument) },
-      )
+      model.capture(db.evidence(), db, name:, argument:, fetch: fn() {
+        fetch(db, name, argument)
+      })
       |> result.map_error(model.ReadFailed(name, argument, _))
       |> result.map_error(model.failure)
     },

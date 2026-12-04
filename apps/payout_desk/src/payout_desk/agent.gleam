@@ -84,6 +84,10 @@ pub type Script {
   /// answers from what the second call returned: a model the follow-on
   /// policy must stop from handing the payout over twice.
   Insistent
+  /// It reads the dispute a second time before it proposes: a model that
+  /// receives two contents for one read when the dispute changed between
+  /// its turns.
+  Rereads
 }
 
 // -- Tools -------------------------------------------------------------------------
@@ -137,11 +141,12 @@ fn read_tool(
   tool.define(name, description, input, envelope_codec())
   |> tool.bind(
     fn(session: Session, _call, value) {
-      use captured <- result.map(session.sources.read(name, argument(value)))
-      Envelope(
-        evidence: [json.to_string(wire.ref(captured.ref))],
-        content: captured.body,
-      )
+      let argument = argument(value)
+      use content <- result.map(session.sources.read(name, argument))
+      // The reference the library gives this read, and the one its
+      // content is kept as evidence under.
+      let evidence = decisions_model.reference(name:, argument:, content:)
+      Envelope(evidence: [json.to_string(wire.ref(evidence))], content:)
     },
     fn(failure: decisions_model.Failure) {
       tool.Explain(decisions_model.describe(failure.cause))
@@ -345,7 +350,14 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
       // from what that second call returned.
       Ok(answer), Ok(owed), _ -> final(script, seller, answer, owed)
       Error(Nil), Ok(owed), "" ->
-        call([#("p1", propose, payout_arguments(seller, order, owed))])
+        case script, asked(request, "r4") {
+          Rereads, False ->
+            call([
+              #("r4", domain.read_dispute, json_object([#("order", order)])),
+            ])
+          _, _ ->
+            call([#("p1", propose, payout_arguments(seller, order, owed))])
+        }
       Error(Nil), Ok(owed), outcome ->
         case script {
           Insistent ->
@@ -449,6 +461,17 @@ fn told(name: String, truth: Truth) -> String {
 fn outcome_in(content: String) -> Option(Truth) {
   codec.decode_json(domain.truth_codec(), content)
   |> option.from_result
+}
+
+/// Whether the model has made the call `id` in this run.
+fn asked(request: Request, id: String) -> Bool {
+  list.any(request.messages, fn(message) {
+    case message {
+      fabric_model.AssistantMessage(turn) ->
+        list.any(turn.calls, fn(call) { call.id == id })
+      _ -> False
+    }
+  })
 }
 
 /// Each tool's latest result, by tool name.
@@ -693,16 +716,32 @@ fn received_content(
 /// recommender version that handed it over: the output it asks for, the
 /// reads the model received, the signals computed from those reads, and
 /// the run and action as its explanation.
+///
+/// The read tools ran in Fabric's processes, outside any `model.run`, so
+/// nothing gave the run a snapshot: a model that read one order, dispute or
+/// history twice while it changed received two contents for one read. No
+/// replay could give it both, so the call is not a recommendation: it
+/// fails as `Contradicted`, the cause a run with such reads fails with.
+/// The admitting job keeps it on the request's record as a failed attempt.
 pub fn recommendation(
   call: Handed,
   actions: List(run.ActionRecord),
 ) -> Result(vocabulary.Recommendation(Payout), decisions_model.Failure) {
-  use output <- result.map(
+  use output <- result.try(
     codec.decode_json(domain.payout_codec(), call.arguments_json)
     |> result.map_error(fn(e) {
       decisions_model.failure(
         decisions_model.Undecodable(codec.describe_decode_error(e)),
       )
+    }),
+  )
+  use reads <- result.map(
+    vocabulary.reads(received(actions))
+    |> result.map_error(fn(two) {
+      decisions_model.failure(decisions_model.Contradicted(
+        read: two.name,
+        argument: two.argument,
+      ))
     }),
   )
   let dispute: Option(Dispute) =
@@ -717,7 +756,7 @@ pub fn recommendation(
       action: run.action_id_to_string(call.action.id),
     ),
     signals: domain.signals(dispute, history),
-    reads: received(actions),
+    reads:,
   )
 }
 

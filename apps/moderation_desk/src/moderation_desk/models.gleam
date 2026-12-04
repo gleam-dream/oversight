@@ -82,14 +82,14 @@ pub fn reader() -> model.Reader(PostContext) {
     use history <- result.try(sources.read(wiring.author_history, post.author))
     use author <- result.try(decoded(
       domain.author_codec(),
-      history.body,
+      history,
       wiring.author_history,
       post.author,
     ))
     use found <- result.try(sources.read(wiring.thread_read, post.thread))
     use thread <- result.try(decoded(
       domain.thread_codec(),
-      found.body,
+      found,
       wiring.thread_read,
       post.thread,
     ))
@@ -117,19 +117,17 @@ pub fn rules() -> Model(Action) {
     use post <- result.try(post_of(context, sources))
     case rule_answer(post.text) {
       Some(#(action, category, rule)) ->
-        Ok(
-          Recommendation(
-            output: action,
-            by: Rules(name: "moderation-rules", version: "1"),
-            explanation: RuleFired(rule),
-            signals: [
-              fact.set(point.stage(), "rules"),
-              fact.set(point.category(), domain.category_name(category)),
-              fact.set(point.confidence(), 1.0),
-            ],
-            reads: [],
-          ),
-        )
+        Ok(Recommendation(
+          output: action,
+          by: Rules(name: "moderation-rules", version: "1"),
+          explanation: RuleFired(rule),
+          signals: [
+            fact.set(point.stage(), "rules"),
+            fact.set(point.category(), domain.category_name(category)),
+            fact.set(point.confidence(), 1.0),
+          ],
+          reads: vocabulary.no_reads,
+        ))
       None -> Error(model.failure(model.Declined("no rule applies")))
     }
   })
@@ -152,22 +150,20 @@ pub fn classifier(
     }
     let answer =
       scripted.classify(version, context.post, context.author, context.thread)
-    Ok(
-      Recommendation(
-        output: answer.action,
-        by: Classifier(name: "moderation-classifier", version:),
-        explanation: RuleFired(
-          "scripted:" <> domain.category_name(answer.category),
-        ),
-        signals: [
-          fact.set(point.stage(), "classifier"),
-          fact.set(point.confidence(), answer.confidence),
-          fact.set(point.category(), domain.category_name(answer.category)),
-          fact.set(point.new_author(), domain.is_new(context.author)),
-        ],
-        reads: [],
+    Ok(Recommendation(
+      output: answer.action,
+      by: Classifier(name: "moderation-classifier", version:),
+      explanation: RuleFired(
+        "scripted:" <> domain.category_name(answer.category),
       ),
-    )
+      signals: [
+        fact.set(point.stage(), "classifier"),
+        fact.set(point.confidence(), answer.confidence),
+        fact.set(point.category(), domain.category_name(answer.category)),
+        fact.set(point.new_author(), domain.is_new(context.author)),
+      ],
+      reads: vocabulary.no_reads,
+    ))
   })
 }
 
@@ -206,16 +202,10 @@ pub fn candidate(version: String) -> Model(Action) {
 pub fn sources(s: Store) -> Sources {
   Sources(resolve: wiring.content(s), read: fn(name, argument) {
     store.transaction(s, fn(tx) {
-      model.capture(
-        store.evidence(),
-        tx,
-        source: name,
-        request: argument,
-        fetch: fn() {
-          wiring.read_body(tx, name, argument)
-          |> result.replace_error("nothing to read")
-        },
-      )
+      model.capture(store.evidence(), tx, name:, argument:, fetch: fn() {
+        wiring.read_body(tx, name, argument)
+        |> result.replace_error("nothing to read")
+      })
     })
     |> result.map_error(fn(reason) {
       model.failure(model.ReadFailed(read: name, argument:, reason:))

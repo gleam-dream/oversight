@@ -49,7 +49,8 @@ pending, a provider that times out, withdrawing during the hold and after it, a
 suspension before and after the agent proposed, a failed agent run retried under the
 same record, a request named like another request's retry, a handed-over run that takes
 no turn before the decision, a follow-on model that proposes again, a job killed
-between the handover and the filing, and a settlement notice delivered twice.
+between the handover and the filing, a settlement notice delivered twice, and a
+call whose model read one dispute at two contents, kept as a failed attempt.
 
 The [composition contract](../../docs/design/design-layer.pdf) describes the
 payout desk. [ADR 0039](../../docs/adr/0039-hand-the-payout-call-over-and-tell-it-in-a-follow-on-run.md)

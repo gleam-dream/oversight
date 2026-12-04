@@ -21,7 +21,7 @@ pub fn finance_corrects_and_dora_is_told_what_was_paid_test() {
   // The agent's tool call is the key; what it received is on the record.
   let assert occurrence.Awaiting(_) = known.status
   assert known.recommendation.output.amount_cents == 8000
-  assert list.length(known.recommendation.reads) == 3
+  assert list.length(vocabulary.received(known.recommendation.reads)) == 3
   assert known.requester == Some("fiona")
 
   // Fiona asked, so her queue leaves the payout out; Bia's holds it.

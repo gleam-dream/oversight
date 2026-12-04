@@ -3,7 +3,7 @@
 //// captures, into the processes that run each job; Relay holds the desk's
 //// tool list and Fabric copies the agent into each run. These bounds hold
 //// those terms; the workers' and the tools' are set from json_blueprint
-//// 2.2.0 measurements and fail on 2.1.1. Fabric 0.6 copies the agent's
+//// 2.2.0 measurements and fail on 2.1.1. Since 0.6 Fabric copies the agent's
 //// builder, 232 bytes here, instead of the built agent with its tool codecs. See the codec practice guide, rule 4:
 //// https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md#4-test-the-copy-size
 
