@@ -239,4 +239,22 @@ pub fn a_call_with_a_read_at_two_contents_is_a_failed_attempt_test() {
   let assert decisions.NotBegun(pending) = record(running, "r-k2")
   assert list.length(pending.attempts) == 1
   assert process.receive(turns, 300) == Error(Nil)
+
+  // A delivery delayed before its own record write appends a later failure.
+  // The contradicted attempt is no longer the last one, and the request is
+  // still not driven again.
+  let assert Ok(_) =
+    decisions_postgres.transaction(running.deps.pool, decisions.record_failure(
+      app.payout_desk(running),
+      _,
+      key: jobs.request_key("r-k2"),
+      trigger: vocabulary.Trigger("request", "r-k2"),
+      about: vocabulary.Subject("seller", world.request("r-k2", order).seller),
+      failure: model.failure(model.Declined("a stopped run, recorded late")),
+    ))
+  let assert worker.Succeeded(_) =
+    jobs.propose(running.deps, running.db, "r-k2")
+  let assert decisions.NotBegun(pending) = record(running, "r-k2")
+  assert list.length(pending.attempts) == 2
+  assert process.receive(turns, 300) == Error(Nil)
 }

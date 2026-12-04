@@ -271,7 +271,7 @@ type Prior {
   Ended(cause: vocabulary.ExpiryCause)
   /// So many of the request's agent runs failed before this one.
   Attempts(failed: Int)
-  /// The request's last run handed over a call that could not be filed,
+  /// One of the request's runs handed over a call that could not be filed,
   /// for a cause another run would not cure. The request is not driven
   /// again.
   Unfiled(cause: decisions_model.Cause)
@@ -288,17 +288,22 @@ fn prior(deps: Deps, request: String) -> Prior {
     ))
   {
     Ok(decisions.NotBegun(pending)) ->
-      case pending.ended, list.last(pending.attempts) {
+      // Any attempt, not only the last: a delivery delayed before its own
+      // record write can append a later failure after the contradicted one.
+      case pending.ended, list.find(pending.attempts, contradicted) {
         Some(cause), _ -> Ended(cause)
-        None, Ok(occurrence.Attempt(failure:, ..)) ->
-          case failure.cause {
-            decisions_model.Contradicted(..) -> Unfiled(failure.cause)
-            _ -> Attempts(list.length(pending.attempts))
-          }
-        None, Error(Nil) -> Attempts(0)
+        None, Ok(occurrence.Attempt(failure:, ..)) -> Unfiled(failure.cause)
+        None, Error(Nil) -> Attempts(list.length(pending.attempts))
       }
     Ok(decisions.Begun(known)) -> Attempts(list.length(known.attempts))
     Error(error) -> Unread(decisions_postgres.describe(error))
+  }
+}
+
+fn contradicted(attempt: occurrence.Attempt) -> Bool {
+  case attempt.failure.cause {
+    decisions_model.Contradicted(..) -> True
+    _ -> False
   }
 }
 
