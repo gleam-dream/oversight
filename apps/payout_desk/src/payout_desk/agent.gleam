@@ -137,11 +137,12 @@ fn read_tool(
   tool.define(name, description, input, envelope_codec())
   |> tool.bind(
     fn(session: Session, _call, value) {
-      use captured <- result.map(session.sources.read(name, argument(value)))
-      Envelope(
-        evidence: [json.to_string(wire.ref(captured.ref))],
-        content: captured.body,
-      )
+      let argument = argument(value)
+      use content <- result.map(session.sources.read(name, argument))
+      // The reference the library gives this read, and the one its
+      // content is kept as evidence under.
+      let evidence = decisions_model.reference(name:, argument:, content:)
+      Envelope(evidence: [json.to_string(wire.ref(evidence))], content:)
     },
     fn(failure: decisions_model.Failure) {
       tool.Explain(decisions_model.describe(failure.cause))
@@ -693,16 +694,31 @@ fn received_content(
 /// recommender version that handed it over: the output it asks for, the
 /// reads the model received, the signals computed from those reads, and
 /// the run and action as its explanation.
+///
+/// The read tools ran in Fabric's processes, outside any `model.run`, so
+/// nothing gave the run a snapshot: a model that read one order, dispute or
+/// history twice while it changed received two contents for one read. No
+/// replay could give it both, so the call is not a recommendation: it
+/// fails as `Contradicted`, the cause a run with such reads fails with.
 pub fn recommendation(
   call: Handed,
   actions: List(run.ActionRecord),
 ) -> Result(vocabulary.Recommendation(Payout), decisions_model.Failure) {
-  use output <- result.map(
+  use output <- result.try(
     codec.decode_json(domain.payout_codec(), call.arguments_json)
     |> result.map_error(fn(e) {
       decisions_model.failure(
         decisions_model.Undecodable(codec.describe_decode_error(e)),
       )
+    }),
+  )
+  use reads <- result.map(
+    vocabulary.reads(received(actions))
+    |> result.map_error(fn(two) {
+      decisions_model.failure(decisions_model.Contradicted(
+        read: two.name,
+        argument: two.argument,
+      ))
     }),
   )
   let dispute: Option(Dispute) =
@@ -717,7 +733,7 @@ pub fn recommendation(
       action: run.action_id_to_string(call.action.id),
     ),
     signals: domain.signals(dispute, history),
-    reads: received(actions),
+    reads:,
   )
 }
 

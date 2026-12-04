@@ -15,6 +15,7 @@ import decisions/learning.{type Example, Archive}
 import decisions/model
 import decisions/occurrence
 import decisions/policy.{type Policy}
+import decisions/vocabulary
 import decisions_otp/replay
 import decisions_otp/store.{type Store, type Tx}
 import gleam/int
@@ -153,9 +154,12 @@ pub fn replay(
     agreed_on_proceed: list.count(proceeded, fn(agrees) { agrees }),
     unanswered: list.length(scored.unanswered),
     drifted: list.count(examples, fn(example) {
-      list.any(example.known.recommendation.reads, fn(ref) {
-        ref.kind == wiring.author_history && latest(ref) != ref.revision
-      })
+      list.any(
+        vocabulary.received(learning.known(example).recommendation.reads),
+        fn(ref) {
+          ref.kind == wiring.author_history && latest(ref) != ref.revision
+        },
+      )
     }),
     across:,
   )
@@ -180,7 +184,7 @@ fn would_proceed(
     // An occurrence people only rejected let nothing through: it is not
     // judged, as `decisions/learning` does not judge it.
     Ok(#(recommendation, policy.Proceed(..))) ->
-      occurrence.final(example.known)
+      occurrence.final(learning.known(example))
       |> option.map(fn(passed) { passed == recommendation.output })
     Ok(_) | Error(_) -> None
   }

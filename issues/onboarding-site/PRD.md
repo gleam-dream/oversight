@@ -76,7 +76,7 @@ repositories when porting. Facts that are easy to get wrong:
   `RequireApproval(requirement)` and `HandOver(reason)`. HandOver ends an
   agent run as `HandedOver` and withdraws calls of the same model reply that
   had not started. A graph run takes no handover; it waits for a signal.
-- Decisions: the core is on Hex (0.4); `decisions_otp` and `decisions_postgres`
+- Decisions: the core is on Hex (0.5); `decisions_otp` and `decisions_postgres`
   are separate packages installed from Git release tags. The core is pure and
   builds for Erlang and JavaScript. A policy's default asks a person, and a
   condition over an unknown fact stops the reading and asks that default. A

@@ -386,8 +386,8 @@ fn read(
   name: String,
   argument: String,
 ) -> Result(a, model.Failure) {
-  use captured <- result.try(sources.read(name, argument))
-  decoded(codec, name, captured.body)
+  use content <- result.try(sources.read(name, argument))
+  decoded(codec, name, content)
 }
 
 fn decoded(

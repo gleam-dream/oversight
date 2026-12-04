@@ -16,7 +16,6 @@ import clinic_registration/domain.{
   type Context, type Extraction, type Registration, Context,
 }
 import clinic_registration/store
-import decisions/learning.{type Read, Read}
 import decisions/model.{type Cause, type Failure, type Model, type Sources}
 import decisions/vocabulary.{
   type Explanation, type Manifest, type Ref, Manifest, ModelCall, Receipt,
@@ -160,14 +159,14 @@ pub fn reader() -> model.Reader(Context) {
     use similar <- result.try(sources.read(similar_read, argument))
     use similar <- result.try(decoded(
       codec.list(domain.patient_codec()),
-      similar.body,
+      similar,
       similar_read,
       argument,
     ))
     use insurers <- result.try(sources.read(insurers_read, domain.clinic))
     use insurers <- result.try(decoded(
       codec.list(codec.string()),
-      insurers.body,
+      insurers,
       insurers_read,
       domain.clinic,
     ))
@@ -199,13 +198,7 @@ pub fn sources(db: pog.Connection) -> Sources {
       Error(reason) ->
         Error(model.failure(model.ReadFailed(read: name, argument:, reason:)))
       Ok(fetch) ->
-        model.capture(
-          store.evidence(),
-          db,
-          source: name,
-          request: argument,
-          fetch:,
-        )
+        model.capture(store.evidence(), db, name:, argument:, fetch:)
         |> result.map_error(model.ReadFailed(read: name, argument:, reason: _))
         |> result.map_error(model.failure)
     }
@@ -310,9 +303,10 @@ pub fn call_key(prepared: llm_wire.Prepared(a)) -> String {
 
 // -- The models ------------------------------------------------------------------
 
-/// How an exchange becomes evidence: given the call's key and its document.
+/// How an exchange becomes evidence: given the call's key and its document,
+/// the document once it is stored.
 pub type Capture =
-  fn(String, String) -> Result(model.Captured, String)
+  fn(String, String) -> Result(String, String)
 
 /// Store an exchange in the clinic's evidence table, on `db`.
 pub fn capture(db: pog.Connection) -> Capture {
@@ -320,8 +314,8 @@ pub fn capture(db: pog.Connection) -> Capture {
     model.capture(
       store.evidence(),
       db,
-      source: call_read,
-      request: key,
+      name: call_read,
+      argument: key,
       fetch: fn() { Ok(document) },
     )
   }
@@ -368,33 +362,36 @@ fn build(
   configuration: Configuration,
   provider: Provider,
   ask: fn(String, llm_wire.Prepared(Extraction), Sources) ->
-    Result(model.Captured, Failure),
+    Result(String, Failure),
 ) -> Model(Registration) {
   model.new(fn(manifest, sources) {
     use context <- result.try(reader()(manifest, sources))
     use prepared <- result.try(prepared(configuration, provider, context))
-    use captured <- result.try(ask(call_key(prepared), prepared, sources))
+    let key = call_key(prepared)
+    use document <- result.try(ask(key, prepared, sources))
+    // The reference the exchange is stored under: the library names the
+    // read of a call by its key and the digest of the document.
+    let evidence =
+      model.reference(name: call_read, argument: key, content: document)
     // A failure after the exchange was captured points at it, so the
     // recorded attempt shows what the provider answered.
-    let with_exchange = model.Failure(_, [captured.ref], [])
+    let with_exchange = model.Failure(_, [evidence], vocabulary.no_reads)
     use exchange <- result.try(
-      parse(captured.body) |> result.map_error(with_exchange),
+      parse(document) |> result.map_error(with_exchange),
     )
     use extraction <- result.try(
       answer_of(exchange) |> result.map_error(with_exchange),
     )
-    Ok(
-      Recommendation(
-        output: configuration.interpret(context, extraction),
-        by: ModelCall(
-          configuration: configuration.name,
-          version: configuration.version,
-        ),
-        explanation: Receipt(evidence: captured.ref),
-        signals: domain.signals(context, extraction),
-        reads: [],
+    Ok(Recommendation(
+      output: configuration.interpret(context, extraction),
+      by: ModelCall(
+        configuration: configuration.name,
+        version: configuration.version,
       ),
-    )
+      explanation: Receipt(evidence:),
+      signals: domain.signals(context, extraction),
+      reads: vocabulary.no_reads,
+    ))
   })
 }
 
@@ -588,11 +585,9 @@ pub fn exchange(
 
 /// For `learning.Archive.reads`: the exchange a receipt names, as a read a
 /// replaying candidate can make.
-pub fn receipt(explanation: Explanation) -> List(Read) {
+pub fn receipt(explanation: Explanation) -> List(Ref) {
   case explanation {
-    Receipt(evidence:) if evidence.kind == call_read -> [
-      Read(name: call_read, argument: evidence.id, result: evidence),
-    ]
+    Receipt(evidence:) if evidence.kind == call_read -> [evidence]
     _ -> []
   }
 }

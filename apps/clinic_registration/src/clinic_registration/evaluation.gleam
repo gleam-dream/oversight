@@ -132,6 +132,8 @@ fn describe_export_error(error: learning.ExportError) -> String {
       <> ref.id
       <> "): "
       <> model.describe(failure.cause)
+    learning.TwoContents(name:, argument:, ..) ->
+      "two contents for " <> name <> "(" <> argument <> ")"
   }
 }
 
@@ -208,17 +210,17 @@ pub fn drift(
   latest: fn(Ref) -> String,
 ) -> List(Drift) {
   list.flat_map(examples, fn(example) {
-    list.filter_map(example.reads, fn(pair) {
-      let read: learning.Read = pair.0
-      let now = latest(read.result)
-      case now == read.result.revision {
+    list.filter_map(learning.reads(example), fn(pair) {
+      let recorded: Ref = pair.0
+      let now = latest(recorded)
+      case now == recorded.revision {
         True -> Error(Nil)
         False ->
           Ok(Drift(
-            occurrence: example.known.id,
-            read: read.name,
-            argument: read.argument,
-            recorded: read.result,
+            occurrence: learning.known(example).id,
+            read: recorded.kind,
+            argument: recorded.id,
+            recorded:,
             now:,
           ))
       }

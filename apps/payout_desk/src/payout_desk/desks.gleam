@@ -175,7 +175,7 @@ fn assess(
         by: Rules(name: "chargeback-rule", version: "1"),
         explanation: RuleFired("chargebacks_in_90_days"),
         signals: [],
-        reads: [],
+        reads: vocabulary.no_reads,
       ),
     )
       |> decisions.hanging_from(ParentOccurrence(payout)),

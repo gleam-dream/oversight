@@ -221,7 +221,7 @@ pub fn a_late_recommendation_is_refused_and_writes_nothing_test() {
           by: ModelCall(configuration: "registration-extractor", version: "1"),
           explanation: RuleFired("late"),
           signals: [],
-          reads: [],
+          reads: vocabulary.no_reads,
         ),
       ),
     ))

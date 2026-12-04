@@ -35,7 +35,7 @@ pub fn the_rule_model_answers_the_obvious_and_reads_nothing_test() {
   support.settle(a, [spam], within: 5000)
   let known = support.occurrence(a, spam)
   assert known.recommendation.by == Rules("moderation-rules", "1")
-  assert known.recommendation.reads == []
+  assert known.recommendation.reads == vocabulary.no_reads
   assert support.visibility(a, spam) == Ok(domain.Hidden(domain.Spam))
   app.stop(a)
 }
@@ -49,10 +49,11 @@ pub fn the_classifier_answers_the_rest_through_recorded_reads_test() {
   support.settle(a, [post], within: 5000)
   let known = support.occurrence(a, post)
   assert known.recommendation.by == Classifier("moderation-classifier", "1")
-  let kinds = list.map(known.recommendation.reads, fn(ref) { ref.kind })
+  let reads = vocabulary.received(known.recommendation.reads)
+  let kinds = list.map(reads, fn(ref) { ref.kind })
   assert kinds == [wiring.author_history, wiring.thread_read]
   let content = wiring.content(app.store_of(a))
-  list.each(known.recommendation.reads, fn(ref) {
+  list.each(reads, fn(ref) {
     let assert Ok(body) = content(ref)
     assert model.digest(body) == ref.revision
   })
