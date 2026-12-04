@@ -84,6 +84,10 @@ pub type Script {
   /// answers from what the second call returned: a model the follow-on
   /// policy must stop from handing the payout over twice.
   Insistent
+  /// It reads the dispute a second time before it proposes: a model that
+  /// receives two contents for one read when the dispute changed between
+  /// its turns.
+  Rereads
 }
 
 // -- Tools -------------------------------------------------------------------------
@@ -346,7 +350,14 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
       // from what that second call returned.
       Ok(answer), Ok(owed), _ -> final(script, seller, answer, owed)
       Error(Nil), Ok(owed), "" ->
-        call([#("p1", propose, payout_arguments(seller, order, owed))])
+        case script, asked(request, "r4") {
+          Rereads, False ->
+            call([
+              #("r4", domain.read_dispute, json_object([#("order", order)])),
+            ])
+          _, _ ->
+            call([#("p1", propose, payout_arguments(seller, order, owed))])
+        }
       Error(Nil), Ok(owed), outcome ->
         case script {
           Insistent ->
@@ -450,6 +461,17 @@ fn told(name: String, truth: Truth) -> String {
 fn outcome_in(content: String) -> Option(Truth) {
   codec.decode_json(domain.truth_codec(), content)
   |> option.from_result
+}
+
+/// Whether the model has made the call `id` in this run.
+fn asked(request: Request, id: String) -> Bool {
+  list.any(request.messages, fn(message) {
+    case message {
+      fabric_model.AssistantMessage(turn) ->
+        list.any(turn.calls, fn(call) { call.id == id })
+      _ -> False
+    }
+  })
 }
 
 /// Each tool's latest result, by tool name.
@@ -700,6 +722,7 @@ fn received_content(
 /// history twice while it changed received two contents for one read. No
 /// replay could give it both, so the call is not a recommendation: it
 /// fails as `Contradicted`, the cause a run with such reads fails with.
+/// The admitting job keeps it on the request's record as a failed attempt.
 pub fn recommendation(
   call: Handed,
   actions: List(run.ActionRecord),

@@ -249,6 +249,9 @@ pub fn propose(
           worker.Succeeded("recalled before the agent proposed")
         Attempts(failed) ->
           drive_and_admit(deps, conn, request, requested_by, failed)
+        // Delivered again after the call was kept as a failed attempt:
+        // nothing more to record, and no fresh run.
+        Unfiled(cause) -> worker.Succeeded(unfiled(cause))
         // Without the record the job cannot tell which run is this
         // attempt's: driving the first one again could repeat a failure.
         Unread(detail) ->
@@ -268,6 +271,10 @@ type Prior {
   Ended(cause: vocabulary.ExpiryCause)
   /// So many of the request's agent runs failed before this one.
   Attempts(failed: Int)
+  /// The request's last run handed over a call that could not be filed,
+  /// for a cause another run would not cure. The request is not driven
+  /// again.
+  Unfiled(cause: decisions_model.Cause)
   /// The record could not be read.
   Unread(detail: String)
 }
@@ -281,9 +288,14 @@ fn prior(deps: Deps, request: String) -> Prior {
     ))
   {
     Ok(decisions.NotBegun(pending)) ->
-      case pending.ended {
-        Some(cause) -> Ended(cause)
-        None -> Attempts(list.length(pending.attempts))
+      case pending.ended, list.last(pending.attempts) {
+        Some(cause), _ -> Ended(cause)
+        None, Ok(occurrence.Attempt(failure:, ..)) ->
+          case failure.cause {
+            decisions_model.Contradicted(..) -> Unfiled(failure.cause)
+            _ -> Attempts(list.length(pending.attempts))
+          }
+        None, Error(Nil) -> Attempts(0)
       }
     Ok(decisions.Begun(known)) -> Attempts(list.length(known.attempts))
     Error(error) -> Unread(decisions_postgres.describe(error))
@@ -370,6 +382,13 @@ fn admit(
       reads.live(conn),
     )
   {
+    // The model received two contents for one read. Another delivery
+    // would read the same ended run, and the cause is not one a retry
+    // cures, so the record keeps the call as a failed attempt and the job
+    // completes.
+    Error(
+      decisions_model.Failure(cause: decisions_model.Contradicted(..), ..) as failure,
+    ) -> keep_unfiled(deps, request, call, failure)
     Error(failure) -> worker.Failed(decisions_model.describe(failure.cause))
     Ok(recommendation) -> {
       let proposal =
@@ -434,6 +453,56 @@ fn admit(
       }
     }
   }
+}
+
+/// Keep a handed-over call that cannot be filed as a failed attempt under
+/// the request's key, once: its trigger is the call, and an attempt with
+/// that trigger is not recorded again. The read and the write share the
+/// key's lock, so two deliveries at once record one attempt.
+fn keep_unfiled(
+  deps: Deps,
+  request: domain.Request,
+  call: payout_agent.Handed,
+  failure: decisions_model.Failure,
+) -> worker.Response(String, String) {
+  let key = request_key(request.id)
+  let trigger = Trigger("tool_call", run.action_ref_to_string(call.action))
+  let kept =
+    decisions_postgres.transaction(deps.pool, fn(tx) {
+      use record <- result.try(decisions.read_record(payouts(deps), tx, key:))
+      let attempts = case record {
+        decisions.NotBegun(pending) -> pending.attempts
+        decisions.Begun(known) -> known.attempts
+      }
+      case list.any(attempts, fn(attempt) { attempt.trigger == trigger }) {
+        True -> Ok(attempts)
+        False ->
+          decisions.record_failure(
+            payouts(deps),
+            tx,
+            key:,
+            trigger:,
+            about: Subject("seller", request.seller),
+            failure:,
+          )
+      }
+    })
+  case kept {
+    Ok(_) -> worker.Succeeded(unfiled(failure.cause))
+    // As for a failed run: the job ends only once the attempt is on the
+    // record. A payout superseded meanwhile is found ended on the next
+    // delivery.
+    Error(error) ->
+      worker.Snoozed(
+        duration.milliseconds(200),
+        "the failed attempt was not recorded: "
+          <> decisions_postgres.describe(error),
+      )
+  }
+}
+
+fn unfiled(cause: decisions_model.Cause) -> String {
+  "not filed: " <> decisions_model.describe(cause)
 }
 
 // -- The settlement follower -----------------------------------------------------------
