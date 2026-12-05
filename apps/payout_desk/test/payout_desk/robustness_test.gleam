@@ -34,7 +34,6 @@ import payout_desk/desk_tools
 import payout_desk/domain
 import payout_desk/jobs
 import payout_desk/provider
-import payout_desk/reads
 import payout_desk/world
 import pog
 import support
@@ -354,7 +353,7 @@ fn run_of(
     payout_agent.Session(
       request:,
       seller: "dora",
-      sources: reads.live(running.db),
+      db: running.db,
       settled: None,
     )
   let assert Ok(handle) =
@@ -469,13 +468,18 @@ pub fn a_handover_is_filed_under_the_recommender_that_produced_it_test() {
   let earlier = Agent(kind: "payout_support", version: "1")
   assert payout_agent.recommender_id != earlier
   let assert Ok(old) =
-    payout_agent.build(earlier, payout_agent.Careful, fn() { False })
+    payout_agent.build(
+      earlier,
+      payout_agent.Careful,
+      fn() { False },
+      payout_agent.tools,
+    )
   let request = world.request("r-version", "O-2014")
   let session =
     payout_agent.Session(
       request: request.id,
       seller: request.seller,
-      sources: reads.live(running.db),
+      db: running.db,
       settled: None,
     )
   let assert Ok(payout_agent.HandedOver(..)) =

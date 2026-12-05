@@ -1,20 +1,19 @@
 //// The support agent: three read tools, one gated tool, a scripted model
 //// and a typed answer.
 ////
-//// - **Reads.** Each read tool reaches the marketplace only through the
-////   session's `Sources`, which capture what a read returned as evidence
-////   before the model sees it. The tool's result is an envelope naming
-////   that evidence, so the reads the model **received** are a fold over the
-////   run's succeeded actions (`received`): a read whose tool failed after
-////   reading never reaches the record.
+//// - **Reads.** The three read tools are declared with `tool.read`: each
+////   returns the marketplace's value as it is, and within one run Fabric
+////   answers a repeated question from its first result, so one run reads one
+////   world. Nothing is captured here. The reads the model **received** are
+////   derived from the finished run's record by `decisions_fabric` when the
+////   call is admitted (`jobs`), which keeps their content as evidence then.
 //// - **The gated call.** Fabric's policy hands `propose_payout` over to the
 ////   `payout` decision point (`policy.HandOver`): the tool never runs, the
 ////   model takes no further turn, and the run ends `run.HandedOver` with
 ////   the call as the model sent it and, in its reason, the recommender
 ////   version that handed it over. No approval exists, so nothing can
-////   expire and answer the model. `reported` turns the handed-over call
-////   into a recommendation for `decisions`; the call's run and action are
-////   its explanation, and the request's key is its key
+////   expire and answer the model. The call's run and action are the
+////   recommendation's explanation, and the request's key is its key
 ////   (`jobs.request_key`).
 //// - **Telling.** When the decision settles, `tell` starts a fresh
 ////   follow-on run whose prompt holds the request and the recorded outcome,
@@ -23,11 +22,8 @@
 ////   proposal. The handed-over run stays the occurrence's explanation and
 ////   is never continued.
 
-import decisions/model.{type Sources} as decisions_model
-import decisions/vocabulary.{
-  type Recommender, type Ref, Agent as AgentRecommender, Recommendation,
-  RunAction,
-}
+import decisions/model.{type Cause} as decisions_model
+import decisions/vocabulary.{type Recommender, Agent as AgentRecommender}
 import decisions/wire
 import fabric
 import fabric/agent.{type Agent}
@@ -46,10 +42,13 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/duration.{type Duration}
-import json/blueprint/codec.{type Codec}
+import json/blueprint/codec
+import payout_desk/db
 import payout_desk/domain.{
-  type Dispute, type History, type Payout, type Reply, type Truth, Payout, Reply,
+  type Dispute, type OrderQuery, type Payout, type Reply, type SellerQuery,
+  type Truth, Payout, Reply,
 }
+import pog
 
 /// The live context of a run. Fabric never stores it: `start`, `open`,
 /// `recover` and `approve` take it again.
@@ -57,8 +56,8 @@ pub type Session {
   Session(
     request: String,
     seller: String,
-    /// How the read tools reach the marketplace: capturing in production.
-    sources: Sources,
+    /// Where the read tools read the marketplace.
+    db: pog.Connection,
     /// What really happened to the payout: `None` in the run that
     /// proposes, the recorded outcome in the follow-on run that tells it.
     settled: Option(Truth),
@@ -84,76 +83,26 @@ pub type Script {
   /// answers from what the second call returned: a model the follow-on
   /// policy must stop from handing the payout over twice.
   Insistent
-  /// It reads the dispute a second time before it proposes: a model that
-  /// receives two contents for one read when the dispute changed between
-  /// its turns.
+  /// It reads the dispute a second time before it proposes. The read is
+  /// declared with `tool.read`, so the second call is answered from the
+  /// first; only an agent whose dispute read is bound otherwise receives
+  /// two contents when the dispute changed between its turns.
   Rereads
+  /// It proposes with the seller alone, as an agent version whose
+  /// proposal named no order or amount would. Fabric refuses arguments the
+  /// tool's definition does not decode before its policy sees the call, so
+  /// only an agent whose `propose_payout` is declared that way hands this
+  /// call over; the payout point then cannot decode it.
+  Malformed
 }
 
 // -- Tools -------------------------------------------------------------------------
 
-/// What a read tool returns to the model: the content, and the evidence
-/// each read behind it was captured as.
-pub type Envelope {
-  Envelope(evidence: List(String), content: String)
-}
-
-fn envelope_codec() -> Codec(Envelope) {
-  use evidence <- codec.field(
-    "evidence",
-    codec.list(codec.string()),
-    get: fn(e: Envelope) { e.evidence },
-  )
-  use content <- codec.field("content", codec.string(), get: fn(e: Envelope) {
-    e.content
+/// The dispute read as the agent declares it.
+pub fn dispute_tool() -> tool.Tool(Session) {
+  tool.read(domain.dispute_read(), fn(session: Session, _call, q: OrderQuery) {
+    db.dispute(session.db, q.order) |> result.map_error(db.describe)
   })
-  codec.success(Envelope(evidence:, content:))
-}
-
-pub type OrderQuery {
-  OrderQuery(order: String)
-}
-
-fn order_query_codec() -> Codec(OrderQuery) {
-  use order <- codec.field("order", codec.string(), get: fn(q: OrderQuery) {
-    q.order
-  })
-  codec.success(OrderQuery(order:))
-}
-
-pub type SellerQuery {
-  SellerQuery(seller: String)
-}
-
-fn seller_query_codec() -> Codec(SellerQuery) {
-  use seller <- codec.field("seller", codec.string(), get: fn(q: SellerQuery) {
-    q.seller
-  })
-  codec.success(SellerQuery(seller:))
-}
-
-fn read_tool(
-  name: String,
-  description: String,
-  input: Codec(input),
-  argument: fn(input) -> String,
-) -> tool.Tool(Session) {
-  tool.define(name, description, input, envelope_codec())
-  |> tool.bind(
-    fn(session: Session, _call, value) {
-      let argument = argument(value)
-      use content <- result.map(session.sources.read(name, argument))
-      // The reference the library gives this read, and the one its
-      // content is kept as evidence under.
-      let evidence = decisions_model.reference(name:, argument:, content:)
-      Envelope(evidence: [json.to_string(wire.ref(evidence))], content:)
-    },
-    fn(failure: decisions_model.Failure) {
-      tool.Explain(decisions_model.describe(failure.cause))
-    },
-  )
-  // A read is safe to start again after a crash.
-  |> tool.with_replay(3)
 }
 
 pub fn propose_definition() -> tool.Definition(Payout, Truth) {
@@ -165,35 +114,42 @@ pub fn propose_definition() -> tool.Definition(Payout, Truth) {
   )
 }
 
-fn tools() -> List(tool.Tool(Session)) {
+/// The proposal as the agent declares it. The policy never lets this call
+/// run: the run that proposes hands it over, and the follow-on run is
+/// refused a second proposal.
+pub fn propose_tool() -> tool.Tool(Session) {
+  tool.bind(
+    propose_definition(),
+    fn(_session: Session, _call, _proposed) { Error(Nil) },
+    fn(_) { tool.Explain("a payout is decided by finance, never by the agent") },
+  )
+}
+
+/// The agent's tools.
+pub fn tools() -> List(tool.Tool(Session)) {
+  tools_with(dispute: dispute_tool(), propose: propose_tool())
+}
+
+/// The agent's tools with `dispute` as its dispute read and `propose` as
+/// its proposal. Production passes `dispute_tool()` and `propose_tool()`.
+/// A test passes a dispute read bound with `tool.bind`, which Fabric asks
+/// again on every call, or the proposal as an earlier version declared it.
+pub fn tools_with(
+  dispute dispute: tool.Tool(Session),
+  propose propose: tool.Tool(Session),
+) -> List(tool.Tool(Session)) {
   [
-    read_tool(
-      domain.read_order,
-      "The order: its seller, total and status.",
-      order_query_codec(),
-      fn(q: OrderQuery) { q.order },
-    ),
-    read_tool(
-      domain.read_dispute,
-      "How the order's dispute ended and what the seller is still owed.",
-      order_query_codec(),
-      fn(q: OrderQuery) { q.order },
-    ),
-    read_tool(
-      domain.read_history,
-      "The seller's earlier payouts and recent chargebacks.",
-      seller_query_codec(),
-      fn(q: SellerQuery) { q.seller },
-    ),
-    // The policy never lets this call run: the run that proposes hands
-    // it over, and the follow-on run is refused a second proposal.
-    tool.bind(
-      propose_definition(),
-      fn(_session: Session, _call, _proposed) { Error(Nil) },
-      fn(_) {
-        tool.Explain("a payout is decided by finance, never by the agent")
+    tool.read(domain.order_read(), fn(session: Session, _call, q: OrderQuery) {
+      db.order(session.db, q.order) |> result.map_error(db.describe)
+    }),
+    dispute,
+    tool.read(
+      domain.history_read(),
+      fn(session: Session, _call, q: SellerQuery) {
+        db.history(session.db, q.seller) |> result.map_error(db.describe)
       },
     ),
+    propose,
   ]
 }
 
@@ -243,11 +199,13 @@ fn handed_over_by(reason: String) -> Result(Recommender, String) {
 /// (`recommender_id` in production).
 ///
 /// `unavailable` is a fault point: while it answers `True` the provider
-/// behind the model refuses every call, so the run fails.
+/// behind the model refuses every call, so the run fails. `tools` makes the
+/// agent's tools in each process that runs it (`tools` in production).
 pub fn build(
   recommender: Recommender,
   script: Script,
   unavailable: fn() -> Bool,
+  tools: fn() -> List(tool.Tool(Session)),
 ) -> Result(Agent(Session, Reply), String) {
   agent.build(fn() {
     agent.new(
@@ -341,7 +299,7 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
     let owed =
       dict.get(results, domain.read_dispute)
       |> result.map(fn(dispute) {
-        envelope_content(dispute, domain.dispute_codec())
+        codec.decode_json(domain.dispute_codec(), dispute)
         |> result.map(fn(d: Dispute) { d.seller_owed_cents })
         |> result.unwrap(0)
       })
@@ -355,6 +313,8 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
             call([
               #("r4", domain.read_dispute, json_object([#("order", order)])),
             ])
+          Malformed, _ ->
+            call([#("p1", propose, json_object([#("seller", seller)]))])
           _, _ ->
             call([#("p1", propose, payout_arguments(seller, order, owed))])
         }
@@ -496,13 +456,6 @@ fn results(request: Request) -> dict.Dict(String, String) {
   })
 }
 
-fn envelope_content(text: String, inner: Codec(a)) -> Result(a, Nil) {
-  use envelope <- result.try(
-    codec.decode_json(envelope_codec(), text) |> result.replace_error(Nil),
-  )
-  codec.decode_json(inner, envelope.content) |> result.replace_error(Nil)
-}
-
 fn call(calls: List(#(String, String, String))) -> fabric_model.Reply {
   fabric_model.ToolRequest(
     fabric_model.AssistantTurn(
@@ -548,7 +501,6 @@ pub type Handed {
     /// `run.action_id_to_string`) and read back with their parse
     /// functions.
     action: run.ActionRef,
-    arguments_json: String,
     /// The recommender version that handed the call over, as the run's
     /// record keeps it: a call filed after a new version is deployed is
     /// still the older version's recommendation.
@@ -558,8 +510,9 @@ pub type Handed {
 
 /// Where a run came to rest.
 pub type Reached {
-  /// It handed its proposal over and ended, with what it had done.
-  HandedOver(call: Handed, actions: List(run.ActionRecord))
+  /// It handed its proposal over and ended, with its record as it ended:
+  /// what the admitting job derives the reads and the proposal from.
+  HandedOver(call: Handed, snapshot: run.Snapshot(Reply))
   /// It ended with its answer.
   Answered(reply: Reply)
 }
@@ -648,7 +601,7 @@ pub fn settle(
   )
   case status {
     run.Finished(run.Completed(answer:)) -> Ok(Answered(answer))
-    run.Finished(run.HandedOver(action:, tool:, arguments_json:, reason:))
+    run.Finished(run.HandedOver(action:, tool:, reason:, ..))
       if tool == propose
     -> {
       use by <- result.try(
@@ -657,10 +610,7 @@ pub fn settle(
       use snapshot <- result.map(
         fabric.snapshot(handle) |> result.map_error(unavailable),
       )
-      HandedOver(
-        call: Handed(action:, arguments_json:, by:),
-        actions: snapshot.actions,
-      )
+      HandedOver(call: Handed(action:, by:), snapshot:)
     }
     run.Finished(outcome) -> Error(RunStopped(run.describe_outcome(outcome)))
     run.Suspended(approvals:, uncertain:) ->
@@ -674,102 +624,22 @@ pub fn settle(
   }
 }
 
-// -- What the model received ------------------------------------------------------------
+// -- What the handed-over run proposed ------------------------------------------------
 
-/// The evidence behind every read result the model received, in call
-/// order. A read that failed, was denied, or never reported contributes
-/// nothing, whatever its body read before that.
-pub fn received(actions: List(run.ActionRecord)) -> List(Ref) {
-  list.flat_map(actions, fn(action) {
-    case action.state {
-      run.Succeeded(content:) ->
-        codec.decode_json(envelope_codec(), content)
-        |> result.map(fn(envelope) {
-          list.filter_map(envelope.evidence, fn(text) {
-            json.parse(text, wire.ref_decoder()) |> result.replace_error(Nil)
-          })
-        })
-        |> result.unwrap([])
-      _ -> []
-    }
-  })
-  |> list.unique
-}
-
-/// The content of the latest received result of a read tool.
-fn received_content(
-  actions: List(run.ActionRecord),
-  name: String,
-  inner: Codec(a),
-) -> Option(a) {
-  list.filter_map(actions, fn(action) {
-    case action.call.name == name, action.state {
-      True, run.Succeeded(content:) -> envelope_content(content, inner)
-      _, _ -> Error(Nil)
-    }
-  })
-  |> list.last
-  |> option.from_result
-}
-
-/// The handed-over call as a recommendation for `decisions`, by the
-/// recommender version that handed it over: the output it asks for, the
-/// reads the model received, the signals computed from those reads, and
-/// the run and action as its explanation.
-///
-/// The read tools ran in Fabric's processes, outside any `model.run`, so
-/// nothing gave the run a snapshot: a model that read one order, dispute or
-/// history twice while it changed received two contents for one read. No
-/// replay could give it both, so the call is not a recommendation: it
-/// fails as `Contradicted`, the cause a run with such reads fails with.
-/// The admitting job keeps it on the request's record as a failed attempt.
-pub fn recommendation(
-  call: Handed,
-  actions: List(run.ActionRecord),
-) -> Result(vocabulary.Recommendation(Payout), decisions_model.Failure) {
-  use output <- result.try(
-    codec.decode_json(domain.payout_codec(), call.arguments_json)
-    |> result.map_error(fn(e) {
-      decisions_model.failure(
-        decisions_model.Undecodable(codec.describe_decode_error(e)),
-      )
-    }),
-  )
-  use reads <- result.map(
-    vocabulary.reads(received(actions))
-    |> result.map_error(fn(two) {
-      decisions_model.failure(decisions_model.Contradicted(
-        read: two.name,
-        argument: two.argument,
+/// The payout a run's handed-over call asks for: the output
+/// `decisions_fabric.recommendation` records. A call whose arguments are
+/// not a payout gives the cause `Undecodable`, which the admitting job
+/// keeps as a failed attempt.
+pub fn proposed(ended: run.Outcome(Reply)) -> Result(Payout, Cause) {
+  case ended {
+    run.HandedOver(tool:, arguments_json:, ..) if tool == propose ->
+      codec.decode_json(domain.payout_codec(), arguments_json)
+      |> result.map_error(fn(e) {
+        decisions_model.Undecodable(codec.describe_decode_error(e))
+      })
+    other ->
+      Error(decisions_model.Declined(
+        "the run handed no payout over: " <> run.describe_outcome(other),
       ))
-    }),
-  )
-  let dispute: Option(Dispute) =
-    received_content(actions, domain.read_dispute, domain.dispute_codec())
-  let history: Option(History) =
-    received_content(actions, domain.read_history, domain.history_codec())
-  Recommendation(
-    output:,
-    by: call.by,
-    explanation: RunAction(
-      run: run.id_to_string(call.action.run),
-      action: run.action_id_to_string(call.action.id),
-    ),
-    signals: domain.signals(dispute, history),
-    reads:,
-  )
-}
-
-/// The handed-over call as a `decisions` model that **reports** the reads
-/// its model received: `decisions/model.run` believes the reads it puts on
-/// the recommendation and records nothing it observed. The `Sources` that
-/// `model.run` hands it are not used: the tools ran in Fabric's processes
-/// through the session's own sources, before the run ended.
-pub fn reported(
-  call: Handed,
-  actions: List(run.ActionRecord),
-) -> decisions_model.Model(Payout) {
-  decisions_model.reporting(fn(_context, _sources) {
-    recommendation(call, actions)
-  })
+  }
 }

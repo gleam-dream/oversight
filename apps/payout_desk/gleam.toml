@@ -1,7 +1,7 @@
 name = "payout_desk"
 version = "0.1.0"
 target = "erlang"
-description = "Composition app: a support agent's payout tool call gated by a decision point, decided over MCP, paid through a durable saga, built from decisions, decisions_postgres, fabric, fabric_postgres, relay, mist, grind, saga, saga_postgres, hellhound and sinal."
+description = "Composition app: a support agent's payout tool call gated by a decision point, decided over MCP, paid through a durable saga, built from decisions, decisions_postgres, decisions_fabric, fabric, fabric_postgres, relay, mist, grind, saga, saga_postgres, hellhound and sinal."
 licences = ["Apache-2.0"]
 
 [dependencies]
@@ -24,10 +24,12 @@ relay = ">= 0.3.0 and < 0.4.0"
 hellhound = ">= 0.5.0 and < 0.6.0"
 json_blueprint = ">= 3.0.0 and < 3.1.0"
 sinal = ">= 0.3.0 and < 0.4.0"
-# decisions is on Hex. decisions_postgres is released as a Git tag of
-# gleam-dream/decisions, as fabric_postgres and saga_postgres are above.
+# decisions is on Hex. decisions_postgres and decisions_fabric are released
+# as Git tags of gleam-dream/decisions, as fabric_postgres and saga_postgres
+# are above.
 decisions = ">= 0.5.0 and < 0.6.0"
 decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_postgres-v0.6.0", path = "integrations/decisions_postgres" }
+decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_fabric-v0.1.0", path = "integrations/decisions_fabric" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

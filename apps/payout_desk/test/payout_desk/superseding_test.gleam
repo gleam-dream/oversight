@@ -28,7 +28,6 @@ import payout_desk/db
 import payout_desk/domain
 import payout_desk/jobs
 import payout_desk/provider
-import payout_desk/reads
 import payout_desk/review
 import payout_desk/world
 import pog
@@ -143,7 +142,7 @@ pub fn a_suspension_while_the_agent_is_working_leaves_nothing_to_cancel_test() {
     payout_agent.Session(
       request: "r-s4",
       seller: "dora",
-      sources: reads.live(running.db),
+      db: running.db,
       settled: None,
     )
   let assert Ok(handle) =

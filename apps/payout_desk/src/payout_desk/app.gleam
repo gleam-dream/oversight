@@ -30,6 +30,7 @@ import decisions/vocabulary
 import decisions_postgres
 import envoy
 import fabric/store as fabric_store
+import fabric/tool
 import fabric_postgres
 import gleam/bytes_tree
 import gleam/erlang/process.{type Pid}
@@ -101,6 +102,10 @@ pub type Settings {
     /// A fault point after the agent's run handed its proposal over and
     /// ended, and before the proposal is admitted.
     before_admit: fn() -> Nil,
+    /// The agent's tools, made in each process that runs it:
+    /// `payout_agent.tools`. A test passes a list whose dispute read is
+    /// bound otherwise.
+    tools: fn() -> List(tool.Tool(payout_agent.Session)),
   )
 }
 
@@ -124,6 +129,7 @@ pub fn settings(
     guard_fault: fn() { False },
     model_fault: fn() { False },
     before_admit: fn() { Nil },
+    tools: payout_agent.tools,
   )
 }
 
@@ -272,6 +278,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
     payout_agent.recommender_id,
     settings.script,
     settings.model_fault,
+    settings.tools,
   ))
   let deps =
     jobs.Deps(
