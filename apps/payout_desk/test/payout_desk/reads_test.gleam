@@ -56,6 +56,7 @@ fn dispute_read(call_id: String, content: String) -> run.ActionRecord {
     approvals: [],
     child: None,
     replays: 0,
+    recalled_from: None,
   )
 }
 

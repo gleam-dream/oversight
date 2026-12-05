@@ -77,8 +77,8 @@ Each Fabric application passes `agent.build` a builder, and Fabric builds
 the agent in each process that runs it, so a run copies the builder and its
 captures instead of the built agent with its tool codecs
 ([Fabric ADR 0023](https://github.com/gleam-dream/fabric/blob/main/docs/adr/0023-build-the-agent-in-each-process-from-its-builder.md)).
-Every application, the payout desk included, runs on Fabric 0.7 from Hex, and
-those that keep runs in PostgreSQL take `fabric_postgres` from its 0.6.0 tag.
+Every application, the payout desk included, runs on Fabric 0.8 from Hex, and
+those that keep runs in PostgreSQL take `fabric_postgres` from its 0.7.0 tag.
 
 ## Run an example
 

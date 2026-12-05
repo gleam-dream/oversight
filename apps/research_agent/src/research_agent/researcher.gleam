@@ -83,13 +83,13 @@ pub fn read(
   |> result.map(fn(text) { Page(request.url, text) })
 }
 
-/// Both tools only read, so every failure is definite: the model sees it
-/// and may try again. Nothing is ever `Uncertain` from these handlers.
-fn explain(failure: remote.Failure) -> tool.Failure {
-  tool.Explain(case failure {
+/// Both tools only read, so every failure is definite: the model sees this
+/// text and may try again. Nothing is ever uncertain from these handlers.
+fn explain(failure: remote.Failure) -> String {
+  case failure {
     remote.Status(503, _) -> "the search service is unavailable (HTTP 503)"
     other -> remote.describe(other)
-  })
+  }
 }
 
 /// Reads may only go to the research library.
@@ -168,26 +168,20 @@ pub fn build(
     |> openai.config
     |> llm_wire.with_endpoint(endpoints.llm)
   let model = llm.model(llm_client, settings, "gpt-scripted")
-  let tools =
-    [
-      tool.bind(
-        search_definition(),
-        fn(context, call, query) {
-          search(endpoints, client(context, call.correlation), query)
-        },
-        explain,
-      ),
-      tool.bind(
-        read_definition(),
-        fn(context, call, page) {
-          read(client(context, call.correlation), page)
-        },
-        explain,
-      ),
-    ]
-    // Both tools only read, so a crash may start them again instead of
-    // suspending the run on an uncertain effect.
-    |> list.map(tool.with_replay(_, 3))
+  // Both tools only read (`tool.read`): one run reads one library, so a
+  // repeated search or page is answered from the run record, and a crash
+  // may start a read again instead of suspending the run on an uncertain
+  // effect.
+  let tools = [
+    tool.read(search_definition(), fn(context, call, query) {
+      search(endpoints, client(context, call.correlation), query)
+      |> result.map_error(explain)
+    }),
+    tool.read(read_definition(), fn(context, call, page) {
+      read(client(context, call.correlation), page)
+      |> result.map_error(explain)
+    }),
+  ]
   agent.new("researcher", model, tools, gate(endpoints))
   |> agent.with_system_prompt(domain.system_prompt())
   |> agent.with_answer(domain.answer_codec())

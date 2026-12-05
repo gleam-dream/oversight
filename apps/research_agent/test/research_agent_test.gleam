@@ -511,7 +511,7 @@ pub fn a_read_interrupted_by_a_crash_is_replayed_by_fabric_test() {
   )
   let assert Ok(grind.Succeeded(_)) =
     app.await_outcome(f.node, id, duration.seconds(30))
-  // The read is bound with `tool.with_replay`: the recovered run started
+  // The read is declared with `tool.read`: the recovered run started
   // it again, with no uncertain effect for the app to reconcile.
   let assert Ok(snapshot) = app.snapshot(f.node, id)
   let assert Ok(read) =
