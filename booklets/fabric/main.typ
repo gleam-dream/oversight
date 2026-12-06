@@ -46,7 +46,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam against Fabric 0.6.0, typeset with Rust syntax highlighting. Fabric facts are cited to its README, design and decision records.])
+    Code samples are Gleam against Fabric 0.8.0, typeset with Rust syntax highlighting. Fabric facts are cited to its README, design and decision records.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -105,7 +105,7 @@ Fabric derives the declaration and the check from one value. A tool's definition
 
 == A Tool Must Say What Its Failures Mean
 
-The decisive part of a tool in Fabric is not its handler but its _classifier_. Every typed error the handler can return must be mapped to one of two meanings: `Explain`, a definite failure the model reads and can work around, or `Uncertain`, an effect that may have happened, which stops the run before its next turn until someone establishes the truth. There is no default, because a timeout after a request was sent must not look like a clean failure the model could simply retry.#src(9) A crash, a lost task or a body that overruns its timeout is treated as uncertain too.#src(2)
+The decisive part of a tool that can change something is not its handler but its _classifier_. Every typed error the handler can return must be mapped to one of two meanings: `Explain`, a definite failure the model reads and can work around, or `Uncertain`, an effect that may have happened, which stops the run before its next turn until someone establishes the truth. There is no default, because a timeout after a request was sent must not look like a clean failure the model could simply retry.#src(9) A crash, a lost task or a body that overruns its timeout is treated as uncertain too.#src(2)
 
 #codefile("a tool that classifies its own failures")[
 ```rust
@@ -127,11 +127,13 @@ tool.define("reserve", "Hold a book for the member.",
 
 #fig(fig-classify(), caption: [Four ways a tool body can end. Only the first two reach the model as ordinary results; the last two stop the run until evidence arrives.])
 
+A tool that changes nothing is declared a _read_ instead, and its failure is always a definite message, because its body leaves no effect to be uncertain about. A read is held to one more rule: one run reads one world. Within a run, a call whose arguments decode to the same value as an earlier successful call of that read gets the recorded result, and the body does not run; identical calls in one model turn share one run of the body. The policy still decides every call, a failed read is not remembered, and a sub-agent's run keeps its own reads.#src(9, 2) What an agent read can then be replayed exactly from its record, and a recovered run answers a repeated read as the run before it would have.#src(2) A tool that must see its source again on every call, such as one that polls a job's status, is not declared a read.#src(1)
+
 == Bounding the Loop
 
 Every agent framework has a step limit. LangGraph counts super-steps and raises `GraphRecursionError` at its recursion limit, 10,007 by default in current versions.#src(21) The OpenAI Agents SDK counts turns with `max_turns` and raises `MaxTurnsExceeded`.#src(22) Fabric bounds model attempts (eight by default), each model call, each tool body, the number of tool bodies running at once, result size, and, when asked, tokens.#src(2) Two of its choices teach something general.
 
-First, *unreported usage is not zero*. Token budgets are opt-in, and if a provider does not report usage for a run with a token limit, the run cannot be admitted to another turn rather than counting the missing value as nothing. A tool request without usage ends the run as unverifiable; an answer that fails its check cannot be sent back for correction and ends invalid; a valid final answer still completes the run.#src(2)
+First, *unreported usage is not zero*. Token budgets are opt-in, and if a provider does not report usage for a run with a token limit, the run cannot be admitted to another turn rather than counting the missing value as nothing. A tool request without usage ends the run as unverifiable; an answer that fails its check cannot be sent back for correction and ends invalid; a valid final answer still completes the run. A reply that reports a negative token count is refused before it is applied and ends the run as a model failure.#src(2)
 
 Second, *the last turn needs its own rule*. If the model requests a tool on its final permitted turn, the tool's result can never be shown to the model. A runtime that runs it anyway performs an effect nobody reads. Fabric's oracle comparison against BeamWeaver, an Elixir agent library,#src(48) captured exactly this case: with a limit of two model calls, BeamWeaver ran the final tool, and Fabric deliberately refuses it.#src(8) The rule is general: admission refuses a tool whose result cannot reach another permitted turn.#src(2)
 
@@ -194,11 +196,13 @@ Fabric does not track provenance through the model the way CaMeL does. What it g
 
 Some calls are not the agent's to decide at all. A large refund belongs to finance, possibly days later, in another system. Before Fabric had a word for this, applications had two workarounds and both failed. Parking the run on an approval nobody would give ends in expiry, which the model reads as a rejection, so it takes another turn and may tell the customer something the record contradicts. Filing the call from inside a tool body lets the run continue at once, and makes the filing itself an effect whose result can be lost.#src(6)
 
-Fabric's answer is a policy decision, _handover_. The call never runs, no model turn follows, and the run ends naming the call and its arguments as its outcome. A handover decided when the model's reply is admitted ends the run at once, in the same commit that admitted the reply, and the reply's other calls that had not started are withdrawn. A handover decided later, when an approval is rechecked, first stops the batch's work in flight as a cancellation does, so a running sibling body can become an uncertain effect, and the run ends once the batch has stopped. Either way any pending approval of the run is voided, so nothing is left to expire.#src(6) A handover needs record version 10, the store's default: a store still writing an earlier version during a rolling upgrade cannot hold one, so the run fails with `PolicyFailed` instead, the action still never runs, and there is no handover history to continue from.#src(6, 2) The application files the call keyed by the action's identity. When the other system has decided, Fabric reconstructs the conversation with the decision in place of the call's result, and a new run continues from it as though the call had returned. A sibling that a later handover left uncertain, or that faulted while the batch stopped, has no result to give the model. An uncertain tool call is reconciled first; a faulted call, or a sub-agent delegation, even one later settled from its child's saved outcome, keeps the follow-on conversation from being built at all.#src(6, 1) A policy decision suits this because it is known before any effect and is one commit; a tool outcome would come too late, after the body had already been reached.#src(6)
+Fabric's answer is a policy decision, _handover_. The call never runs, no model turn follows, and the run ends naming the call and its arguments as its outcome. A handover decided when the model's reply is admitted ends the run at once, in the same commit that admitted the reply, and the reply's other calls that had not started are withdrawn. A handover decided later, when an approval is rechecked, first stops the batch's work in flight as a cancellation does, so a running sibling body can become an uncertain effect, and the run ends once the batch has stopped. Either way any pending approval of the run is voided, so nothing is left to expire.#src(6) A handover needs record version 10, the store's default: a store still writing an earlier version during a rolling upgrade cannot hold one, so the run fails with `PolicyFailed` instead, the action still never runs, and there is no handover history to continue from.#src(6, 2) A policy decision suits this because it is known before any effect and is one commit; a tool outcome would come too late, after the body had already been reached.#src(6)
 
-#fig(fig-handover(), caption: [Three ways to keep a call from the agent. Parking lets the model speak after expiry; filing in a body makes the filing an uncertain effect; a handover ends the run in one commit, and a follow-on run continues from the decision.])
+The application files the call keyed by the action's identity. When the other system has decided, the application starts a fresh follow-on run under an id of its own, with input built from the world as it is then and the decision in it. The follow-on run does not reuse what the handed-over run read: a decision can take days, and an address that changed overnight would otherwise be told from the old read. It loses the earlier run's reasoning; the decision and the application's own record of the call carry what it needs.#src(1, 2) For a short wait, in which nothing the run read can have changed, Fabric can instead reconstruct the conversation with the decision in place of the call's result, and a new run continues from it as though the call had returned. A sibling that a later handover left uncertain, or that faulted while the batch stopped, has no result to give the model. An uncertain tool call is reconciled first; a faulted call, or a sub-agent delegation, even one later settled from its child's saved outcome, keeps that conversation from being built at all.#src(6, 1)
 
-#keyidea(title: "Novel in Fabric")[A handover ends an agent run at a call that belongs to someone else, with no body, no further turn and no approval left to expire, and leaves a history from which a new run continues once the decision is made.]
+#fig(fig-handover(), caption: [Three ways to keep a call from the agent. Parking lets the model speak after expiry; filing in a body makes the filing an uncertain effect; a handover ends the run in one commit, and a fresh follow-on run starts once the decision is recorded.])
+
+#keyidea(title: "Novel in Fabric")[A handover ends an agent run at a call that belongs to someone else, with no body, no further turn and no approval left to expire, and leaves a record of the call from which a fresh run starts once the decision is made.]
 
 // ═════════════════════════════════════════════════════════════
 = Graphs and State Machines
@@ -244,7 +248,7 @@ The two compose. A graph node can run an agent as a child with its own record, s
 
 The best-known systems work by _replay_. Temporal restores a workflow by replaying its event history, so workflow code must be deterministic; side effects live in activities, which are retried and should be idempotent.#src(28, 29) Azure Durable Functions use event sourcing the same way,#src(30) and Restate journals each step and replays the journal.#src(31)
 
-Replay suits deterministic code. A language model is not deterministic, and in an agent the model chooses the control flow, so replaying an agent means either asking the model again and hoping, or journaling every reply — at which point what remains to replay is only the loop. Fabric keeps a _record_ instead: a run is a durable document under a caller-chosen id holding its transcript and action outcomes, or its graph state and receipts. Recovery re-executes nothing with a committed result; it continues from the first piece of work without one.#src(2) An idle run — waiting for an approval, a signal or a child — is just that record, with no process behind it.#src(2)
+Replay suits deterministic code. A language model is not deterministic, and in an agent the model chooses the control flow, so replaying an agent means either asking the model again and hoping, or journaling every reply — at which point what remains to replay is only the loop. Fabric keeps a _record_ instead: a run is a durable document under a caller-chosen id holding its transcript, its action outcomes and the usage and duration of each model reply, or its graph state and receipts. Recovery re-executes nothing with a committed result; it continues from the first piece of work without one.#src(2) An idle run — waiting for an approval, a signal or a child — is just that record, with no process behind it.#src(2)
 
 == Revisions, Leases and Fencing
 
@@ -258,7 +262,7 @@ Two questions must be answered separately: whether a given write may commit, and
 
 == A Typical Deployment
 
-An application using Fabric starts an HTTP client, a database pool and its approval verifier, then a supervised store and sweeper, and only then admits requests.#src(2) Requests start or reopen runs by stable id, so a retried request finds the run it began.#src(1) Approval requests reach a review interface and come back with a person's credential. Fabric ships an in-memory store for tests, a directory store for one host, and a backend port; production durability comes from a PostgreSQL adapter that holds records, revisions and leases, and the directory store does not promise durability across power loss.#src(1, 2) The adapter is released separately: `fabric_postgres-v0.4.0` accepts only Fabric 0.5, and `fabric_postgres-v0.5.0` is the release for Fabric 0.6.#src(1, 49)
+An application using Fabric starts an HTTP client, a database pool and its approval verifier, then a supervised store and sweeper, and only then admits requests.#src(2) Requests start or reopen runs by stable id, so a retried request finds the run it began.#src(1) Approval requests reach a review interface and come back with a person's credential. Fabric ships an in-memory store for tests, a directory store for one host, and a backend port; production durability comes from a PostgreSQL adapter that holds records, revisions and leases, and the directory store does not promise durability across power loss.#src(1, 2) The adapter is released separately:#src(1) `fabric_postgres-v0.7.0` requires Fabric 0.8, and `fabric_postgres-v0.6.0` remains the adapter for Fabric 0.7.#src(49)
 
 #fig(fig-deploy(), caption: [A typical deployment. Every node runs the same application; the database is the only shared authority. A run is driven by whichever node holds its lease, and an idle run is driven by none.])
 
@@ -286,7 +290,7 @@ An uncertain effect blocks further dependent progress: an agent's next model tur
 
 Uncertainty ends by evidence, in one of three ways, or by an explicit decision to go on without it.#src(2, 9)
 
-- *A replay contract.* The application may declare that a tool is safe to start again — a read, or a write made idempotent with a key that stays the same across attempts. Neither a timeout nor a "read-only" label proves that; the declaration is the application's promise.
+- *A replay contract.* The application may declare that a tool is safe to start again, a bounded number of times: a read, which changes nothing, or a write made idempotent with a key that stays the same across attempts. Neither a timeout nor a "read-only" label proves that; the declaration is the application's promise. A replayed call that needed an approval asks for it again first.
 - *Reconciliation.* A person or a reconciler checks the external system by the action's key and records the actual result, encoded exactly as the tool would have returned it. The body is never called again merely to find out whether it ran.
 - *Late settlement.* Some effects outlive their task, such as a workflow that compensates after cancellation. Such a tool can deliver its own result after it was stopped, as evidence for the same call; it never starts another effect.
 
@@ -321,7 +325,7 @@ Fabric's design keeps the claims apart: cancellation stops business continuation
 
 #fig(fig-recovery(), caption: [Recovery, piece by piece. Committed results are reused; work before its fence meets current policy again; work after its fence stays uncertain unless the application promised it could be repeated.])
 
-Two rows teach the most. A queued action that no answer approved passes the policy again with the recovering context, because the record is unsigned and the world may have changed.#src(5) A queued action that _was_ approved asks for the same approval again, because the context it was approved with was live and is gone: a stored answer grants a later owner no authority.#src(2) And when some results of a batch are committed and another body was running, recovery keeps the committed results and repeats no successful tool merely because its batch was incomplete#src(2) — the property the graph-shaped agent lacked.
+Two rows teach the most. A queued action that no answer approved passes the policy again with the recovering context, because the record is unsigned and the world may have changed.#src(5) A queued action that _was_ approved asks for the same approval again, because the context it was approved with was live and is gone: a stored answer grants a later owner no authority.#src(2) For the same reason an approved call whose body is replayed, after a crash, a timeout or a lost runner, asks for its approval again before it starts.#src(2, 9) And when some results of a batch are committed and another body was running, recovery keeps the committed results and repeats no successful tool merely because its batch was incomplete#src(2) — the property the graph-shaped agent lacked.
 
 A durable pause survives the loss of every process and the approved call runs once; Fabric's oracle comparison records this as a match with its reference implementation, while noting that equal observable behaviour does not make the two storage guarantees identical.#src(8)
 
@@ -356,10 +360,10 @@ The questions travel to any other framework. When the step limit is reached, wha
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Entries 1–10 are Fabric's own documents at version 0.6.0; entries 11–48 are papers, specifications, documentation and a reference implementation; entry 49 is the PostgreSQL adapter's README at release `fabric_postgres-v0.5.0` (commit 9df0398). Bracketed numbers in the text, such as #src(2), point to them.
+  Entries 1–10 are Fabric's own documents at version 0.8.0; entries 11–48 are papers, specifications, documentation and a reference implementation; entry 49 is the PostgreSQL adapter's README at release `fabric_postgres-v0.7.0` (commit ef61fb5). Bracketed numbers in the text, such as #src(2), point to them.
 ]
 
-#let gh = "https://github.com/gleam-dream/fabric/blob/v0.6.0/"
+#let gh = "https://github.com/gleam-dream/fabric/blob/v0.8.0/"
 #let works = (
   ("Fabric README", "gleam-dream/fabric on GitHub", gh + "README.md"),
   ("Fabric design layer", "gleam-dream/fabric on GitHub", gh + "docs/design/design.typ"),
@@ -409,7 +413,7 @@ The questions travel to any other framework. When the step limit is reached, wha
   ("The Protection of Information in Computer Systems", "Saltzer and Schroeder, Proceedings of the IEEE 63(9), 1975", "https://web.mit.edu/Saltzer/www/publications/protection/"),
   ("CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition", "MITRE", "https://cwe.mitre.org/data/definitions/367.html"),
   ("BeamWeaver", "caudena/beam_weaver on GitHub", "https://github.com/caudena/beam_weaver"),
-  ("Fabric PostgreSQL adapter README, release fabric_postgres-v0.5.0", "gleam-dream/fabric on GitHub", "https://github.com/gleam-dream/fabric/blob/9df0398a4cf335cd9582d500dd413885c0ae3ead/integrations/fabric_postgres/README.md"),
+  ("Fabric PostgreSQL adapter README, release fabric_postgres-v0.7.0", "gleam-dream/fabric on GitHub", "https://github.com/gleam-dream/fabric/blob/ef61fb55fd0e212ea328b80b0b74d5eaaebfde97/integrations/fabric_postgres/README.md"),
 )
 
 #{
