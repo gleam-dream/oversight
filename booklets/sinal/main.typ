@@ -46,7 +46,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam against Sinal 0.2.0, typeset with Rust syntax highlighting.])
+    Code samples are Gleam against Sinal 0.3.0, typeset with Rust syntax highlighting.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -142,7 +142,7 @@ The codec sits exactly at the native boundary. Emitting encodes Gleam values int
 
 #fig(fig-codec(), caption: [The native-map boundary. A Gleam value is encoded in the producer; a typed handler decodes the map back, or gets a classified `FieldError`. Erlang and Elixir handlers read the same map. A foreign map that disagrees with the codec fails to decode instead of reaching the typed callback.])
 
-On a shared registry, foreign data that does not fit is inevitable: another producer uses the same name with a different shape, or an enum gains a value the codec does not list. Sinal's answer differs from the native rule. A malformed map skips that one invocation and notifies the handler's failure observer, but the handler stays attached, because the failure says something about the producer, not about the handler.#src(33) Removing it would hide every later valid occurrence; ignoring the failure silently would hide the information needed to fix the schema.#src(33) A handler that itself returns an error, or raises, is still removed as the native rule says.#src(26)
+On a shared registry, foreign data that does not fit is inevitable: another producer uses the same name with a different shape, or an enum gains a value the codec does not list. Sinal's answer differs from the native rule. A malformed map skips that one invocation and notifies the handler's failure observer, but the handler stays attached, because the failure says something about the producer, not about the handler.#src(33) Removing it would hide every later valid occurrence; ignoring the failure silently would hide the information needed to fix the schema.#src(33) A handler that itself returns an error, or raises, is still removed: Sinal removes it and reports the failure as an event of its own.#src(26)
 
 One resource deserves a warning. Event-name segments and field keys become atoms, and atoms "are never garbage collected"; filling the table, by default 1,048,576 atoms, crashes the VM.#src(22, 23) Sinal checks names against a grammar and expects them to be written in source; the variable part of an event belongs in metadata.#src(24)
 
@@ -239,13 +239,13 @@ On the BEAM, most resources that belong to a process are released when it dies. 
 
 Cleanup code in the attaching process cannot fix this in general. An exit signal from a linked process, a supervisor shutdown or a kill terminates a process without running its cleanup,#src(28) and a `kill` "cannot trap the exit signal and will unconditionally terminate".#src(21) Elsewhere this is left to discipline: in OpenTelemetry Java, "failure to call Scope.close() is an error and may cause memory leaks".#src(10) As Sinal's decision record puts it, "only another process can observe that exit, so the choice was which process".#src(28)
 
-#fig(fig-leak(), caption: [A handler's lifetime. Natively, a killed process's handler stays in the table, closure and all. In Sinal, a watcher process (the janitor) monitors every owner and detaches the owner's handlers when it exits, for any reason.])
+#fig(fig-leak(), caption: [A handler's lifetime. Natively, a killed process's handler stays in the table, closure and all. Sinal keeps its handlers in a table of its own: an emit skips a handler whose owner has exited, and a watcher process (the janitor) monitors every owner and removes its handlers when it exits, for any reason.])
 
 == Ownership as the Default
 
-Sinal's rule is short: "Every registration belongs to the process that made it, its owner." A watcher in Sinal's own OTP application monitors each owner and detaches its handlers when it exits for any reason; "there is no unowned registration".#src(28) The owner is always the calling process, never an argument, so a handler that must live as long as the application is attached by a long-lived supervised process.#src(28)
+Sinal's rule is short: "Every registration belongs to the process that made it, its owner"; "there is no unowned registration".#src(28) Sinal records its handlers and their owners in a table of its own, and the shared registry holds one Sinal handler per event name, the *bridge*, which runs the handlers of that event. The bridge skips a handler whose owner is not alive, and a watcher in Sinal's own OTP application monitors each owner and removes its handlers when it exits for any reason.#src(26) The owner is always the calling process, never an argument, so a handler that must live as long as the application is attached by a long-lived supervised process.#src(28)
 
-Detaching likewise names one particular registration, so a stale handle cannot remove a newer handler that reuses its identifier.#src(28) And temporary subscriptions become safe: observers attached around a piece of work disappear even if the work kills the process.#src(26)
+Detaching likewise names one particular registration, so a stale handle cannot remove a newer handler that reuses its identifier.#src(26) And temporary subscriptions become safe: observers attached around a piece of work disappear even if the work kills the process.#src(26)
 
 #keyidea[A handler should die with the process that wanted it. Sinal makes ownership the default: the caller owns what it attaches, and its exit, however it happens, removes it.]
 
@@ -333,7 +333,7 @@ Libraries emit events wherever work happens and never decide what becomes of the
 == What Goes Wrong
 
 - *A slow handler slows the service.* Handlers run in the emitting process;#src(2) one blocking call in an observer is paid by every request.
-- *A handler disappears quietly.* A native handler that raises once is detached for good, with one logged error and a failure event.#src(2) Without an observer of that failure event, a metric simply stops.
+- *A handler disappears quietly.* A native handler that raises once is detached for good, with one logged error and a failure event;#src(2) a Sinal handler is removed the same way, under Sinal's own failure event.#src(26) Without an observer of those events, a metric simply stops.
 - *Cardinality explodes.* A per-request identifier on a metric label creates a series per request.#src(14) OpenTelemetry's HTTP conventions require routes, not raw paths, for this reason.#src(9)
 - *Atoms run out.* Event names or keys built from input grow the atom table until the VM crashes.#src(22, 23)
 - *Handlers leak.* Natively, a handler attached by a process that dies stays attached for the life of the node.
@@ -357,7 +357,7 @@ It adds types at the native boundary, so producers and observers agree through t
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Bracketed numbers in the text, such as #src(2), point to these entries. Claims about Sinal describe its `main` branch at the time of writing, Sinal 0.2.0.
+  Bracketed numbers in the text, such as #src(2), point to these entries. Claims about Sinal describe its `main` branch at the time of writing, Sinal 0.3.0.
 ]
 
 #let works = (
