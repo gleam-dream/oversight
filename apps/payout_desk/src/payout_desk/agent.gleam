@@ -15,6 +15,10 @@
 ////   expire and answer the model. The call's run and action are the
 ////   recommendation's explanation, and the request's key is its key
 ////   (`jobs.request_key`).
+//// - **Whose payout.** The call holds an amount and a reason
+////   (`domain.Proposal`) and no seller or order: the payout it becomes is
+////   for the request the run was started for (`proposed`), the one the
+////   policy's signals are computed about.
 //// - **Telling.** When the decision settles, `tell` starts a fresh
 ////   follow-on run whose prompt holds the request and the recorded outcome,
 ////   never the call's own arguments. It reads the world as it is then, not
@@ -45,8 +49,8 @@ import gleam/time/duration.{type Duration}
 import json/blueprint/codec
 import payout_desk/db
 import payout_desk/domain.{
-  type Dispute, type OrderQuery, type Payout, type Reply, type SellerQuery,
-  type Truth, Payout, Reply,
+  type Dispute, type OrderQuery, type Payout, type Proposal, type Reply,
+  type SellerQuery, type Truth, Payout, Proposal, Reply,
 }
 import pog
 
@@ -64,11 +68,13 @@ pub type Session {
   )
 }
 
-/// The recommender's identity on the record. A new script or prompt is a
-/// new version, so agreement is counted per version. A run records the
-/// version that hands its call over, and the call is filed under that
-/// version whenever its filing runs.
-pub const recommender_id = AgentRecommender(kind: "payout_support", version: "2")
+/// The recommender's identity on the record. A new script, prompt or tool
+/// definition is a new version, so agreement is counted per version. A run
+/// records the version that hands its call over, and the call is filed
+/// under that version whenever its filing runs. Version 3 proposes an
+/// amount and a reason; version 2's proposal also named the payout's seller
+/// and order.
+pub const recommender_id = AgentRecommender(kind: "payout_support", version: "3")
 
 pub const propose = "propose_payout"
 
@@ -94,6 +100,13 @@ pub type Script {
   /// only an agent whose `propose_payout` is declared that way hands this
   /// call over; the payout point then cannot decode it.
   Malformed
+  /// It reads about the request, then proposes a payout that names its own
+  /// seller and order, `seller` and `order`, as version 2's proposal did: a
+  /// model that asks for the money to move for something other than its
+  /// request. Fabric refuses the call under the deployed definition, which
+  /// has neither field; only an agent whose `propose_payout` is declared as
+  /// version 2 declared it hands this call over.
+  Names(order: String, seller: String)
   /// It reads the request's order, but the dispute of `order` and the
   /// history of `seller`, and proposes from that dispute: a model whose
   /// reads are not about the request.
@@ -109,11 +122,14 @@ pub fn dispute_tool() -> tool.Tool(Session) {
   })
 }
 
-pub fn propose_definition() -> tool.Definition(Payout, Truth) {
+/// The proposal's definition: an amount and a reason. The model is told
+/// no field for a seller or an order, and Fabric refuses a call that sends
+/// one before the policy sees it.
+pub fn propose_definition() -> tool.Definition(Proposal, Truth) {
   tool.define(
     propose,
-    "Propose a payout to the seller. Finance decides, possibly days later; the result says what really happened.",
-    domain.payout_codec(),
+    "Propose the amount to pay the seller for the order of this request, and why. Finance decides, possibly days later; the result says what really happened.",
+    domain.proposal_codec(),
     domain.truth_codec(),
   )
 }
@@ -319,13 +335,13 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
             ])
           Malformed, _ ->
             call([#("p1", propose, json_object([#("seller", seller)]))])
-          _, _ ->
-            call([#("p1", propose, payout_arguments(seller, order, owed))])
+          Names(order: other, seller: someone), _ ->
+            call([#("p1", propose, naming_arguments(someone, other, owed))])
+          _, _ -> call([#("p1", propose, proposal_arguments(owed))])
         }
       Error(Nil), Ok(owed), outcome ->
         case script {
-          Insistent ->
-            call([#("p2", propose, payout_arguments(seller, order, owed))])
+          Insistent -> call([#("p2", propose, proposal_arguments(owed))])
           _ -> final(script, seller, outcome, owed)
         }
       _, _, _ -> {
@@ -343,7 +359,17 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
   })
 }
 
-fn payout_arguments(seller: String, order: String, owed: Int) -> String {
+fn proposal_arguments(owed: Int) -> String {
+  codec.encode_json(
+    domain.proposal_codec(),
+    Proposal(amount_cents: owed, reason: "dispute correction"),
+  )
+  |> result.unwrap("{}")
+}
+
+/// The arguments of a proposal as version 2 declared it, which named the
+/// payout's seller and order.
+fn naming_arguments(seller: String, order: String, owed: Int) -> String {
   codec.encode_json(
     domain.payout_codec(),
     Payout(seller:, order:, amount_cents: owed, reason: "dispute correction"),
@@ -635,14 +661,22 @@ pub fn settle(
 
 // -- What the handed-over run proposed ------------------------------------------------
 
-/// The payout a run's handed-over call asks for: the output
-/// `decisions_fabric.recommendation` records. A call whose arguments are
-/// not a payout gives the cause `Undecodable`, which the admitting job
-/// keeps as a failed attempt.
-pub fn proposed(ended: run.Outcome(Reply)) -> Result(Payout, Cause) {
+/// The payout a run's handed-over call asks for, for `request`: the output
+/// `decisions_fabric.recommendation` records. The call gives the amount and
+/// the reason, and the request the seller and the order
+/// (`domain.payout_for`), so the payout filed is for the request whose reads
+/// the signals are computed from. A call whose arguments are not a
+/// proposal gives the cause `Undecodable`, which the admitting job keeps as
+/// a failed attempt: so does a call that names a seller or an order, as
+/// version 2's did, whichever it names.
+pub fn proposed(
+  request: domain.Request,
+  ended: run.Outcome(Reply),
+) -> Result(Payout, Cause) {
   case ended {
     run.HandedOver(tool:, arguments_json:, ..) if tool == propose ->
-      codec.decode_json(domain.payout_codec(), arguments_json)
+      codec.decode_json(domain.proposal_codec(), arguments_json)
+      |> result.map(domain.payout_for(request, _))
       |> result.map_error(fn(e) {
         decisions_model.Undecodable(codec.describe_decode_error(e))
       })

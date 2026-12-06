@@ -4,7 +4,7 @@
 //// contents. The reads are declared with `tool.read`, so a model that asks
 //// one question twice is answered from its first read. A call that cannot
 //// be filed, because its run holds two contents for one read or its
-//// arguments are not a payout, is kept on the request's record as a failed
+//// arguments are not a proposal, is kept on the request's record as a failed
 //// attempt, once; the job fails, and its next delivery starts a fresh run.
 //// A request whose runs keep failing lapses at its deadline.
 
@@ -425,7 +425,7 @@ fn proposing_a_seller() -> List(tool.Tool(Session)) {
   )
 }
 
-/// A run handed over a call whose arguments are not a payout: its agent
+/// A run handed over a call whose arguments are not a proposal: its agent
 /// version proposed with the seller alone, and the filing job is delivered
 /// after the version deployed now replaced it. The call is not filed: the
 /// record keeps one failed attempt with the cause `Undecodable` and the

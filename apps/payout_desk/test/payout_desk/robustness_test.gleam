@@ -466,7 +466,7 @@ pub fn a_handover_is_filed_under_the_recommender_that_produced_it_test() {
       fee_cents: 2000,
     )
   // The run hands its proposal over under recommender version 1, and its
-  // filing job is delivered only after version 2 is deployed.
+  // filing job is delivered only after a later version is deployed.
   let earlier = Agent(kind: "payout_support", version: "1")
   assert payout_agent.recommender_id != earlier
   let assert Ok(old) =

@@ -5,16 +5,8 @@
 //// exporting and replaying, and a card flags an input of either that
 //// changed.
 
-import decisions
-import decisions/fact
 import decisions/learning
-import decisions/model
-import decisions/vocabulary.{
-  type Ref, Approve, Manifest, ParentRun, Recommendation, RunAction, Subject,
-  Trigger,
-}
-import decisions_postgres
-import fabric/run
+import decisions/vocabulary.{type Ref, Approve}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/order
@@ -25,95 +17,26 @@ import payout_desk/app.{type App}
 import payout_desk/db
 import payout_desk/desk_tools.{OpenRequest}
 import payout_desk/domain
-import payout_desk/jobs
-import payout_desk/reads
 import payout_desk/review
 import payout_desk/world
 import relay/client as mcp
 import support
 
-/// Admit a payout for `request` as the application did before the reads
-/// were derived from the run: each read captured as evidence under its
-/// tool's name and the bare id it was asked about, the recommendation
-/// reporting those references, and the handed-over call as its trigger and
-/// explanation. No agent runs.
+/// A payout for `request` filed as the application did before the reads
+/// were derived from the run (`support.filed_before`), for the request's
+/// own seller and order.
 fn admitted_before(running: App, request: domain.Request) -> String {
-  let conn = running.db
-  let assert Ok(Nil) = db.put_request(conn, request, world.fiona)
-  let captured =
-    list.map(
-      [
-        #(domain.read_order, request.order),
-        #(domain.read_dispute, request.order),
-        #(domain.read_history, request.seller),
-      ],
-      fn(read) {
-        let assert Ok(content) =
-          model.capture(
-            db.evidence(),
-            conn,
-            name: read.0,
-            argument: read.1,
-            fetch: fn() { reads.fetch(conn, read.0, read.1) },
-          )
-        model.reference(name: read.0, argument: read.1, content:)
-      },
-    )
-  let assert Ok(received) = vocabulary.reads(captured)
-  let action =
-    run.ActionRef(
-      run: payout_agent.run_id(request.id, 0),
-      id: run.ActionId(turn: 2, call_id: "p1"),
-    )
-  let #(ref, _) = db.request_document(request)
-  let proposal =
-    decisions.proposal(
-      trigger: Trigger("tool_call", run.action_ref_to_string(action)),
-      about: Subject("seller", request.seller),
-      context: Manifest(refs: [ref], renderer: "payout-1"),
-      recommending: Recommendation(
-        output: domain.Payout(
-          seller: request.seller,
-          order: request.order,
-          amount_cents: 8000,
-          reason: "dispute correction",
-        ),
-        by: payout_agent.recommender_id,
-        explanation: RunAction(
-          run: run.id_to_string(action.run),
-          action: run.action_id_to_string(action.id),
-        ),
-        signals: [
-          fact.set(domain.dispute_for_seller(), False),
-          fact.set(domain.recent_chargeback(), False),
-        ],
-        reads: received,
-      ),
-    )
-    |> decisions.asked_by(world.fiona)
-    |> decisions.hanging_from(ParentRun(run.id_to_string(action.run)))
-  let key = jobs.request_key(request.id)
-  let assert Ok(known) =
-    decisions_postgres.transaction_with(running.deps.pool, fn(tx) {
-      use Nil <- result.try(
-        decisions.expect(
-          app.payout_desk(running),
-          tx,
-          key:,
-          trigger: Trigger("request", request.id),
-          about: Subject("seller", request.seller),
-        )
-        |> decisions_postgres.desk,
-      )
-      use known <- result.try(
-        decisions.recommend_once(app.payout_desk(running), tx, key:, proposal:)
-        |> decisions_postgres.desk,
-      )
-      db.admitted(decisions_postgres.connection(tx), request.id, known.id)
-      |> result.replace(known)
-      |> result.map_error(decisions_postgres.Own)
-    })
-  known.id
+  support.filed_before(
+    running,
+    request,
+    domain.Payout(
+      seller: request.seller,
+      order: request.order,
+      amount_cents: 8000,
+      reason: "dispute correction",
+    ),
+    by: payout_agent.recommender_id,
+  )
 }
 
 fn read_refs(running: App, id: String) -> List(Ref) {

@@ -4,9 +4,10 @@
 //// - `payout`: the gated tool writes the payout instruction inside the
 ////   transaction that releases it. Its guard re-checks that the seller's
 ////   account is active, and the desk's release check (`checking`) refuses
-////   an amount the available balance does not cover and records the
-////   balance it compared on the release. Nothing here pays: the
-////   settlement's follower starts the workflow that does (`jobs`).
+////   a payout that is not for its request's seller and order, and an
+////   amount the available balance does not cover, and records the balance
+////   it compared on the release. Nothing here pays: the settlement's
+////   follower starts the workflow that does (`jobs`).
 //// - `risk`: consulted for a seller with a recent chargeback. A rule
 ////   recommends, its policy lets the answer through, and its gated tool
 ////   informs the payout that consulted it, in the same transaction.
@@ -49,7 +50,7 @@ pub fn payout(desks: Desks) -> Desk(Payout, Ordinary, Tx) {
     },
     over: desks.port,
   )
-  |> decisions.checking(with: covered)
+  |> decisions.checking(with: checked)
   |> decisions.consulting(with: fn(tx, consultation) {
     // A point is consulted by name; this desk knows one.
     case consultation.point == domain.risk_point_name {
@@ -74,7 +75,58 @@ pub fn risk(desks: Desks) -> Desk(Risk, Ordinary, Tx) {
   )
 }
 
-/// The release check: the seller's available balance covers the payout
+/// The release check: the payout that stands is for its request, and the
+/// seller's available balance covers it.
+fn checked(
+  tx: Tx,
+  release: decisions.ToRelease(Payout),
+) -> Result(List(Ref), vocabulary.Stop) {
+  use Nil <- result.try(for_its_request(tx, release))
+  covered(tx, release)
+}
+
+/// The payout that stands names the seller and the order of the request in
+/// its context. A payout the agent proposes is written that way
+/// (`domain.payout_for`), so this refuses what was not: a payout filed
+/// while the proposal still named its own seller and order, or a correction
+/// written past the desk's tools. The instruction, the balance compared and
+/// the provider's payment all use the payout's seller and order, while the
+/// guard and the policy's signals are about the request's.
+fn for_its_request(
+  tx: Tx,
+  release: decisions.ToRelease(Payout),
+) -> Result(Nil, vocabulary.Stop) {
+  let payout = release.output
+  use id <- result.try(case release.context.refs {
+    [Ref(kind: "request", id:, ..), ..] -> Ok(id)
+    _ -> Error(vocabulary.Refuse("the payout's context names no request"))
+  })
+  use #(request, _) <- result.try(
+    db.request(decisions_postgres.connection(tx), id)
+    |> result.map_error(fn(error) {
+      case error {
+        db.NotFound(_) -> vocabulary.Refuse(db.describe(error))
+        _ -> unsure(error)
+      }
+    }),
+  )
+  case payout.seller == request.seller && payout.order == request.order {
+    True -> Ok(Nil)
+    False ->
+      Error(vocabulary.Refuse(
+        "the payout is for order "
+        <> payout.order
+        <> " of seller "
+        <> payout.seller
+        <> ", and its request for order "
+        <> request.order
+        <> " of seller "
+        <> request.seller,
+      ))
+  }
+}
+
+/// The seller's available balance covers the payout
 /// that stands. The balance it compared is recorded on the release. A
 /// balance that does not cover it refuses the release; a database that
 /// does not answer says nothing about it (`Unsure`), so it is tried again.
