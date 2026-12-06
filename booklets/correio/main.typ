@@ -106,7 +106,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam, typeset with Rust syntax highlighting. They match Correio 0.2.0.])
+    Code samples are Gleam, typeset with Rust syntax highlighting. They match Correio 0.3.0.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -243,7 +243,7 @@ case sender(mail) {
 ```
 ]
 
-The same honesty applies to HTTP. A 2xx status says the request succeeded, not that a message was queued. Postmark answers with `ErrorCode` 0 and a `MessageID` on success, and documents errors such as 10 for a bad token and 406 for an inactive recipient#s("pm-api", "pm-email"). Correio's adapter accepts only when both the code and a usable identifier are present, reports a refused token as `NotSent`, because Postmark refuses it before judging the message, and reports server errors and malformed successes as unknown#s("src-postmark", "d-deliv").
+The same honesty applies to HTTP. A 2xx status says the request succeeded, not that a message was queued. Postmark answers with `ErrorCode` 0 and a `MessageID` on success, and documents errors such as 10 for a bad token and 406 for an inactive recipient#s("pm-api", "pm-email"). Correio's adapter accepts only when both the code and a usable identifier are present, reports a refused token as `NotSent`, because Postmark refuses it before judging the message, reports its maintenance reply (503, `ErrorCode` 100) as a temporary rejection, and reports other server errors and malformed successes as unknown#s("src-postmark", "d-deliv").
 
 == Retries Belong to the Application
 
@@ -418,7 +418,7 @@ The lesson reaches beyond email. Whenever a system hands an effect to something 
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Entries 1–38 are specifications, papers, official documentation and other implementations. Entries 39–53 are Correio's README, design documents, decision records and source at version 0.2.0. Bracketed numbers in the text point to them.
+  Entries 1–38 are specifications, papers, official documentation and other implementations. Entries 39–53 are Correio's README, design documents, decision records and source at version 0.3.0, with its adapters at 0.2.1. Bracketed numbers in the text point to them.
 ]
 
 #{
