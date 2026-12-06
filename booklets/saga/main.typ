@@ -44,7 +44,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam against Saga 0.3.0, typeset with Rust syntax highlighting.\
+    Code samples are Gleam against Saga 0.3.1, typeset with Rust syntax highlighting.\
     Bracketed numbers such as #src(1) point to the numbered works at the end.])
 ]
 
