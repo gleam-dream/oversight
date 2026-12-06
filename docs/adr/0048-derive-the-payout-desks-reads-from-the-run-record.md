@@ -5,8 +5,9 @@
 Recorded on 2026-12-05. Supersedes how the payout desk reports the reads its
 agent's model received, and the wording of
 [ADR 0033](0033-compose-decision-points-through-three-applications.md#adr-0033)
-that no `decisions` package depends on Fabric; the handover, the request-keyed
-record, the follow-on run and what the seller hears stand
+that no `decisions` package depends on Fabric, and the expectation without a
+deadline of ADR 0037; the handover, the request-keyed record, the retry of a
+failed run in a fresh one, the follow-on run and what the seller hears stand
 ([ADR 0037](0037-expect-recommendations-at-admission-and-key-payouts-by-request.md#adr-0037),
 [ADR 0039](0039-hand-the-payout-call-over-and-tell-it-in-a-follow-on-run.md#adr-0039),
 [ADR 0046](0046-start-the-payout-follow-on-run-fresh-from-the-world-as-it-is.md#adr-0046)).
@@ -28,11 +29,22 @@ record, the follow-on run and what the seller hears stand
   history read for its seller.
 - A read is named by its tool and by its question as canonical JSON
   (`{"order":"O-7001"}`), as the package names it.
-- A handed-over call the package says to record as a failure is final for its
-  run: one whose arguments the payout point does not decode (`Undecodable`),
-  or one whose run holds two contents for one read (`Contradicted`). The
-  record keeps it once as a failed attempt, in the admitting transaction; the
-  job completes and the request is not driven again.
+- A handed-over call the package says to record as a failure is a failed
+  attempt like a run that stopped: one whose arguments the payout point does
+  not decode (`Undecodable`), or one whose run holds two contents for one read
+  (`Contradicted`). The record keeps it once, in the admitting transaction,
+  with the call as its trigger, and the job fails. The next delivery counts
+  the request's attempts and starts its next run, so a run with an attempt on
+  the record is never driven or admitted again. No attempt ends a request.
+- A request's payout is expected until a deadline (`decisions.expect_until`),
+  24 hours after the request by default (`Settings.expected_for`). A record
+  with no payout by then lapses when its wake-up is delivered, the settlement
+  follower tells the seller that nothing was paid, and the agent job completes
+  without another run. A payout proposed in time carries that deadline too:
+  finance decides it within the earlier of the request's deadline and the
+  point's validity.
+- The review's summary lists each request with no payout: how many attempts
+  failed, why the last did, and what ended it, if anything did.
 - Records written before this named a read by a bare id, the order or the
   seller, and stay as they are. The card and the export resolve a reference as
   it was recorded; a replay asks by the canonical argument and falls back to
@@ -53,14 +65,32 @@ record, the follow-on run and what the seller hears stand
   not the value.
 - A call whose arguments did not decode used to fail its job with nothing
   recorded: Grind retried it twenty times and the request stayed expected.
-  Recording it as a failed attempt closes that. Fabric refuses arguments a
-  tool's definition does not decode before its policy sees the call, so this
+  Recording it as a failed attempt, and retrying in a fresh run, closes that.
+  Fabric refuses arguments a tool's definition does not decode before its
+  policy sees the call, so this
   is reached only when the definition that handed the call over differs from
   the payout point's codec at filing, such as across a deployment.
 - With `tool.read`, a contradiction is reached only through a run a Fabric 0.7
   node touched, a reconciliation followed by a fresh result, or a tool not
   declared a read. `reads_test.gleam` produces it with an agent whose dispute
   read is bound with `tool.bind`.
+- Both causes are cured by a fresh run with the deployed agent, and the
+  library classes `Undecodable` as retryable (`model.retryable`). An earlier
+  draft kept such a call as final for its request: the job succeeded, the
+  record stayed expected for ever, the seller was told nothing and the review
+  showed the request like one still being worked. An expectation has two
+  endings in `decisions`, a recommendation or its deadline, and a failed
+  attempt is neither; so the request is retried, and the deadline is what
+  ends one whose runs keep failing.
+- Grind gives the agent job twenty attempts, 200 ms apart, so a request whose
+  every run fails normally exhausts the job within seconds and stays expected,
+  with its attempts on the record, until its deadline; a deadline shorter
+  than that ends it first, and the next delivery completes the job. Either
+  way the record ends at the deadline, by the wake-up `decisions_postgres`
+  delivers and sweeps for.
+- The request's deadline is also the payout's: with the default 24 hours, a
+  payout waits for finance at most until 24 hours after its request, where
+  the point's validity alone allowed 48 hours after the proposal.
 - Evidence is now written when the call is filed, not when the tool reads. A
   run that never hands a call over keeps no evidence; its reads remain in
   Fabric's record while Fabric retains the run.

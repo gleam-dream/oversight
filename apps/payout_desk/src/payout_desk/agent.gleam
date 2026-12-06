@@ -94,6 +94,10 @@ pub type Script {
   /// only an agent whose `propose_payout` is declared that way hands this
   /// call over; the payout point then cannot decode it.
   Malformed
+  /// It reads the request's order, but the dispute of `order` and the
+  /// history of `seller`, and proposes from that dispute: a model whose
+  /// reads are not about the request.
+  Misreads(order: String, seller: String)
 }
 
 // -- Tools -------------------------------------------------------------------------
@@ -324,12 +328,17 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
             call([#("p2", propose, payout_arguments(seller, order, owed))])
           _ -> final(script, seller, outcome, owed)
         }
-      _, _, _ ->
+      _, _, _ -> {
+        let #(disputed, whose) = case script {
+          Misreads(order: other, seller: someone) -> #(other, someone)
+          _ -> #(order, seller)
+        }
         call([
           #("r1", domain.read_order, json_object([#("order", order)])),
-          #("r2", domain.read_dispute, json_object([#("order", order)])),
-          #("r3", domain.read_history, json_object([#("seller", seller)])),
+          #("r2", domain.read_dispute, json_object([#("order", disputed)])),
+          #("r3", domain.read_history, json_object([#("seller", whose)])),
         ])
+      }
     })
   })
 }

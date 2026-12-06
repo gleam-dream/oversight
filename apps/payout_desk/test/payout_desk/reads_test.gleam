@@ -3,13 +3,16 @@
 //// canonical JSON, with its content kept as evidence, and no read at two
 //// contents. The reads are declared with `tool.read`, so a model that asks
 //// one question twice is answered from its first read. A call that cannot
-//// be filed, because its model received two contents for one read or its
+//// be filed, because its run holds two contents for one read or its
 //// arguments are not a payout, is kept on the request's record as a failed
-//// attempt, once, and the request is not driven again.
+//// attempt, once; the job fails, and its next delivery starts a fresh run.
+//// A request whose runs keep failing lapses at its deadline.
 
 import decisions
+import decisions/fact
 import decisions/model
-import decisions/vocabulary.{type Ref}
+import decisions/occurrence
+import decisions/vocabulary.{type Ref, RunAction}
 import decisions_fabric
 import decisions_postgres
 import fabric
@@ -30,6 +33,7 @@ import payout_desk/app.{type App}
 import payout_desk/db
 import payout_desk/domain.{type OrderQuery, OrderQuery}
 import payout_desk/jobs
+import payout_desk/review
 import payout_desk/world
 import support
 
@@ -223,80 +227,146 @@ fn asked_every_time() -> List(tool.Tool(Session)) {
   )
 }
 
-/// An agent whose dispute read is not declared a read (`asked_every_time`)
+/// Answer `left` of the model's turns, changing the order's dispute before
+/// each one.
+fn changing_turns(
+  running: App,
+  turns: Subject(Subject(Nil)),
+  order: String,
+  left: Int,
+) -> Nil {
+  case left {
+    0 -> Nil
+    _ -> {
+      let assert Ok(turn) = process.receive(turns, 10_000)
+      let assert Ok(dispute) = db.dispute(running.db, order)
+      let assert Ok(Nil) =
+        db.put_dispute(
+          running.db,
+          domain.Dispute(..dispute, note: "reviewed, " <> int.to_string(left)),
+        )
+      process.send(turn, Nil)
+      changing_turns(running, turns, order, left - 1)
+    }
+  }
+}
+
+fn failed(response: worker.Response(String, String)) -> Bool {
+  case response {
+    worker.Failed(_) -> True
+    _ -> False
+  }
+}
+
+/// A run whose dispute read is not declared a read (`asked_every_time`)
 /// reads the dispute twice while it changes between the model's turns, so
-/// its run holds two contents for one read. The call is not filed: the
-/// record keeps one failed attempt that names the read, the job completes,
-/// and a delivery after that neither records it again nor drives another
-/// run.
-pub fn a_call_with_a_read_at_two_contents_is_a_failed_attempt_test() {
+/// it holds two contents for one read. Its call is not filed: the record
+/// keeps one failed attempt that names the read, whether the job is
+/// delivered once or twice at once, and the job fails. The next delivery
+/// counts the attempt, starts a fresh run with the deployed agent, whose
+/// read is declared, and files the payout.
+pub fn a_contradicted_call_is_a_failed_attempt_and_a_fresh_run_files_test() {
   let turns = process.new_subject()
+  // Nothing delivers the agent job: the test delivers it.
   use running <- support.with_app("contradicted", fn(s) {
-    app.Settings(
-      ..s,
-      script: payout_agent.Rereads,
-      tools: asked_every_time,
-      model_fault: fn() {
+    app.Settings(..s, consumers: False)
+  })
+  let order = "O-7102"
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order:,
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let request = world.request("r-k2", order)
+  let assert Ok(rereading) =
+    payout_agent.build(
+      payout_agent.recommender_id,
+      payout_agent.Rereads,
+      fn() {
         process.call(turns, 10_000, fn(turn) { turn })
         False
       },
+      asked_every_time,
+    )
+  let session =
+    Session(
+      request: request.id,
+      seller: request.seller,
+      db: running.db,
+      settled: None,
+    )
+  let driven = process.new_subject()
+  process.spawn(fn() {
+    process.send(
+      driven,
+      payout_agent.drive(
+        running.deps.runs,
+        rereading,
+        session,
+        id: payout_agent.run_id(request.id, 0),
+        prompt: payout_agent.prompt(request),
+        within: duration.seconds(20),
+      ),
     )
   })
-  let order = "O-7102"
-  requested(running, "r-k2", order)
   // Three turns: the reads, the dispute read again, the proposal.
-  let answered =
-    changing(running, turns, order, 0, fn() { finished(running) != [] })
-  assert answered == 3
+  changing_turns(running, turns, order, 3)
+  let assert Ok(Ok(payout_agent.HandedOver(..))) =
+    process.receive(driven, 20_000)
 
-  let assert [agent_job] = finished(running)
-  assert agent_job.state == job.Succeeded
+  // The filing job finds the ended run, twice at once.
+  let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
+  let both =
+    support.race(2, fn(_) { jobs.propose(running.deps, running.db, "r-k2") })
+  assert list.all(both, failed)
   let assert decisions.NotBegun(pending) = record(running, "r-k2")
   let assert [attempt] = pending.attempts
-  assert attempt.failure.cause
-    == model.Contradicted(
+  let cause =
+    model.Contradicted(
       read: domain.read_dispute,
       argument: dispute_argument(order),
     )
+  assert attempt.failure.cause == cause
   assert attempt.failure.reads == vocabulary.no_reads
   assert attempt.trigger.kind == "tool_call"
   assert string.contains(
     attempt.trigger.id,
     run.id_to_string(payout_agent.run_id("r-k2", 0)),
   )
+  assert pending.ended == None
   assert db.occurrence_of(running.db, "r-k2") == Ok(None)
+  // The review shows the request as failing, with why.
+  let assert Ok(records) =
+    review.records(running.deps.pool, app.payout_desk(running))
+  assert review.summary(records).without_payout
+    == [
+      review.Unpaid(
+        request: "r-k2",
+        attempts: 1,
+        last: Some(model.describe(cause)),
+        ended: None,
+      ),
+    ]
 
-  // Delivered again, twice at once: nothing more is recorded, and no model
-  // is called (a call would wait on `turns`).
-  let again =
-    support.race(2, fn(_) { jobs.propose(running.deps, running.db, "r-k2") })
-  assert list.all(again, fn(response) {
-    case response {
-      worker.Succeeded(_) -> True
-      _ -> False
-    }
-  })
-  let assert decisions.NotBegun(pending) = record(running, "r-k2")
-  assert list.length(pending.attempts) == 1
-  assert process.receive(turns, 300) == Error(Nil)
-
-  // A delivery delayed before its own record write appends a later failure.
-  // The unfiled call's attempt is no longer the last one, and the request
-  // is still not driven again.
-  let assert Ok(_) =
-    decisions_postgres.transaction(running.deps.pool, decisions.record_failure(
-      app.payout_desk(running),
-      _,
-      key: jobs.request_key("r-k2"),
-      trigger: vocabulary.Trigger("request", "r-k2"),
-      about: vocabulary.Subject("seller", world.request("r-k2", order).seller),
-      failure: model.failure(model.Declined("a stopped run, recorded late")),
-    ))
-  let assert worker.Succeeded(_) =
+  // The next delivery starts the request's second run, with the deployed
+  // agent, and files what it proposes. One after that finds it filed.
+  let assert worker.Succeeded(id) =
     jobs.propose(running.deps, running.db, "r-k2")
-  let assert decisions.NotBegun(pending) = record(running, "r-k2")
-  assert list.length(pending.attempts) == 2
-  assert process.receive(turns, 300) == Error(Nil)
+  assert jobs.propose(running.deps, running.db, "r-k2") == worker.Succeeded(id)
+  let known = support.read(running, id)
+  assert list.map(known.attempts, fn(a) { a.failure.cause }) == [cause]
+  let assert RunAction(run: fresh, ..) = known.recommendation.explanation
+  assert fresh == run.id_to_string(payout_agent.run_id("r-k2", 1))
+  assert list.map(vocabulary.received(known.recommendation.reads), fn(ref) {
+      ref.kind
+    })
+    == [domain.read_order, domain.read_dispute, domain.read_history]
+  let assert Ok(records) =
+    review.records(running.deps.pool, app.payout_desk(running))
+  assert review.summary(records).without_payout == []
 }
 
 /// The proposal as an earlier agent version declared it: the seller
@@ -323,19 +393,13 @@ fn proposing_a_seller() -> List(tool.Tool(Session)) {
 
 /// A run handed over a call whose arguments are not a payout: its agent
 /// version proposed with the seller alone, and the filing job is delivered
-/// after the version deployed now replaced it. The call is not filed, and
-/// the job does not fail and retry: the record keeps one failed attempt
-/// with the cause `Undecodable` and the reads the model received, their
-/// content kept as evidence, and the job completes. A delivery after that
-/// records nothing more and calls no model.
-pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_test() {
-  let calls = process.new_subject()
-  use running <- support.with_app("undecodable", fn(s) {
-    app.Settings(..s, model_fault: fn() {
-      process.send(calls, Nil)
-      False
-    })
-  })
+/// after the version deployed now replaced it. The call is not filed: the
+/// record keeps one failed attempt with the cause `Undecodable` and the
+/// reads the model received, their content kept as evidence, and the job
+/// fails. Grind delivers it again, and the request's second run, with the
+/// deployed proposal, files the payout.
+pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_and_a_fresh_run_files_test() {
+  use running <- support.with_app("undecodable", fn(s) { s })
   let order = "O-7104"
   let assert Ok(Nil) =
     world.disputed(
@@ -370,14 +434,11 @@ pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_test() {
       within: duration.seconds(10),
     )
 
-  // The filing job finds the ended run.
+  // The filing job finds the ended run, fails, and is delivered again.
   let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
-  let assert True = support.eventually(15_000, fn() { finished(running) != [] })
-  let assert [agent_job] = finished(running)
-  assert agent_job.state == job.Succeeded
-  assert agent_job.attempt == 1
-  let assert decisions.NotBegun(pending) = record(running, "r-k4")
-  let assert [attempt] = pending.attempts
+  let assert Ok(id) = app.occurrence_of(running, "r-k4", 20_000)
+  let known = support.read(running, id)
+  let assert [attempt] = known.attempts
   let assert model.Undecodable(_) = attempt.failure.cause
   assert attempt.trigger.kind == "tool_call"
   assert string.contains(
@@ -390,33 +451,96 @@ pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_test() {
   list.each(received, fn(ref) {
     assert model.digest(kept(running, ref)) == ref.revision
   })
-  assert db.occurrence_of(running.db, "r-k4") == Ok(None)
+  let assert RunAction(run: fresh, ..) = known.recommendation.explanation
+  assert fresh == run.id_to_string(payout_agent.run_id("r-k4", 1))
+  assert known.recommendation.output.amount_cents == 8000
+  let assert True = support.eventually(10_000, fn() { finished(running) != [] })
+  let assert [agent_job] = finished(running)
+  assert agent_job.state == job.Succeeded
+  assert agent_job.attempt == 2
+}
 
-  // Delivered again, twice at once, and once more after a later failure:
-  // one attempt of the call, and the deployed agent's model is never
-  // called.
-  let again =
-    support.race(2, fn(_) { jobs.propose(running.deps, running.db, "r-k4") })
-  assert list.all(again, fn(response) {
-    case response {
-      worker.Succeeded(_) -> True
-      _ -> False
-    }
+/// Every run of a request's agent fails, and the request's payout is
+/// expected for a second and a half. Each failed run is an attempt on the
+/// record and a failed delivery; at the deadline the record lapses with
+/// its attempts, the seller is told nothing was paid, the job completes
+/// without another run, and the review shows the request as lapsed.
+pub fn a_request_whose_runs_keep_failing_lapses_at_its_deadline_test() {
+  use running <- support.with_app("lapses", fn(s) {
+    app.Settings(
+      ..s,
+      expected_for: duration.milliseconds(1500),
+      model_fault: fn() { True },
+    )
   })
-  let assert decisions.NotBegun(pending) = record(running, "r-k4")
-  assert list.length(pending.attempts) == 1
-  let assert Ok(_) =
-    decisions_postgres.transaction(running.deps.pool, decisions.record_failure(
-      app.payout_desk(running),
-      _,
-      key: jobs.request_key("r-k4"),
-      trigger: vocabulary.Trigger("request", "r-k4"),
-      about: vocabulary.Subject("seller", world.dora),
-      failure: model.failure(model.Declined("a stopped run, recorded late")),
-    ))
-  let assert worker.Succeeded(_) =
-    jobs.propose(running.deps, running.db, "r-k4")
-  let assert decisions.NotBegun(pending) = record(running, "r-k4")
-  assert list.length(pending.attempts) == 2
-  assert process.receive(calls, 300) == Error(Nil)
+  requested(running, "r-k5", "O-7105")
+  let key = jobs.request_key("r-k5")
+  let assert Some(told) = support.told(running, key, 20_000)
+  assert told.outcome == "expired"
+  assert !told.from_agent
+  assert told.message
+    == "Dora, your request was not decided in time; nothing was paid."
+
+  let assert decisions.NotBegun(pending) = record(running, "r-k5")
+  assert pending.ended == Some(vocabulary.DeadlinePassed)
+  let assert [first, ..] = pending.attempts
+  let assert model.Declined(_) = first.failure.cause
+  assert db.occurrence_of(running.db, "r-k5") == Ok(None)
+  let assert True = support.eventually(15_000, fn() { finished(running) != [] })
+  let assert [agent_job] = finished(running)
+  assert agent_job.state == job.Succeeded
+
+  let assert Ok(records) =
+    review.records(running.deps.pool, app.payout_desk(running))
+  let summary = review.summary(records)
+  let assert [lapsed] = summary.without_payout
+  assert lapsed.request == "r-k5"
+  assert lapsed.attempts == list.length(pending.attempts)
+  assert lapsed.last == Some(model.describe(first.failure.cause))
+  assert lapsed.ended == Some(vocabulary.DeadlinePassed)
+  assert summary.coverage.lapsed_before == 1
+  assert summary.coverage.still_expected == 0
+}
+
+/// The model reads the request's order, but another order's dispute, which
+/// the seller won, and another seller's history, which has a chargeback.
+/// Neither is a read about the request, so the recommendation reports no
+/// signal: the policy does not let the payout proceed as one whose dispute
+/// the seller won, and asks finance. The reads on the record are what the
+/// model read.
+pub fn reads_about_another_order_give_the_request_no_signal_test() {
+  use running <- support.with_app("elsewhere", fn(s) {
+    app.Settings(
+      ..s,
+      script: payout_agent.Misreads(order: "O-7107", seller: "erin"),
+    )
+  })
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-7107",
+      status: domain.won_by_seller,
+      owed_cents: 4000,
+      fee_cents: 1000,
+    )
+  let assert Ok(Nil) = db.put_seller(running.db, "erin", 0)
+  let assert Ok(Nil) = db.add_chargeback(running.db, "erin", 10)
+  let id = support.ask(running, "r-k7", "O-7106", "partial", 8000)
+  let known = support.read(running, id)
+  assert list.map(vocabulary.received(known.recommendation.reads), fn(ref) {
+      #(ref.kind, ref.id)
+    })
+    == [
+      #(domain.read_order, "{\"order\":\"O-7106\"}"),
+      #(domain.read_dispute, "{\"order\":\"O-7107\"}"),
+      #(domain.read_history, "{\"seller\":\"erin\"}"),
+    ]
+  // The model proposed what the dispute it read owed.
+  assert known.recommendation.output.amount_cents == 4000
+  assert known.recommendation.signals == []
+  assert fact.get(known.recommendation.signals, domain.dispute_for_seller())
+    == Error(Nil)
+  assert fact.get(known.recommendation.signals, domain.recent_chargeback())
+    == Error(Nil)
+  let assert occurrence.Awaiting(_) = known.status
 }

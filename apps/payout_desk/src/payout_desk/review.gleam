@@ -19,6 +19,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import payout_desk/domain.{type Payout, Payout}
+import payout_desk/jobs
 import payout_desk/reads
 import pog
 
@@ -33,9 +34,27 @@ pub type Summary {
     /// rejections (`tally.rejected`).
     lowered: Int,
     /// Requests expected a payout; of those, how many a newer event
-    /// superseded before the agent proposed, and how many still wait for
-    /// one (an agent in flight, or one that failed for good).
+    /// superseded before the agent proposed, how many lapsed at their
+    /// deadline before it did, and how many still wait for one.
     coverage: learning.Coverage,
+    /// The requests with no payout, oldest first: still worked, failing,
+    /// or ended before the agent proposed.
+    without_payout: List(Unpaid),
+  )
+}
+
+/// A request whose record holds no payout.
+pub type Unpaid {
+  Unpaid(
+    request: String,
+    /// How many of its agent's runs failed so far.
+    attempts: Int,
+    /// Why the last of them failed (`decisions/model.describe`).
+    last: Option(String),
+    /// What ended the record before the agent proposed: its deadline, or a
+    /// newer event. `None` while a payout is still expected, so a run is
+    /// in flight or the next is due.
+    ended: Option(vocabulary.ExpiryCause),
   )
 }
 
@@ -73,7 +92,23 @@ pub fn summary(records: List(decisions.Record(Payout))) -> Summary {
     tally: learning.tally(known) |> learning.total,
     lowered: list.count(known, lowered),
     coverage: learning.coverage(records),
+    without_payout: list.filter_map(records, unpaid),
   )
+}
+
+fn unpaid(record: decisions.Record(Payout)) -> Result(Unpaid, Nil) {
+  case record {
+    decisions.Begun(_) -> Error(Nil)
+    decisions.NotBegun(pending) ->
+      Ok(Unpaid(
+        request: jobs.request_of_key(pending.id) |> result.unwrap(pending.id),
+        attempts: list.length(pending.attempts),
+        last: list.last(pending.attempts)
+          |> result.map(fn(attempt) { model.describe(attempt.failure.cause) })
+          |> option.from_result,
+        ended: pending.ended,
+      ))
+  }
 }
 
 fn lowered(known: Occurrence(Payout)) -> Bool {

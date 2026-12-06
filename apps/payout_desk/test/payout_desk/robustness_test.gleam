@@ -163,13 +163,15 @@ pub fn a_restart_with_a_hold_pending_releases_after_it_test() {
   // holds it.
   let id = support.ask(first, "r-hold", "O-2005", domain.won_by_seller, 4000)
   let assert occurrence.Held(..) = support.read(first, id).status
-  // The wake-up's Grind job is lost (pruned, say); its row in the decision
-  // store stays pending.
+  // The wake-up jobs are lost (pruned, say): the one of the hold's end,
+  // whose row in the decision store stays pending, and the one admitted
+  // for the request's deadline, which the hold's replaced as the record's
+  // next due time.
   let assert Ok(lost) =
     pog.query("DELETE FROM \"" <> settings.schema <> "\".grind_jobs
        WHERE worker_id = 'decisions.wake'")
     |> pog.execute(first.db)
-  assert lost.count == 1
+  assert lost.count == 2
   app.stop(first)
   // The next runtime's start-up sweep gives the pending wake-up a job, and
   // it is delivered.
