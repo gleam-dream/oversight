@@ -109,6 +109,26 @@ pub fn payout_for(request: Request, proposal: Proposal) -> Payout {
   )
 }
 
+/// Why `payout` is not for `request`, when its seller or its order is not
+/// the request's. The release check refuses such a payout, and the desk
+/// shows finance this reason on its card.
+pub fn not_for(payout: Payout, request: Request) -> Option(String) {
+  case payout.seller == request.seller && payout.order == request.order {
+    True -> None
+    False ->
+      Some(
+        "the payout is for order "
+        <> payout.order
+        <> " of seller "
+        <> payout.seller
+        <> ", and its request for order "
+        <> request.order
+        <> " of seller "
+        <> request.seller,
+      )
+  }
+}
+
 /// What the consulted `risk` point answers about a seller.
 pub type Risk {
   Risk(level: String, reason: String)

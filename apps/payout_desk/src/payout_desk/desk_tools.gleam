@@ -1,12 +1,16 @@
 //// The payout desk served as MCP tools through Relay, so finance decides
 //// from its own assistant. The tools are typed for the `payout` point:
 ////
-//// - `payout_queue`: the payouts the caller may decide now.
+//// - `payout_queue`: the payouts the caller may decide now, each marked
+////   when it is not for its request.
 //// - `open_payout`: the card, recorded as shown to the caller: the payout
 ////   the agent proposed and the one that stands, and the same context the
 ////   model had (the request and every read it received, each as it was
 ////   read and flagged when it changed since). The document is
 ////   `decisions/view`'s, served with its own codec.
+////   A payout that is not for its request's seller and order says so in
+////   a text block beside the document: its release would be refused, so
+////   finance rejects it instead of approving in vain.
 //// - `decide_payout`: approve, reject or correct, on the card's ticket.
 ////
 //// The caller is the person the bearer token names (`auth`); the decision
@@ -26,9 +30,11 @@ import gleam/string
 import json/blueprint/codec.{type Codec}
 import payout_desk/auth.{type Principal}
 import payout_desk/db
+import payout_desk/desks
 import payout_desk/domain.{type Payout, Payout}
 import payout_desk/reads
 import pog
+import relay/content
 import relay/tool
 
 pub type Deps {
@@ -62,6 +68,9 @@ pub type Queued {
     waiting_for: List(String),
     approvals_have: Int,
     approvals_need: Int,
+    /// Why the payout is not for its request, when it is not
+    /// (`desks.not_for_its_request`): its release would be refused.
+    not_for_request: Option(String),
   )
 }
 
@@ -97,6 +106,11 @@ fn queued_codec() -> Codec(Queued) {
     codec.int(),
     get: fn(q: Queued) { q.approvals_need },
   )
+  use not_for_request <- codec.optional_field(
+    "not_for_request",
+    codec.string(),
+    get: fn(q: Queued) { q.not_for_request },
+  )
   codec.success(Queued(
     occurrence:,
     seller:,
@@ -105,6 +119,7 @@ fn queued_codec() -> Codec(Queued) {
     waiting_for:,
     approvals_have:,
     approvals_need:,
+    not_for_request:,
   ))
 }
 
@@ -251,7 +266,8 @@ pub fn tools(deps: Deps) -> List(tool.Tool(Principal)) {
       reply(payout_queue(deps, tool.context(call), request.limit))
     }),
     tool.handle_call(open_definition(), fn(call, request: OpenRequest) {
-      reply(open(deps, tool.context(call), request.occurrence))
+      opened(deps, tool.context(call), request.occurrence)
+      |> result.map_error(tool.error_message)
     }),
     tool.handle_call(decide_definition(), fn(call, request: VerdictRequest) {
       reply(decide(deps, tool.context(call), request))
@@ -285,9 +301,10 @@ pub fn payout_queue(
   )
   use payouts <- result.map(
     list.try_map(page, fn(q) {
-      use known <- result.map(read(deps, q.occurrence))
+      use known <- result.try(read(deps, q.occurrence))
       let #(standing, approved) = occurrence.standing(known)
       let #(waiting_for, need) = waiting(known)
+      use not_for_request <- result.map(not_for_request(deps, known))
       Queued(
         occurrence: known.id,
         seller: standing.seller,
@@ -296,6 +313,7 @@ pub fn payout_queue(
         waiting_for:,
         approvals_have: list.length(approved),
         approvals_need: need,
+        not_for_request:,
       )
     }),
   )
@@ -342,6 +360,46 @@ pub fn open(
     |> result.map_error(decisions_postgres.describe),
   )
   view.of(card, content: reads.content(deps.db))
+}
+
+/// Why the payout that stands on `known` is not for its request, if it is
+/// not.
+fn not_for_request(
+  deps: Deps,
+  known: Occurrence(Payout),
+) -> Result(Option(String), String) {
+  desks.not_for_its_request(deps.db, known.context, occurrence.reviewed(known))
+  |> result.map_error(db.describe)
+}
+
+/// The `open_payout` reply: the card, and, when the payout that stands is
+/// not for its request, a text block that says so after the one that
+/// mirrors the document.
+fn opened(
+  deps: Deps,
+  principal: Principal,
+  id: String,
+) -> Result(tool.Reply(View(Payout)), String) {
+  use card <- result.try(open(deps, principal, id))
+  use known <- result.try(read(deps, id))
+  use mismatch <- result.try(not_for_request(deps, known))
+  case mismatch {
+    None -> Ok(tool.complete(card))
+    Some(reason) -> {
+      use document <- result.map(
+        codec.encode_json(view.codec(domain.payout_record_codec()), card)
+        |> result.map_error(codec.describe_encode_error),
+      )
+      tool.complete_with_content(card, [
+        content.text(document),
+        content.text(
+          "This payout is not for its request: "
+          <> reason
+          <> ". Its release would be refused; reject it.",
+        ),
+      ])
+    }
+  }
 }
 
 /// What a verdict that did not go through answers. A release the tool could

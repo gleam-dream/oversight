@@ -12,7 +12,8 @@ at the `payout` point under its own key when it is admitted, until its deadline
 under that key, with the reads the model received, by the recommender version that
 handed it over. The call holds an amount and a reason: the application writes the
 payout's seller and order from the request, the proposal has no field for either, and
-the release check refuses a payout that is not for its request. The agent's reads are declared with `tool.read`, so one run reads one
+the release check refuses a payout that is not for its request; the queue and the card
+tell finance so, with the reason, so that it is rejected and not approved in vain. The agent's reads are declared with `tool.read`, so one run reads one
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
 content as evidence in the transaction that files the call. A run that fails, or
 whose call cannot be filed, is a failed attempt on the request's record, and the next

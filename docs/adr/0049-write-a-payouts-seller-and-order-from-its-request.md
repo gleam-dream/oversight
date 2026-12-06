@@ -30,6 +30,11 @@ the failed attempt followed by a fresh run stand
   protects what the type does not: a payout filed by version 2 that names
   another order or seller and is still waiting, and a correction written
   past the desk's tools. `decide_payout` corrects the amount only.
+- The desk tells finance before anyone approves: `payout_queue` marks a
+  payout that is not for its request with the reason, and `open_payout` adds
+  a text block with it beside the card's document, which stays
+  `decisions/view`'s. Finance rejects such a payout; nothing else ends it
+  before its deadline.
 - Payouts already on the record keep their output as written, decode with
   the same codec, open on the card, export and replay. One that is for its
   request is released and paid as before.
@@ -71,6 +76,14 @@ the failed attempt followed by a fresh run stand
   reference in the releasing transaction. A context that names no request,
   or a request that is not stored, refuses the release; a database that does
   not answer is `Unsure`, as for the balance.
+- A refused release rolls the approval back and keeps the payout waiting,
+  as a release the balance does not cover does. For the balance that is
+  right, since the balance can change; a payout that is not for its request
+  never becomes one, so every approval would fail the same way until the
+  deadline and the seller would hear "expired". No new ending was added for
+  it: the same reason the release check refuses with is shown on the queue
+  and the card, finance rejects, and the seller is told the payout was
+  rejected with finance's reason.
 - `proposal_test.gleam` holds the evidence: a version 2 run that proposes
   for another order, and one for another seller, on a request whose signals
   let a small payout proceed, end with one payout for the request's order

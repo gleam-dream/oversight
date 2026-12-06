@@ -23,12 +23,13 @@ import json/blueprint/codec
 import payout_desk/agent.{type Session, Session} as payout_agent
 import payout_desk/app.{type App}
 import payout_desk/db
-import payout_desk/desk_tools.{OpenRequest}
+import payout_desk/desk_tools.{OpenRequest, QueueRequest, VerdictRequest}
 import payout_desk/domain.{Payout, Request}
 import payout_desk/jobs
 import payout_desk/review
 import payout_desk/world
 import relay/client as mcp
+import relay/content
 import support
 
 /// The recommender version whose proposal named the payout's seller and
@@ -369,4 +370,136 @@ pub fn a_payout_filed_by_the_earlier_version_opens_exports_and_pays_only_its_req
   let assert occurrence.Awaiting(_) = support.read(running, other).status
   assert db.instructions_of(running.db, other) == Ok(0)
   assert db.balance(running.db, world.dora) == Ok(#(200_000 - 8000, 0))
+}
+
+/// A payout the earlier version filed for its request's order, to another
+/// seller than its request's. The guard checks the request's seller, and
+/// the balance compared and the money paid would be the other seller's.
+/// Approved, its release is refused: no instruction, and neither balance
+/// moves.
+pub fn an_earlier_versions_payout_to_another_seller_is_refused_at_release_test() {
+  use running <- support.with_app("earlier_seller", fn(s) { s })
+  let assert Ok(Nil) = db.put_seller(running.db, "erin", 100_000)
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-9501",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let id =
+    support.filed_before(
+      running,
+      world.request("r-p6", "O-9501"),
+      Payout(
+        seller: "erin",
+        order: "O-9501",
+        amount_cents: 8000,
+        reason: "dispute correction",
+      ),
+      by: earlier,
+    )
+  let assert Error(decisions_postgres.Refused(decisions.ToolRefused(reason:, ..))) =
+    support.decide(running, id, "bia", Approve)
+  assert reason
+    == "the payout is for order O-9501 of seller erin, and its request for order O-9501 of seller dora"
+  let assert occurrence.Awaiting(_) = support.read(running, id).status
+  assert db.instructions_of(running.db, id) == Ok(0)
+  assert db.balance(running.db, "erin") == Ok(#(100_000, 0))
+  assert db.balance(running.db, world.dora) == Ok(#(200_000, 0))
+}
+
+fn text(blocks: List(content.ContentBlock)) -> String {
+  list.filter_map(blocks, fn(block) {
+    case block {
+      content.TextContent(text:, ..) -> Ok(text)
+      _ -> Error(Nil)
+    }
+  })
+  |> string.join(" ")
+}
+
+/// Finance is shown that a waiting payout is not for its request before
+/// anyone approves it: its row in the queue and its card both say why, and
+/// a payout that is for its request carries no mark. Finance rejects it,
+/// and the seller is told it was rejected, with finance's reason.
+pub fn a_payout_not_for_its_request_is_marked_for_finance_and_rejected_test() {
+  use running <- support.with_app("marked", fn(s) { s })
+  list.each(["O-9601", "O-9602", "O-9603"], fn(order) {
+    let assert Ok(Nil) =
+      world.disputed(
+        running.db,
+        order:,
+        status: "partial",
+        owed_cents: 8000,
+        fee_cents: 2000,
+      )
+  })
+  let payout = fn(order) {
+    Payout(
+      seller: world.dora,
+      order:,
+      amount_cents: 8000,
+      reason: "dispute correction",
+    )
+  }
+  let own =
+    support.filed_before(
+      running,
+      world.request("r-p7", "O-9601"),
+      payout("O-9601"),
+      by: earlier,
+    )
+  let other =
+    support.filed_before(
+      running,
+      world.request("r-p8", "O-9602"),
+      payout("O-9603"),
+      by: earlier,
+    )
+  let why =
+    "the payout is for order O-9603 of seller dora, and its request for order O-9602 of seller dora"
+
+  let bia = support.desk(running, "bia")
+  let assert Ok(mcp.Succeeded(queue, _)) =
+    mcp.call(bia, desk_tools.queue_definition(), QueueRequest(10))
+  assert list.map(queue.payouts, fn(q) { #(q.occurrence, q.not_for_request) })
+    |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+    == list.sort([#(own, None), #(other, Some(why))], fn(a, b) {
+      string.compare(a.0, b.0)
+    })
+
+  let assert Ok(mcp.Succeeded(_, said)) =
+    mcp.call(bia, desk_tools.open_definition(), OpenRequest(own))
+  assert !string.contains(text(said), "not for its request")
+  let assert Ok(mcp.Succeeded(card, said)) =
+    mcp.call(bia, desk_tools.open_definition(), OpenRequest(other))
+  assert card.standing == payout("O-9603")
+  assert string.contains(
+    text(said),
+    "This payout is not for its request: "
+      <> why
+      <> ". Its release would be refused; reject it.",
+  )
+
+  let assert Ok(mcp.Succeeded(decided, _)) =
+    mcp.call(
+      bia,
+      desk_tools.decide_definition(),
+      VerdictRequest(
+        other,
+        card.seen,
+        "reject",
+        None,
+        Some("not_for_request"),
+        Some("it names another order than the request"),
+      ),
+    )
+  assert decided.status == "rejected"
+  let assert Some(told) = support.told(running, other, 20_000)
+  assert told.outcome == "rejected"
+  assert told.message
+    == "Dora, finance did not approve the payout: it names another order than the request."
+  assert db.instructions_of(running.db, other) == Ok(0)
 }

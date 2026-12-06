@@ -16,16 +16,17 @@ import decisions.{type Desk, type Gated, type Ordinary, Gated}
 import decisions/fact
 import decisions/store.{type Port}
 import decisions/vocabulary.{
-  type Ref, Manifest, ParentOccurrence, Recommendation, Ref, RuleFired, Rules,
-  Subject, Trigger,
+  type Manifest, type Ref, Manifest, ParentOccurrence, Recommendation, Ref,
+  RuleFired, Rules, Subject, Trigger,
 }
 import decisions_postgres.{type Tx}
 import gleam/int
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/duration.{type Duration}
 import payout_desk/db
 import payout_desk/domain.{type Payout, type Risk}
+import pog
 
 /// What the desks are built over.
 pub type Desks {
@@ -96,33 +97,37 @@ fn for_its_request(
   tx: Tx,
   release: decisions.ToRelease(Payout),
 ) -> Result(Nil, vocabulary.Stop) {
-  let payout = release.output
-  use id <- result.try(case release.context.refs {
-    [Ref(kind: "request", id:, ..), ..] -> Ok(id)
-    _ -> Error(vocabulary.Refuse("the payout's context names no request"))
-  })
-  use #(request, _) <- result.try(
-    db.request(decisions_postgres.connection(tx), id)
-    |> result.map_error(fn(error) {
-      case error {
-        db.NotFound(_) -> vocabulary.Refuse(db.describe(error))
-        _ -> unsure(error)
+  case
+    not_for_its_request(
+      decisions_postgres.connection(tx),
+      release.context,
+      release.output,
+    )
+  {
+    Ok(None) -> Ok(Nil)
+    Ok(Some(reason)) -> Error(vocabulary.Refuse(reason))
+    Error(error) -> Error(unsure(error))
+  }
+}
+
+/// Why `payout` is not for the request `context` names, or `None` when it
+/// is: what the release check refuses with, and what the desk's tools show
+/// finance before anyone approves. A context that names no request, or one
+/// that is not stored, is a reason too; a database that does not answer is
+/// the `Error`.
+pub fn not_for_its_request(
+  conn: pog.Connection,
+  context: Manifest,
+  payout: Payout,
+) -> Result(Option(String), db.DbError) {
+  case context.refs {
+    [Ref(kind: "request", id:, ..), ..] ->
+      case db.request(conn, id) {
+        Ok(#(request, _)) -> Ok(domain.not_for(payout, request))
+        Error(db.NotFound(_) as missing) -> Ok(Some(db.describe(missing)))
+        Error(error) -> Error(error)
       }
-    }),
-  )
-  case payout.seller == request.seller && payout.order == request.order {
-    True -> Ok(Nil)
-    False ->
-      Error(vocabulary.Refuse(
-        "the payout is for order "
-        <> payout.order
-        <> " of seller "
-        <> payout.seller
-        <> ", and its request for order "
-        <> request.order
-        <> " of seller "
-        <> request.seller,
-      ))
+    _ -> Ok(Some("the payout's context names no request"))
   }
 }
 
