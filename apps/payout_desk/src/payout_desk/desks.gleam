@@ -144,7 +144,8 @@ fn covered(
     db.available(decisions_postgres.connection(tx), payout.seller)
     |> result.map_error(unsure),
   )
-  case available >= payout.amount_cents {
+  let asked = domain.cents_to_int(payout.amount_cents)
+  case available >= asked {
     True ->
       Ok([
         Ref(
@@ -154,11 +155,7 @@ fn covered(
         ),
       ])
     False ->
-      Error(
-        vocabulary.Refuse(
-          db.describe(db.Insufficient(available, payout.amount_cents)),
-        ),
-      )
+      Error(vocabulary.Refuse(db.describe(db.Insufficient(available, asked))))
   }
 }
 
@@ -196,7 +193,7 @@ fn write_instruction(desks: Desks) -> Gated(Payout, Tx) {
           occurrence: decisions.occurrence_of(released),
           seller: payout.seller,
           order: payout.order,
-          amount_cents: payout.amount_cents,
+          amount_cents: domain.cents_to_int(payout.amount_cents),
         ),
       )
       |> result.map_error(unsure)

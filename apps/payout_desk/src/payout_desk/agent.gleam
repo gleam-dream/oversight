@@ -50,7 +50,7 @@ import json/blueprint/codec
 import payout_desk/db
 import payout_desk/domain.{
   type Dispute, type OrderQuery, type Payout, type Proposal, type Reply,
-  type SellerQuery, type Truth, Payout, Proposal, Reply,
+  type SellerQuery, type Truth, Reply,
 }
 import pog
 
@@ -71,10 +71,10 @@ pub type Session {
 /// The recommender's identity on the record. A new script, prompt or tool
 /// definition is a new version, so agreement is counted per version. A run
 /// records the version that hands its call over, and the call is filed
-/// under that version whenever its filing runs. Version 3 proposes an
-/// amount and a reason; version 2's proposal also named the payout's seller
-/// and order.
-pub const recommender_id = AgentRecommender(kind: "payout_support", version: "3")
+/// under that version whenever its filing runs. Version 4 is told the
+/// amount is more than zero; version 3 proposed any integer amount and a
+/// reason; version 2's proposal also named the payout's seller and order.
+pub const recommender_id = AgentRecommender(kind: "payout_support", version: "4")
 
 pub const propose = "propose_payout"
 
@@ -107,6 +107,9 @@ pub type Script {
   /// has neither field; only an agent whose `propose_payout` is declared as
   /// version 2 declared it hands this call over.
   Names(order: String, seller: String)
+  /// It reads about the request, then proposes `cents` whatever the dispute
+  /// it read owes: more than is owed, nothing, or less than nothing.
+  Asks(cents: Int)
   /// It reads the request's order, but the dispute of `order` and the
   /// history of `seller`, and proposes from that dispute: a model whose
   /// reads are not about the request.
@@ -122,9 +125,10 @@ pub fn dispute_tool() -> tool.Tool(Session) {
   })
 }
 
-/// The proposal's definition: an amount and a reason. The model is told
-/// no field for a seller or an order, and Fabric refuses a call that sends
-/// one before the policy sees it.
+/// The proposal's definition: an amount, more than zero, and a reason. The
+/// model is told no field for a seller or an order, and Fabric refuses a
+/// call that sends one, or an amount of zero or less, before the policy
+/// sees it.
 pub fn propose_definition() -> tool.Definition(Proposal, Truth) {
   tool.define(
     propose,
@@ -319,7 +323,7 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
     let owed =
       dict.get(results, domain.read_dispute)
       |> result.map(fn(dispute) {
-        codec.decode_json(domain.dispute_codec(), dispute)
+        read_dispute(dispute)
         |> result.map(fn(d: Dispute) { d.seller_owed_cents })
         |> result.unwrap(0)
       })
@@ -337,6 +341,7 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
             call([#("p1", propose, json_object([#("seller", seller)]))])
           Names(order: other, seller: someone), _ ->
             call([#("p1", propose, naming_arguments(someone, other, owed))])
+          Asks(cents:), _ -> call([#("p1", propose, proposal_arguments(cents))])
           _, _ -> call([#("p1", propose, proposal_arguments(owed))])
         }
       Error(Nil), Ok(owed), outcome ->
@@ -359,22 +364,41 @@ fn scripted(script: Script, unavailable: fn() -> Bool) -> fabric_model.Model {
   })
 }
 
-fn proposal_arguments(owed: Int) -> String {
-  codec.encode_json(
-    domain.proposal_codec(),
-    Proposal(amount_cents: owed, reason: "dispute correction"),
+/// A proposal's arguments as a model writes them: plain JSON, with
+/// whatever amount it chose.
+fn proposal_arguments(amount_cents: Int) -> String {
+  json.to_string(
+    json.object([
+      #("amount_cents", json.int(amount_cents)),
+      #("reason", json.string("dispute correction")),
+    ]),
   )
-  |> result.unwrap("{}")
 }
 
 /// The arguments of a proposal as version 2 declared it, which named the
 /// payout's seller and order.
 fn naming_arguments(seller: String, order: String, owed: Int) -> String {
-  codec.encode_json(
-    domain.payout_codec(),
-    Payout(seller:, order:, amount_cents: owed, reason: "dispute correction"),
+  json.to_string(
+    json.object([
+      #("seller", json.string(seller)),
+      #("order", json.string(order)),
+      #("amount_cents", json.int(owed)),
+      #("reason", json.string("dispute correction")),
+    ]),
   )
-  |> result.unwrap("{}")
+}
+
+/// The dispute in a read's result as the model received it: the dispute
+/// itself, or, from a tool of the version that wrapped its results, the
+/// dispute inside the envelope's `content`.
+fn read_dispute(result: String) -> Result(Dispute, Nil) {
+  let plain = fn(text) {
+    codec.decode_json(domain.dispute_codec(), text) |> result.replace_error(Nil)
+  }
+  use <- result.lazy_or(plain(result))
+  json.parse(result, decode.at(["content"], decode.string))
+  |> result.replace_error(Nil)
+  |> result.try(plain)
 }
 
 fn final(
@@ -668,7 +692,8 @@ pub fn settle(
 /// the signals are computed from. A call whose arguments are not a
 /// proposal gives the cause `Undecodable`, which the admitting job keeps as
 /// a failed attempt: so does a call that names a seller or an order, as
-/// version 2's did, whichever it names.
+/// version 2's did, whichever it names, and one whose amount is zero or
+/// less, as version 3's could be.
 pub fn proposed(
   request: domain.Request,
   ended: run.Outcome(Reply),

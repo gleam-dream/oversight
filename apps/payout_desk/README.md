@@ -22,8 +22,10 @@ the record's own wake-up, and the seller is told nothing was paid, also when Gri
 spent the agent job's attempts and failed it for good long before. A payout carries its request's deadline, so finance
 decides it within the earlier of that and the point's validity, by default the same
 48 hours. A call is filed only when every read it carries is a value its tool returns
-now; a run from before the reads returned plain values is retried in a fresh run. A versioned policy lets a small
-payout the seller's dispute won proceed after an undo window stated in the policy rule,
+now; a run from before the reads returned plain values is retried in a fresh run. An amount to pay is
+above zero wherever it is written: the proposal, the payout and a correction hold a
+`domain.Cents`, and the instruction and reservation tables check it. A versioned policy lets a small
+payout the seller's dispute won, asking no more than that dispute owes, proceed after an undo window stated in the policy rule,
 during which finance may withdraw it; asks someone in finance other than the
 person who asked for the rest; asks two from finance from 500.00, and after an hour two
 from finance or one from the head of finance; and consults a second point, `risk`, for a
@@ -70,9 +72,10 @@ envelopes, each kept as a failed attempt and followed by a fresh run that files,
 evidence that cannot be kept, a request whose runs keep failing, lapsed at
 its deadline after its job was spent or while it was still retried, reads about another order, which give the request no signal, a record
 written before the reads were derived from the run, read beside a new one, a proposal
-that names another order or another seller, never filed, and a payout the earlier
+that names another order or another seller, never filed, a payout the earlier
 recommender version filed, opened, exported and released only when it is for its
-request.
+request, a proposal of zero or less, never filed, a correction to zero or less,
+refused, and a small proposal above what the dispute owes, which asks finance.
 
 The [composition contract](../../docs/design/design-layer.pdf) describes the
 payout desk. [ADR 0039](../../docs/adr/0039-hand-the-payout-call-over-and-tell-it-in-a-follow-on-run.md)
@@ -86,7 +89,10 @@ why the reads are derived from the run's record and every request ends by a
 payout or at its deadline;
 [ADR 0049](../../docs/adr/0049-write-a-payouts-seller-and-order-from-its-request.md)
 why the proposal names no seller or order and the application writes them from
-the request; and
+the request;
+[ADR 0050](../../docs/adr/0050-hold-a-payouts-amount-above-zero-and-within-what-is-owed.md)
+why an amount is above zero by its type and a small payout proceeds only within
+what the dispute owes; and
 [ADR 0037](../../docs/adr/0037-expect-recommendations-at-admission-and-key-payouts-by-request.md)
 why a payout is expected when its request is admitted and keyed by the request, why a
 failed agent run is retried in a fresh run, and how a suspension supersedes it.

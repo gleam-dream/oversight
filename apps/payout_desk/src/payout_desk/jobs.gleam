@@ -462,6 +462,13 @@ fn admit(
     Error(decisions_fabric.ListedTwice(name:)) ->
       worker.Failed("the read " <> name <> " is listed twice")
     Ok(received) -> {
+      // The payout the call asks for, when it is one: the signals compare
+      // its amount with what the dispute owes.
+      let asked = case snapshot.status {
+        run.Finished(ended) ->
+          payout_agent.proposed(request, ended) |> option.from_result
+        _ -> None
+      }
       let admitted =
         decisions_postgres.transaction_with(deps.pool, fn(tx) {
           let conn = decisions_postgres.connection(tx)
@@ -470,7 +477,7 @@ fn admit(
               received,
               output: payout_agent.proposed(request, _),
               by: call.by,
-              signals: domain.signals(_, request),
+              signals: domain.signals(_, request, asked),
               keeping: db.evidence(),
               in: conn,
             )

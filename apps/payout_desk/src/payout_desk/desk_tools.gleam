@@ -179,7 +179,7 @@ pub type VerdictRequest {
     seen: Int,
     /// `approve`, `reject` or `correct`.
     verdict: String,
-    /// The corrected amount, for `correct`.
+    /// The corrected amount, for `correct`: more than zero.
     amount_cents: Option(Int),
     /// The reason category, for `reject` and `correct`.
     reason: Option(String),
@@ -309,7 +309,7 @@ pub fn payout_queue(
         occurrence: known.id,
         seller: standing.seller,
         order: standing.order,
-        amount_cents: standing.amount_cents,
+        amount_cents: domain.cents_to_int(standing.amount_cents),
         waiting_for:,
         approvals_have: list.length(approved),
         approvals_need: need,
@@ -431,7 +431,11 @@ pub fn decide(
     "approve", _ -> Ok(Approve)
     "reject", _ -> Ok(Reject(reason()))
     "correct", Some(amount_cents) ->
-      Ok(Correct(Payout(..standing, amount_cents:), reason()))
+      domain.cents(amount_cents)
+      |> result.map(fn(amount_cents) {
+        Correct(Payout(..standing, amount_cents:), reason())
+      })
+      |> result.map_error(fn(why) { "a correction is refused: " <> why })
     "correct", None -> Error("a correction needs amount_cents")
     other, _ -> Error("no verdict named " <> other)
   })
@@ -459,7 +463,7 @@ pub fn decide(
   let #(standing, approved) = occurrence.standing(decided)
   Decided(
     status: occurrence.status_name(decided.status),
-    standing_cents: standing.amount_cents,
+    standing_cents: domain.cents_to_int(standing.amount_cents),
     approvals_have: list.length(approved),
   )
 }

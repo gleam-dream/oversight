@@ -50,40 +50,65 @@ pub fn describe(error: DbError) -> String {
   }
 }
 
-const tables = [
-  "CREATE TABLE IF NOT EXISTS sellers (
+fn tables() -> List(String) {
+  [
+    "CREATE TABLE IF NOT EXISTS sellers (
      id text PRIMARY KEY, balance_cents bigint NOT NULL,
      reserved_cents bigint NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'active')",
-  "CREATE TABLE IF NOT EXISTS orders (
+    "CREATE TABLE IF NOT EXISTS orders (
      id text PRIMARY KEY, seller text NOT NULL, total_cents bigint NOT NULL, status text NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS disputes (
+    "CREATE TABLE IF NOT EXISTS disputes (
      order_id text PRIMARY KEY, status text NOT NULL, seller_owed_cents bigint NOT NULL,
      fee_cents bigint NOT NULL, note text NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS paid_out (seller text NOT NULL, amount_cents bigint NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS chargebacks (seller text NOT NULL, days_ago int NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS requests (
+    "CREATE TABLE IF NOT EXISTS paid_out (seller text NOT NULL, amount_cents bigint NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS chargebacks (seller text NOT NULL, days_ago int NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS requests (
      id text PRIMARY KEY, seller text NOT NULL, order_id text NOT NULL, text text NOT NULL,
      requested_by text NOT NULL, occurrence text)",
-  "CREATE TABLE IF NOT EXISTS evidence (
+    "CREATE TABLE IF NOT EXISTS evidence (
      kind text NOT NULL, id text NOT NULL, revision text NOT NULL, body text NOT NULL,
      PRIMARY KEY (kind, id, revision))",
-  "CREATE TABLE IF NOT EXISTS policies (
+    "CREATE TABLE IF NOT EXISTS policies (
      point text NOT NULL, version int NOT NULL, body text NOT NULL, PRIMARY KEY (point, version))",
-  "CREATE TABLE IF NOT EXISTS staff (subject text PRIMARY KEY, sets text[] NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS instructions (
+    "CREATE TABLE IF NOT EXISTS staff (subject text PRIMARY KEY, sets text[] NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS instructions (
      release_key text PRIMARY KEY, occurrence text NOT NULL, seller text NOT NULL,
      order_id text NOT NULL, amount_cents bigint NOT NULL,
      written_at timestamptz NOT NULL DEFAULT clock_timestamp())",
-  "CREATE TABLE IF NOT EXISTS reservations (
+    "CREATE TABLE IF NOT EXISTS reservations (
      release_key text PRIMARY KEY, seller text NOT NULL, amount_cents bigint NOT NULL,
      state text NOT NULL CHECK (state IN ('held', 'released', 'posted')))",
-  "CREATE TABLE IF NOT EXISTS postings (
+    "CREATE TABLE IF NOT EXISTS postings (
      release_key text PRIMARY KEY, seller text NOT NULL, amount_cents bigint NOT NULL,
      receipt text NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS replies (
+    "CREATE TABLE IF NOT EXISTS replies (
      occurrence text PRIMARY KEY, seller text NOT NULL, outcome text NOT NULL,
      message text NOT NULL, from_agent bool NOT NULL, agent_message text NOT NULL)",
-]
+    amount_is_positive("instructions"),
+    amount_is_positive("reservations"),
+  ]
+}
+
+/// A payout instruction and a reservation hold an amount above zero: the
+/// check is added once, to a table made before it too. It is added `NOT
+/// VALID`, so rows written before it are not read: a table that already
+/// holds an amount of zero or less, which the application once accepted,
+/// still migrates and starts. PostgreSQL then enforces the check for every
+/// row inserted and every row updated, an earlier one included, so a
+/// reservation of zero or less that is still held can no longer be posted
+/// or released and its job keeps snoozing until a person repairs the row.
+fn amount_is_positive(table: String) -> String {
+  let name = table <> "_amount_is_positive"
+  "DO $$ BEGIN
+     IF NOT EXISTS (
+       SELECT 1 FROM pg_constraint
+       WHERE conname = '" <> name <> "' AND conrelid = '" <> table <> "'::regclass
+     ) THEN
+       ALTER TABLE " <> table <> " ADD CONSTRAINT " <> name <> "
+         CHECK (amount_cents > 0) NOT VALID;
+     END IF;
+   END $$"
+}
 
 /// Create the schema and the application's tables.
 pub fn migrate(db: pog.Connection, schema: String) -> Result(Nil, DbError) {
@@ -91,7 +116,7 @@ pub fn migrate(db: pog.Connection, schema: String) -> Result(Nil, DbError) {
     db,
     pog.query("CREATE SCHEMA IF NOT EXISTS \"" <> schema <> "\""),
   ))
-  list.try_each(tables, fn(text) { exec(db, pog.query(text)) })
+  list.try_each(tables(), fn(text) { exec(db, pog.query(text)) })
 }
 
 // -- The marketplace's world -------------------------------------------------------------

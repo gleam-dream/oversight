@@ -69,7 +69,7 @@ pub fn a_handed_over_proposal_is_a_payout_for_its_request_test() {
     == Ok(Payout(
       seller: "dora",
       order: "O-9000",
-      amount_cents: 4000,
+      amount_cents: support.cents(4000),
       reason: "dispute correction",
     ))
   // A call that names an order or a seller is not a proposal, whichever it
@@ -83,7 +83,7 @@ pub fn a_handed_over_proposal_is_a_payout_for_its_request_test() {
           Payout(
             seller: named.0,
             order: named.1,
-            amount_cents: 4000,
+            amount_cents: support.cents(4000),
             reason: "dispute correction",
           ),
         )
@@ -115,7 +115,7 @@ fn proposing_a_whole_payout() -> List(tool.Tool(Session)) {
 /// Dora's request about `order`, whose dispute she won and which owes her
 /// 40.00: a payout the policy lets proceed by itself. A version 2 run reads
 /// about the request and hands over a proposal naming `named_order` and
-/// `named_seller`, and its filing job is delivered once version 3 is
+/// `named_seller`, and its filing job is delivered once a later version is
 /// deployed. Returns the request's occurrence, once it is paid.
 fn handed_over_naming(
   running: App,
@@ -162,7 +162,7 @@ fn handed_over_naming(
     == Ok(Payout(
       seller: named_seller,
       order: named_order,
-      amount_cents: 4000,
+      amount_cents: support.cents(4000),
       reason: "dispute correction",
     ))
 
@@ -182,7 +182,7 @@ fn handed_over_naming(
     == Payout(
       seller: world.dora,
       order:,
-      amount_cents: 4000,
+      amount_cents: support.cents(4000),
       reason: "dispute correction",
     )
   assert known.subject.id == world.dora
@@ -324,7 +324,7 @@ pub fn a_payout_filed_by_the_earlier_version_opens_exports_and_pays_only_its_req
     Payout(
       seller: world.dora,
       order:,
-      amount_cents: 8000,
+      amount_cents: support.cents(8000),
       reason: "dispute correction",
     )
   }
@@ -395,7 +395,7 @@ pub fn an_earlier_versions_payout_to_another_seller_is_refused_at_release_test()
       Payout(
         seller: "erin",
         order: "O-9501",
-        amount_cents: 8000,
+        amount_cents: support.cents(8000),
         reason: "dispute correction",
       ),
       by: earlier,
@@ -440,7 +440,7 @@ pub fn a_payout_not_for_its_request_is_marked_for_finance_and_rejected_test() {
     Payout(
       seller: world.dora,
       order:,
-      amount_cents: 8000,
+      amount_cents: support.cents(8000),
       reason: "dispute correction",
     )
   }
