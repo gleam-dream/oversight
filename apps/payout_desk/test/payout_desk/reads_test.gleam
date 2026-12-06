@@ -487,7 +487,7 @@ pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_and_a_fresh_run_files_tes
   })
   let assert RunAction(run: fresh, ..) = known.recommendation.explanation
   assert fresh == run.id_to_string(payout_agent.run_id("r-k4", 1))
-  assert known.recommendation.output.amount_cents == 8000
+  assert known.recommendation.output.amount_cents == support.cents(8000)
   let assert True = support.eventually(10_000, fn() { finished(running) != [] })
   let assert [agent_job] = finished(running)
   assert agent_job.state == job.Succeeded
@@ -572,7 +572,7 @@ pub fn reads_about_another_order_give_the_request_no_signal_test() {
       #(domain.read_history, "{\"seller\":\"erin\"}"),
     ]
   // The model proposed what the dispute it read owed.
-  assert known.recommendation.output.amount_cents == 4000
+  assert known.recommendation.output.amount_cents == support.cents(4000)
   assert known.recommendation.signals == []
   assert fact.get(known.recommendation.signals, domain.dispute_for_seller())
     == Error(Nil)
@@ -708,7 +708,7 @@ pub fn a_run_whose_reads_are_envelopes_is_a_failed_attempt_and_a_fresh_run_files
   // The payout is the second run's, read with the deployed tools.
   let assert RunAction(run: fresh, ..) = known.recommendation.explanation
   assert fresh == run.id_to_string(payout_agent.run_id("r-k8", 1))
-  assert known.recommendation.output.amount_cents == 8000
+  assert known.recommendation.output.amount_cents == support.cents(8000)
   assert fact.get(known.recommendation.signals, domain.dispute_for_seller())
     == Ok(False)
   assert fact.get(known.recommendation.signals, domain.recent_chargeback())

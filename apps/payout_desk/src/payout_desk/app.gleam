@@ -76,7 +76,8 @@ pub type Settings {
     /// The payment provider. It is outside the application and outlives it.
     provider: Provider,
     /// The undo window of the payouts the policy accepts on its own, as
-    /// policy version 1 publishes it: finance may withdraw them during it.
+    /// the policy published at start-up states it: finance may withdraw them
+    /// during it.
     /// A version already published keeps its own.
     hold: Duration,
     /// How long a payout may wait for its verdicts.
@@ -208,7 +209,10 @@ fn publish(
     db.publish(
       database,
       domain.payout_point(validity: settings.validity),
-      domain.payout_policy(version: 1, hold: settings.hold),
+      domain.payout_policy(
+        version: domain.payout_policy_version,
+        hold: settings.hold,
+      ),
     )
     |> result.map_error(db.describe),
   )
@@ -511,7 +515,7 @@ pub fn request(
   app: App,
   request: domain.Request,
   requested_by requested_by: String,
-) -> Result(Nil, String) {
+) -> Result(Nil, jobs.NotRequested) {
   jobs.request(app.deps, request, requested_by:)
 }
 

@@ -1,0 +1,77 @@
+# Take a payout request only for its seller's order
+
+<a id="adr-0051"></a>
+
+Recorded on 2026-12-06. Adds to how a payout request is admitted
+([ADR 0037](0037-expect-recommendations-at-admission-and-key-payouts-by-request.md#adr-0037))
+and to what counts as a failed attempt
+([ADR 0048](0048-derive-the-payout-desks-reads-from-the-run-record.md#adr-0048));
+both stand otherwise.
+
+## Decision
+
+- `app.request` takes a request only when its order exists and that order's
+  seller is the request's seller. The order is read in the transaction that
+  records the request, expects its payout and queues its agent, so a refused
+  request records, expects and queues nothing.
+- `app.request` returns `Result(Nil, jobs.NotRequested)`. The refusals are
+  `IdTooLong`, `UnknownOrder(order)`, `OrderOfAnotherSeller(order, seller)`
+  and `NotRecorded(detail)`, the last for a store that failed, which says
+  nothing about the request. `jobs.describe_not_requested` gives each a
+  sentence.
+- The signal that the seller won the dispute is reported only when the order
+  the model read for the request is the request's seller's. A request row
+  that names another seller's order, however it came to exist, gets no such
+  signal, so the policy asks finance.
+- A proposing run that ends with an answer and no handed-over proposal, for
+  a request with no payout, is a failed attempt with the cause `Declined`
+  and the answer's text. The job fails, and its next delivery starts a fresh
+  run, as for a run that stopped.
+- The application does not authenticate who asks. `app.request` is an
+  in-process function: its caller must authenticate the requester and decide
+  that they may ask for that seller. `requested_by` is recorded as given and
+  is whom the desk keeps from deciding the payout.
+
+## Rationale and consequences
+
+- Before, a request named any seller and any order. The agent read that
+  order's dispute, and the signals were computed from it for the request's
+  seller. Dora's request about an order Erin sold, whose dispute Erin won,
+  was a small payout whose dispute "the seller won": it proceeded with no
+  person and paid Dora 40.00 on Erin's dispute.
+  [ADR 0049](0049-write-a-payouts-seller-and-order-from-its-request.md#adr-0049)
+  made the payout the request's; this makes the request one the marketplace
+  can stand behind.
+- The check belongs at admission because that is where the pair of seller
+  and order is authored. Everything after it, the reads, the signals, the
+  payout and the release check, takes the pair from the request.
+- The signal's own check is a second enforcement of the same fact, for rows
+  the admission did not write: a request recorded before this decision, or
+  one written by other code. It costs one comparison on a read the
+  recommendation already carries. It withholds a signal and refuses nothing,
+  so such a request still reaches finance, whose card shows the order with
+  its seller.
+- An order's seller is read once, at admission. An order that changes seller
+  afterwards is not followed; the marketplace here never changes one.
+- A typed refusal, where `app.request` returned text before, lets a caller
+  tell a request it should not repeat (`UnknownOrder`,
+  `OrderOfAnotherSeller`, `IdTooLong`) from one it should (`NotRecorded`)
+  without reading a sentence.
+- A run that answered without proposing used to complete its job: the
+  record stayed expected with nothing on it, the review showed a request
+  still being worked, and the seller heard nothing until the deadline. A
+  model whose proposal Fabric refuses, for an amount of zero or a field the
+  definition does not have, ends this way. As a failed attempt it is
+  counted, shown in the review with its answer, and retried in a fresh run;
+  the deadline still ends a request whose every run answers so. The
+  model's answer is not sent to the seller: it claims nothing the record
+  holds.
+- The job treats an answered proposing run as nothing to admit only when
+  the request already has its payout, which a run that handed its proposal
+  over filed.
+- Authentication is left to the caller because the application has no
+  session with a requester: its only authenticated surface is the desk's
+  MCP endpoint, for finance. A caller that passes another person's name as
+  `requested_by` could have that person kept from deciding and decide
+  itself, so the caller must take it from the identity it authenticated.
+- `intake_test.gleam` holds the evidence.

@@ -214,12 +214,12 @@ pub fn a_retried_request_and_a_request_named_like_its_retry_are_two_runs_test() 
     c1.recommendation.explanation
   // Each payout is its own request's: its order and amount.
   assert #(c.recommendation.output.order, c.recommendation.output.amount_cents)
-    == #("O-6106", 8000)
+    == #("O-6106", support.cents(8000))
   assert #(
       c1.recommendation.output.order,
       c1.recommendation.output.amount_cents,
     )
-    == #("O-6107", 6000)
+    == #("O-6107", support.cents(6000))
   assert list.length(c.attempts) == 1
   assert c1.attempts == []
 }
