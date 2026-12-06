@@ -339,7 +339,7 @@ fn follow(
         Ok(handle) -> next(handle)
         Error(e) -> Error(Stopped("recover: " <> fabric.describe_error(e)))
       }
-    // The tools only read and replay (`tool.with_replay`), so an uncertain
+    // The tools only read and replay (`tool.read`), so an uncertain
     // effect is a read that kept failing: nothing here can settle it.
     Ok(fabric.Reached(run.Suspended([], uncertain))) ->
       Error(Stopped(

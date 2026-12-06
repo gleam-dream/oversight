@@ -1,15 +1,19 @@
-//// How the model, the card and a replay reach what the agent reads.
+//// How the card and a replay reach what the agent read. The agent's read
+//// tools read the marketplace themselves (`agent`), and the admitting job
+//// keeps what the model received as evidence (`jobs`).
 ////
-//// - `live`: what the agent's read tools use. A read is captured as
-////   evidence (`decisions/model.capture`) before the model sees it, and a
-////   context reference resolves from the `requests` table.
 //// - `content`: what the record names, as it was read: the card
 ////   (`decisions/view`) and the export (`decisions/learning`) resolve every
 ////   reference through it, whatever the world says now.
 //// - `latest`: the revision the world holds now, so a card flags an input
 ////   that changed after the model read it.
+////
+//// A record names a read by its tool and its question as canonical JSON;
+//// one written before the reads were derived from the run named it by a
+//// bare id. `content` resolves either by the reference as recorded, and
+//// `latest` answers either through `domain.asked_about`.
 
-import decisions/model.{type Sources, Sources}
+import decisions/model
 import decisions/vocabulary.{type Ref}
 import gleam/result
 import json/blueprint/codec
@@ -17,41 +21,24 @@ import payout_desk/db
 import payout_desk/domain
 import pog
 
-pub fn live(db: pog.Connection) -> Sources {
-  Sources(
-    resolve: fn(ref: Ref) {
-      content(db)(ref)
-      |> result.map_error(fn(_) {
-        model.failure(model.ReadFailed(ref.kind, ref.id, "not on record"))
-      })
-    },
-    read: fn(name, argument) {
-      model.capture(db.evidence(), db, name:, argument:, fetch: fn() {
-        fetch(db, name, argument)
-      })
-      |> result.map_error(model.ReadFailed(name, argument, _))
-      |> result.map_error(model.failure)
-    },
-  )
-}
-
-/// What a read tool answers now.
+/// What the read tool `name` answers now about `id`, as its output codec
+/// encodes it: the text Fabric records as the tool's result.
 pub fn fetch(
   db: pog.Connection,
   name: String,
-  argument: String,
+  id: String,
 ) -> Result(String, String) {
   case name {
     _ if name == domain.read_order ->
-      db.order(db, argument)
+      db.order(db, id)
       |> result.map_error(db.describe)
       |> result.try(encode(domain.order_codec(), _))
     _ if name == domain.read_dispute ->
-      db.dispute(db, argument)
+      db.dispute(db, id)
       |> result.map_error(db.describe)
       |> result.try(encode(domain.dispute_codec(), _))
     _ if name == domain.read_history ->
-      db.history(db, argument)
+      db.history(db, id)
       |> result.map_error(db.describe)
       |> result.try(encode(domain.history_codec(), _))
     _ -> Error("no read named " <> name)
@@ -79,13 +66,14 @@ pub fn content(db: pog.Connection) -> fn(Ref) -> Result(String, model.Failure) {
 }
 
 /// The revision an input has now: a read is answered again and digested,
-/// as `model.capture` names its evidence.
+/// as its evidence is named. The reference's argument is the question as
+/// the record names it, of either generation.
 pub fn latest(db: pog.Connection) -> fn(Ref) -> String {
   fn(ref: Ref) {
     case ref.kind {
       "request" -> ref.revision
       kind ->
-        case fetch(db, kind, ref.id) {
+        case fetch(db, kind, domain.asked_about(kind, ref.id)) {
           Ok(body) -> model.digest(body)
           Error(_) -> ref.revision
         }

@@ -5,6 +5,11 @@
 ////
 //// Everything here is pure. The boundaries (`agent`, `desk_tools`, `jobs`,
 //// `workflow`, `db`) call it.
+////
+//// The agent's three reads are defined here (`order_read`, `dispute_read`,
+//// `history_read`): the agent binds them, the admitting job lists them, and
+//// the record names each read by its tool and by the argument
+//// `decisions_fabric.argument` gives its question.
 
 import decisions.{type Ordinary, type Point}
 import decisions/fact
@@ -15,9 +20,12 @@ import decisions/policy.{
   Several, SomeoneElseHolding, When,
 }
 import decisions/vocabulary.{
-  type Manifest, ApproveRejectOrCorrect, NotPerformed, Performed, Uncertain,
+  type Manifest, type Ref, ApproveRejectOrCorrect, NotPerformed, Performed,
+  Uncertain,
 }
 import decisions/wire
+import decisions_fabric
+import fabric/tool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -341,14 +349,99 @@ pub const read_dispute = "lookup_dispute"
 
 pub const read_history = "payout_history"
 
+/// What the order and dispute reads are asked.
+pub type OrderQuery {
+  OrderQuery(order: String)
+}
+
+fn order_query_codec() -> Codec(OrderQuery) {
+  use order <- codec.field("order", codec.string(), get: fn(q: OrderQuery) {
+    q.order
+  })
+  codec.success(OrderQuery(order:))
+}
+
+/// What the history read is asked.
+pub type SellerQuery {
+  SellerQuery(seller: String)
+}
+
+fn seller_query_codec() -> Codec(SellerQuery) {
+  use seller <- codec.field("seller", codec.string(), get: fn(q: SellerQuery) {
+    q.seller
+  })
+  codec.success(SellerQuery(seller:))
+}
+
+pub fn order_read() -> tool.Definition(OrderQuery, Order) {
+  tool.define(
+    read_order,
+    "The order: its seller, total and status.",
+    order_query_codec(),
+    order_codec(),
+  )
+}
+
+pub fn dispute_read() -> tool.Definition(OrderQuery, Dispute) {
+  tool.define(
+    read_dispute,
+    "How the order's dispute ended and what the seller is still owed.",
+    order_query_codec(),
+    dispute_codec(),
+  )
+}
+
+pub fn history_read() -> tool.Definition(SellerQuery, History) {
+  tool.define(
+    read_history,
+    "The seller's earlier payouts and recent chargebacks.",
+    seller_query_codec(),
+    history_codec(),
+  )
+}
+
+/// The id a read named `name` was asked about, from the argument a record
+/// gives it. A record names a read by its question as canonical JSON
+/// (`decisions_fabric.argument`), so the id is decoded from it. A record
+/// written before the reads were derived from the run named a read by the
+/// bare id, which is then `argument` itself.
+pub fn asked_about(name: String, argument: String) -> String {
+  case name == read_history {
+    True ->
+      codec.decode_json(seller_query_codec(), argument)
+      |> result.map(fn(q: SellerQuery) { q.seller })
+    False ->
+      codec.decode_json(order_query_codec(), argument)
+      |> result.map(fn(q: OrderQuery) { q.order })
+  }
+  |> result.unwrap(argument)
+}
+
+/// `sources` for records of either generation: a read asked by the
+/// argument the record names it by now, and not answered, is asked again
+/// by the bare id a record written before the reads were derived from the
+/// run named it by. A read neither holds fails as the first question did.
+pub fn either_generation(sources: Sources) -> Sources {
+  model.Sources(resolve: sources.resolve, read: fn(name, argument) {
+    use failure <- result.try_recover(sources.read(name, argument))
+    case asked_about(name, argument) {
+      before if before != argument ->
+        sources.read(name, before) |> result.replace_error(failure)
+      _ -> Error(failure)
+    }
+  })
+}
+
 /// Everything the model had: the request and the three reads.
 pub type Case {
   Case(request: Request, order: Order, dispute: Dispute, history: History)
 }
 
 /// How the payout point reads its context into a `Case`: the request from
-/// the context, then each read the agent makes, by its tool name and
-/// argument. The same function serves the card (`decisions/view.context`)
+/// the context, then each read the agent makes, by its tool name and the
+/// argument the record names it by (`either_generation`, so a record
+/// written before that argument was canonical JSON reads too). The same
+/// function serves the card (`decisions/view.context`)
 /// and a replay (`decisions/learning`), so both see what the model saw.
 pub fn read_case() -> Reader(Case) {
   fn(context: Manifest, sources: Sources) {
@@ -358,36 +451,42 @@ pub fn read_case() -> Reader(Case) {
     })
     use text <- result.try(sources.resolve(ref))
     use request <- result.try(decoded(request_codec(), "request", text))
+    let sources = either_generation(sources)
     use order <- result.try(read(
       sources,
-      order_codec(),
-      read_order,
-      request.order,
+      order_read(),
+      OrderQuery(request.order),
     ))
     use dispute <- result.try(read(
       sources,
-      dispute_codec(),
-      read_dispute,
-      request.order,
+      dispute_read(),
+      OrderQuery(request.order),
     ))
     use history <- result.try(read(
       sources,
-      history_codec(),
-      read_history,
-      request.seller,
+      history_read(),
+      SellerQuery(request.seller),
     ))
     Ok(Case(request:, order:, dispute:, history:))
   }
 }
 
+/// One read of the tool `definition` defines, asked `input`, by the
+/// argument the record names it by.
 fn read(
   sources: Sources,
-  codec: Codec(a),
-  name: String,
-  argument: String,
-) -> Result(a, model.Failure) {
+  definition: tool.Definition(input, output),
+  input: input,
+) -> Result(output, model.Failure) {
+  let name = tool.name(definition)
+  use argument <- result.try(
+    decisions_fabric.argument(definition, input)
+    |> result.replace_error(
+      model.failure(model.Undecodable(name <> ": the question does not encode")),
+    ),
+  )
   use content <- result.try(sources.read(name, argument))
-  decoded(codec, name, content)
+  decoded(tool.output_codec(definition), name, content)
 }
 
 fn decoded(
@@ -404,25 +503,81 @@ fn decoded(
 }
 
 /// The signals the application reports beside the agent's proposal,
-/// computed from what the model received, never from its text.
+/// computed from the reads the recommendation carries, each with the
+/// content the model received, never from its text: the dispute read for
+/// the request's order, and the history read for its seller. A read the
+/// model did not receive reports no signal.
 pub fn signals(
-  dispute: Option(Dispute),
-  history: Option(History),
+  received: List(#(Ref, String)),
+  request: Request,
 ) -> List(#(String, vocabulary.Fact)) {
   list.flatten([
-    case dispute {
-      Some(dispute) -> [
+    case one(received, dispute_read(), OrderQuery(request.order)) {
+      Ok(dispute) -> [
         fact.set(dispute_for_seller(), dispute.status == won_by_seller),
       ]
-      None -> []
+      Error(Nil) -> []
     },
-    case history {
-      Some(history) -> [
+    case one(received, history_read(), SellerQuery(request.seller)) {
+      Ok(history) -> [
         fact.set(recent_chargeback(), history.chargebacks_90_days > 0),
       ]
-      None -> []
+      Error(Nil) -> []
     },
   ])
+}
+
+/// Whether every read is a value its tool returns: the first that is not
+/// is the cause the call is not filed for. A run that handed its call over
+/// before the reads returned plain values recorded envelopes, which the
+/// record keeps as its model received them; `signals` cannot read them, and
+/// a payout filed with them would report no signal for a dispute its model
+/// did read. So such a call is a failed attempt, and the request's next run
+/// reads with the tools deployed now. A read of no tool known here passes.
+pub fn readable(received: List(#(Ref, String))) -> Result(Nil, model.Cause) {
+  list.try_each(received, fn(read) {
+    let #(ref, content) = read
+    case ref.kind {
+      kind if kind == read_order -> returned(order_read(), content)
+      kind if kind == read_dispute -> returned(dispute_read(), content)
+      kind if kind == read_history -> returned(history_read(), content)
+      _ -> Ok(Nil)
+    }
+    |> result.map_error(fn(reason) {
+      model.ReadFailed(
+        read: ref.kind,
+        argument: ref.id,
+        reason: "the recorded content is not the tool's output: " <> reason,
+      )
+    })
+  })
+}
+
+fn returned(
+  definition: tool.Definition(input, output),
+  content: String,
+) -> Result(Nil, String) {
+  codec.decode_json(tool.output_codec(definition), content)
+  |> result.replace(Nil)
+  |> result.map_error(codec.describe_decode_error)
+}
+
+/// The content of the read of `definition` asked `input`, among the reads
+/// received. `readable` has passed for them, so a read that is found
+/// decodes.
+fn one(
+  received: List(#(Ref, String)),
+  definition: tool.Definition(input, output),
+  input: input,
+) -> Result(output, Nil) {
+  use argument <- result.try(decisions_fabric.argument(definition, input))
+  use #(_, content) <- result.try(
+    list.find(received, fn(read) {
+      { read.0 }.kind == tool.name(definition) && { read.0 }.id == argument
+    }),
+  )
+  codec.decode_json(tool.output_codec(definition), content)
+  |> result.replace_error(Nil)
 }
 
 // -- What really happened ----------------------------------------------------------

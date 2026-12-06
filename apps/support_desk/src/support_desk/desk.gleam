@@ -163,7 +163,11 @@ fn build(
       },
       explain_lookup,
     )
-      // A read is safe to start again after a crash.
+      // A read is safe to start again after a crash. Both lookups stay
+      // `tool.bind`, not `tool.read`: the run's own refund changes what
+      // they answer (the ledger's refunds, an order's status), so a lookup
+      // after it must see the shop and the ledger again instead of the
+      // run's first answer.
       |> tool.with_replay(3),
     tool.bind(
       domain.check_refund_eligibility(),

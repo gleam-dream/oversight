@@ -7,9 +7,19 @@ A marketplace pays its sellers. A Fabric support agent investigates a seller's
 request after a disputed order and proposes a payout. Its policy hands the
 `propose_payout` call over to a `decisions` decision point and the run ends: the call
 pays nothing, and no approval is left to expire. The request is expected
-at the `payout` point under its own key when it is admitted, and the call is admitted
+at the `payout` point under its own key when it is admitted, until its deadline
+(`Settings.expected_for`, 48 hours by default), and the call is admitted
 under that key, with the reads the model received, by the recommender version that
-handed it over. A versioned policy lets a small
+handed it over. The agent's reads are declared with `tool.read`, so one run reads one
+world; `decisions_fabric` derives the reads from the ended run's record and keeps their
+content as evidence in the transaction that files the call. A run that fails, or
+whose call cannot be filed, is a failed attempt on the request's record, and the next
+delivery starts a fresh run; a request with no payout at its deadline lapses through
+the record's own wake-up, and the seller is told nothing was paid, also when Grind has
+spent the agent job's attempts and failed it for good long before. A payout carries its request's deadline, so finance
+decides it within the earlier of that and the point's validity, by default the same
+48 hours. A call is filed only when every read it carries is a value its tool returns
+now; a run from before the reads returned plain values is retried in a fresh run. A versioned policy lets a small
 payout the seller's dispute won proceed after an undo window stated in the policy rule,
 during which finance may withdraw it; asks someone in finance other than the
 person who asked for the rest; asks two from finance from 500.00, and after an hour two
@@ -29,7 +39,8 @@ seller is told it was stopped.
 
 The model is a scripted Fabric model and the payment provider is a scripted actor,
 both in process. The decision record (`decisions_postgres`), Grind, Saga and Fabric
-(`fabric_postgres`) share one PostgreSQL pool the application owns.
+(`fabric_postgres`) share one PostgreSQL pool the application owns; `decisions_fabric`
+joins the agent's run to the record.
 
 ## Run
 
@@ -49,8 +60,13 @@ pending, a provider that times out, withdrawing during the hold and after it, a
 suspension before and after the agent proposed, a failed agent run retried under the
 same record, a request named like another request's retry, a handed-over run that takes
 no turn before the decision, a follow-on model that proposes again, a job killed
-between the handover and the filing, a settlement notice delivered twice, and a
-call whose model read one dispute at two contents, kept as a failed attempt.
+between the handover and the filing, a settlement notice delivered twice, a dispute
+read again after it changed, answered from the first read, a call whose run holds one
+dispute at two contents, a call that is not a payout and a run whose reads are
+envelopes, each kept as a failed attempt and followed by a fresh run that files,
+evidence that cannot be kept, a request whose runs keep failing, lapsed at
+its deadline after its job was spent or while it was still retried, reads about another order, which give the request no signal, and a record
+written before the reads were derived from the run, read beside a new one.
 
 The [composition contract](../../docs/design/design-layer.pdf) describes the
 payout desk. [ADR 0039](../../docs/adr/0039-hand-the-payout-call-over-and-tell-it-in-a-follow-on-run.md)
@@ -58,7 +74,10 @@ records why the agent hands its call over and a follow-on run tells the outcome;
 [ADR 0035](../../docs/adr/0035-answer-a-gated-agent-call-from-the-decision-point.md)
 why the decision point, not Fabric's approval expiry, answers the agent's call;
 [ADR 0040](../../docs/adr/0040-pin-integration-packages-to-their-release-tags.md)
-which releases of the `decisions` packages it uses, and
+which releases of the `decisions` packages it uses;
+[ADR 0048](../../docs/adr/0048-derive-the-payout-desks-reads-from-the-run-record.md)
+why the reads are derived from the run's record and every request ends by a
+payout or at its deadline; and
 [ADR 0037](../../docs/adr/0037-expect-recommendations-at-admission-and-key-payouts-by-request.md)
 why a payout is expected when its request is admitted and keyed by the request, why a
 failed agent run is retried in a fresh run, and how a suspension supersedes it.

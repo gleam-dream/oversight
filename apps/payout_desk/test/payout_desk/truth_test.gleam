@@ -24,7 +24,6 @@ import payout_desk/db
 import payout_desk/domain
 import payout_desk/events
 import payout_desk/jobs
-import payout_desk/reads
 import payout_desk/world
 import sinal
 import sinal/correlation
@@ -36,12 +35,7 @@ pub fn the_trap_cannot_occur_no_approval_and_no_turn_after_the_handover_test() {
   })
   let id = support.ask(running, "r-trap", "O-4001", "partial", 8000)
   let session =
-    Session(
-      request: "r-trap",
-      seller: "dora",
-      sources: reads.live(running.db),
-      settled: None,
-    )
+    Session(request: "r-trap", seller: "dora", db: running.db, settled: None)
   let assert Ok(handle) =
     fabric.open(
       running.deps.runs,
@@ -124,12 +118,7 @@ pub fn a_follow_on_model_that_proposes_again_is_denied_and_told_from_the_record_
   // again. The policy denied it instead of handing it over a second time,
   // and the run completed.
   let session =
-    Session(
-      request: "r-again",
-      seller: "dora",
-      sources: reads.live(running.db),
-      settled: None,
-    )
+    Session(request: "r-again", seller: "dora", db: running.db, settled: None)
   let assert Ok(handle) =
     fabric.open(
       running.deps.runs,
@@ -179,12 +168,7 @@ pub fn a_follow_on_run_starts_fresh_from_the_world_as_it_is_test() {
   assert told.from_agent
   let assert Some(truth) = domain.truth_of(support.read(running, id))
   let session =
-    Session(
-      request: "r-fresh",
-      seller: "dora",
-      sources: reads.live(running.db),
-      settled: None,
-    )
+    Session(request: "r-fresh", seller: "dora", db: running.db, settled: None)
   let snapshot_of = fn(id) {
     let assert Ok(handle) =
       fabric.open(running.deps.runs, running.deps.agent, session, id)

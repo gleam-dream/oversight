@@ -101,6 +101,13 @@ pub type Settings {
     /// A fault point after the agent's run handed its proposal over and
     /// ended, and before the proposal is admitted.
     before_admit: fn() -> Nil,
+    /// How long a request's payout is expected. The request's record
+    /// lapses this long after the request is admitted unless its agent has
+    /// proposed by then, whether its agent job is still retried or
+    /// failed for good: the seller is told nothing was paid, and no
+    /// further run is driven. The payout carries this deadline too, so it
+    /// waits for finance until the earlier of it and `validity`.
+    expected_for: Duration,
   )
 }
 
@@ -124,6 +131,7 @@ pub fn settings(
     guard_fault: fn() { False },
     model_fault: fn() { False },
     before_admit: fn() { Nil },
+    expected_for: duration.hours(48),
   )
 }
 
@@ -272,6 +280,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
     payout_agent.recommender_id,
     settings.script,
     settings.model_fault,
+    payout_agent.tools,
   ))
   let deps =
     jobs.Deps(
@@ -285,6 +294,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
       provider_timeout_ms: settings.provider_timeout_ms,
       after_paid: settings.after_paid,
       before_admit: settings.before_admit,
+      expected_for: settings.expected_for,
     )
   let lanes = fn(name) {
     queue.new(name)

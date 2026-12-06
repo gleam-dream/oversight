@@ -38,6 +38,7 @@ import decisions/vocabulary.{
   type Effect, Manifest, NotPerformed, ParentRun, Performed, Subject, Trigger,
   Uncertain,
 }
+import decisions_fabric
 import decisions_postgres
 import fabric/agent.{type Agent}
 import fabric/run
@@ -50,6 +51,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/duration
+import gleam/time/timestamp
 import grind
 import grind/job
 import grind/worker.{type Worker}
@@ -59,7 +61,6 @@ import payout_desk/desks.{type Desks}
 import payout_desk/domain.{type Payout, type Reply}
 import payout_desk/events
 import payout_desk/provider.{type Provider}
-import payout_desk/reads
 import payout_desk/workflow
 import pog
 import saga
@@ -89,6 +90,8 @@ pub type Deps {
     /// ended, and before the proposal is admitted; `fn() { Nil }`
     /// otherwise.
     before_admit: fn() -> Nil,
+    /// How long a request's payout is expected (`request`).
+    expected_for: duration.Duration,
   )
 }
 
@@ -172,10 +175,15 @@ pub fn request_key(request: String) -> String {
 /// The longest request id `request` accepts, in bytes.
 pub const max_request_id_bytes = 64
 
-/// Record a request, expect a payout for it, and queue its agent, in one
-/// transaction: from then on the record knows the payout is in flight,
-/// and an event that makes it stale supersedes it even before the agent
-/// proposes. A request id over `max_request_id_bytes` is refused.
+/// Record a request, expect a payout for it until its deadline, and queue
+/// its agent, in one transaction: from then on the record knows the payout
+/// is in flight, and an event that makes it stale supersedes it even before
+/// the agent proposes. The deadline is `expected_for` after now. A record
+/// with no payout by then lapses when its wake-up is delivered, and the
+/// settlement follower tells the seller; so every request ends, whatever
+/// became of its agent's runs and of its agent job, which Grind fails for
+/// good once its attempts are spent. A request id over `max_request_id_bytes` is
+/// refused.
 pub fn request(
   deps: Deps,
   request: domain.Request,
@@ -193,12 +201,13 @@ pub fn request(
       |> result.map_error(fn(e) { decisions_postgres.Own(db.describe(e)) }),
     )
     use Nil <- result.try(
-      decisions.expect(
+      decisions.expect_until(
         payouts(deps),
         tx,
         key: request_key(request.id),
         trigger: Trigger("request", request.id),
         about: Subject("seller", request.seller),
+        valid_until: timestamp.add(timestamp.system_time(), deps.expected_for),
       )
       |> decisions_postgres.desk,
     )
@@ -249,9 +258,6 @@ pub fn propose(
           worker.Succeeded("recalled before the agent proposed")
         Attempts(failed) ->
           drive_and_admit(deps, conn, request, requested_by, failed)
-        // Delivered again after the call was kept as a failed attempt:
-        // nothing more to record, and no fresh run.
-        Unfiled(cause) -> worker.Succeeded(unfiled(cause))
         // Without the record the job cannot tell which run is this
         // attempt's: driving the first one again could repeat a failure.
         Unread(detail) ->
@@ -269,12 +275,11 @@ type Prior {
   /// the payout, or a deadline of its own passed. No payout is expected with
   /// one today.
   Ended(cause: vocabulary.ExpiryCause)
-  /// So many of the request's agent runs failed before this one.
+  /// So many of the request's attempts failed before this one: runs that
+  /// stopped, and handed-over calls that could not be filed. The count
+  /// numbers the next run (`payout_agent.run_id`), so an attempt on the
+  /// record is a run that is never driven or admitted again.
   Attempts(failed: Int)
-  /// One of the request's runs handed over a call that could not be filed,
-  /// for a cause another run would not cure. The request is not driven
-  /// again.
-  Unfiled(cause: decisions_model.Cause)
   /// The record could not be read.
   Unread(detail: String)
 }
@@ -288,22 +293,27 @@ fn prior(deps: Deps, request: String) -> Prior {
     ))
   {
     Ok(decisions.NotBegun(pending)) ->
-      // Any attempt, not only the last: a delivery delayed before its own
-      // record write can append a later failure after the contradicted one.
-      case pending.ended, list.find(pending.attempts, contradicted) {
-        Some(cause), _ -> Ended(cause)
-        None, Ok(occurrence.Attempt(failure:, ..)) -> Unfiled(failure.cause)
-        None, Error(Nil) -> Attempts(list.length(pending.attempts))
+      case pending.ended {
+        Some(cause) -> Ended(cause)
+        None -> Attempts(list.length(pending.attempts))
       }
     Ok(decisions.Begun(known)) -> Attempts(list.length(known.attempts))
     Error(error) -> Unread(decisions_postgres.describe(error))
   }
 }
 
-fn contradicted(attempt: occurrence.Attempt) -> Bool {
-  case attempt.failure.cause {
-    decisions_model.Contradicted(..) -> True
-    _ -> False
+/// What the job answers when the record refuses a write because it ended
+/// before the agent proposed: its deadline passed, perhaps before its
+/// wake-up was delivered, or a newer event superseded it. The job is done.
+fn ended_before(
+  failure: decisions_postgres.Failure,
+) -> Result(worker.Response(String, String), Nil) {
+  case failure {
+    decisions_postgres.Refused(decisions.DeadlinePassedBefore(_)) ->
+      Ok(worker.Succeeded("its deadline passed before the agent proposed"))
+    decisions_postgres.Refused(decisions.SupersededBefore(_)) ->
+      Ok(worker.Succeeded("superseded before the agent proposed"))
+    _ -> Error(Nil)
   }
 }
 
@@ -319,7 +329,7 @@ fn drive_and_admit(
       Session(
         request: request.id,
         seller: request.seller,
-        sources: reads.live(conn),
+        db: conn,
         settled: None,
       )
     let id = payout_agent.run_id(request.id, failed)
@@ -335,8 +345,8 @@ fn drive_and_admit(
     {
       // Delivered again after the payout was told: nothing to admit.
       Ok(payout_agent.Answered(_)) -> worker.Succeeded("answered")
-      Ok(payout_agent.HandedOver(call:, actions:)) ->
-        admit(deps, conn, request, requested_by, call, actions)
+      Ok(payout_agent.HandedOver(call:, snapshot:)) ->
+        admit(deps, request, requested_by, call, snapshot)
       Error(payout_agent.StillWorking) ->
         worker.Snoozed(duration.milliseconds(200), "the run is working")
       Error(payout_agent.RunsUnavailable(detail)) ->
@@ -358,70 +368,185 @@ fn drive_and_admit(
         {
           Ok(_) -> worker.Failed(detail)
           Error(error) ->
-            worker.Snoozed(
-              duration.milliseconds(200),
-              "the failed attempt was not recorded: "
-                <> decisions_postgres.describe(error),
-            )
+            ended_before(error)
+            |> result.lazy_unwrap(fn() {
+              worker.Snoozed(
+                duration.milliseconds(200),
+                "the failed attempt was not recorded: "
+                  <> decisions_postgres.describe(error),
+              )
+            })
         }
       }
     }
   }
 }
 
+/// Why the admitting transaction rolled back, apart from the desk's own
+/// refusals. Each is the store failing, so the job waits and tries again.
+type NotAdmitted {
+  /// The evidence store did not keep a read's content.
+  EvidenceNotKept(read: vocabulary.Ref, reason: String)
+  /// The evidence store did not give back a read's content it had kept.
+  EvidenceNotRead(read: vocabulary.Ref, reason: String)
+  /// The application's own row was not written.
+  RowNotWritten(db.DbError)
+}
+
+fn describe_not_admitted(error: NotAdmitted) -> String {
+  case error {
+    EvidenceNotKept(read:, reason:) ->
+      "the evidence of "
+      <> read.kind
+      <> "("
+      <> read.id
+      <> ") was not kept: "
+      <> reason
+    EvidenceNotRead(read:, reason:) ->
+      "the evidence of "
+      <> read.kind
+      <> "("
+      <> read.id
+      <> ") was not read: "
+      <> reason
+    RowNotWritten(error) -> db.describe(error)
+  }
+}
+
+/// What became of a handed-over call.
+type Admitted {
+  /// It is the request's occurrence.
+  Filed(Occurrence(Payout))
+  /// It could not be filed, and the record keeps it as a failed attempt.
+  NotFiled(cause: decisions_model.Cause)
+}
+
+/// Admit the call a run handed over, in one transaction: derive the reads
+/// its model received from the run's record, keep their content as
+/// evidence, and recommend the payout with them and the signals computed
+/// from them; or, for a call that cannot be filed, keep it as a failed
+/// attempt, once, and fail the job. Safe to deliver again, at once or in
+/// turn: the evidence is named by its digest, the occurrence by the
+/// request, and the failed attempt by the call.
+///
+/// A failed attempt ends nothing. The next delivery counts it (`prior`)
+/// and starts the request's next run, which is what cures each cause: a
+/// call whose arguments the payout point does not decode was handed over
+/// by another version's proposal, a read that is not its tool's value
+/// (`domain.readable`) was made by another version's tool, and a run that
+/// holds two contents for one read was touched by a Fabric 0.7 node. The
+/// request ends by a payout or at its deadline.
 fn admit(
   deps: Deps,
-  conn: pog.Connection,
   request: domain.Request,
   requested_by: String,
   call: payout_agent.Handed,
-  actions: List(run.ActionRecord),
+  snapshot: run.Snapshot(Reply),
 ) -> worker.Response(String, String) {
   deps.before_admit()
   let #(ref, _) = db.request_document(request)
   let context = Manifest(refs: [ref], renderer: "payout-1")
-  case
-    decisions_model.run(
-      payout_agent.reported(call, actions),
-      context,
-      reads.live(conn),
-    )
-  {
-    // The model received two contents for one read. Another delivery
-    // would read the same ended run, and the cause is not one a retry
-    // cures, so the record keeps the call as a failed attempt and the job
-    // completes.
-    Error(
-      decisions_model.Failure(cause: decisions_model.Contradicted(..), ..) as failure,
-    ) -> keep_unfiled(deps, request, call, failure)
-    Error(failure) -> worker.Failed(decisions_model.describe(failure.cause))
-    Ok(recommendation) -> {
-      let proposal =
-        decisions.proposal(
-          trigger: Trigger("tool_call", run.action_ref_to_string(call.action)),
-          about: Subject("seller", request.seller),
-          context:,
-          recommending: recommendation,
-        )
-        |> decisions.asked_by(requested_by)
-        |> decisions.hanging_from(ParentRun(run.id_to_string(call.action.run)))
+  let key = request_key(request.id)
+  let trigger = Trigger("tool_call", run.action_ref_to_string(call.action))
+  let about = Subject("seller", request.seller)
+  let reads = [
+    decisions_fabric.read(domain.order_read()),
+    decisions_fabric.read(domain.dispute_read()),
+    decisions_fabric.read(domain.history_read()),
+  ]
+  case decisions_fabric.received(snapshot, reads:) {
+    // `drive` hands over only a run that ended, and the three reads are
+    // three tools, so neither refusal is reached.
+    Error(decisions_fabric.NotFinished) ->
+      worker.Failed("the handed-over run has not finished")
+    Error(decisions_fabric.ListedTwice(name:)) ->
+      worker.Failed("the read " <> name <> " is listed twice")
+    Ok(received) -> {
       let admitted =
         decisions_postgres.transaction_with(deps.pool, fn(tx) {
-          use known <- result.try(
-            decisions.recommend_once(
-              payouts(deps),
-              tx,
-              key: request_key(request.id),
-              proposal:,
+          let conn = decisions_postgres.connection(tx)
+          use admission <- result.try(
+            decisions_fabric.recommendation(
+              received,
+              output: payout_agent.proposed,
+              by: call.by,
+              signals: domain.signals(_, request),
+              keeping: db.evidence(),
+              in: conn,
             )
-            |> decisions_postgres.desk,
+            |> result.map_error(fn(failed) {
+              decisions_postgres.Own(EvidenceNotKept(
+                read: failed.read,
+                reason: failed.reason,
+              ))
+            }),
           )
-          db.admitted(decisions_postgres.connection(tx), request.id, known.id)
-          |> result.replace(known)
-          |> result.map_error(decisions_postgres.Own)
+          // The reads the recommendation carries, each with the content
+          // just kept for it.
+          use admission <- result.try(case admission {
+            decisions_fabric.RecordFailure(_) -> Ok(admission)
+            decisions_fabric.Recommend(recommendation) -> {
+              use received <- result.map(
+                list.try_map(
+                  vocabulary.received(recommendation.reads),
+                  fn(read) {
+                    db.evidence().get(conn, read)
+                    |> result.map(fn(content) { #(read, content) })
+                    |> result.map_error(fn(reason) {
+                      decisions_postgres.Own(EvidenceNotRead(read:, reason:))
+                    })
+                  },
+                ),
+              )
+              case domain.readable(received) {
+                Ok(Nil) -> admission
+                // A read the run recorded is not a value its tool returns
+                // now: the call is not filed, and the failed attempt keeps
+                // the reads as recorded.
+                Error(cause) ->
+                  decisions_fabric.RecordFailure(decisions_model.Failure(
+                    cause:,
+                    evidence: [],
+                    reads: recommendation.reads,
+                  ))
+              }
+            }
+          })
+          case admission {
+            decisions_fabric.Recommend(recommendation) -> {
+              let proposal =
+                decisions.proposal(
+                  trigger:,
+                  about:,
+                  context:,
+                  recommending: recommendation,
+                )
+                |> decisions.asked_by(requested_by)
+                |> decisions.hanging_from(
+                  ParentRun(run.id_to_string(call.action.run)),
+                )
+              use known <- result.try(
+                decisions.recommend_once(payouts(deps), tx, key:, proposal:)
+                |> decisions_postgres.desk,
+              )
+              db.admitted(conn, request.id, known.id)
+              |> result.replace(Filed(known))
+              |> result.map_error(fn(error) {
+                decisions_postgres.Own(RowNotWritten(error))
+              })
+            }
+            // The run holds two contents for one read, the call's
+            // arguments are not a payout, or a read is not its tool's
+            // value. The record keeps the call as a failed attempt, and
+            // the job fails as it does for a run that stopped.
+            decisions_fabric.RecordFailure(failure) ->
+              keep_unfiled(deps, tx, key, trigger, about, failure)
+              |> result.replace(NotFiled(failure.cause))
+              |> decisions_postgres.desk
+          }
         })
       case admitted {
-        Ok(known) -> {
+        Ok(Filed(known)) -> {
           events.announce(
             request.id,
             events.Admitted,
@@ -429,79 +554,74 @@ fn admit(
           )
           worker.Succeeded(known.id)
         }
+        Ok(NotFiled(cause)) -> worker.Failed(unfiled(cause))
         // The seller's account was suspended while the agent worked: the
         // payout is stale before it began. The run already ended with its
         // handover, so nothing waits on it; the settlement follower tells
         // the seller.
-        Error(decisions_postgres.LibraryFailed(decisions_postgres.Refused(decisions.SupersededBefore(
-          _,
-        )))) -> worker.Succeeded("superseded before the agent proposed")
-        Error(decisions_postgres.LibraryFailed(decisions_postgres.Refused(
-          refusal,
-        ))) ->
-          case decisions.disposition(refusal) {
-            decisions.Transient | decisions.Retry ->
-              worker.Snoozed(
-                duration.milliseconds(200),
-                decisions.describe(refusal),
-              )
-            decisions.Poisoned -> worker.Discarded(decisions.describe(refusal))
-            decisions.Final -> worker.Failed(decisions.describe(refusal))
-          }
+        // The same holds for a failed attempt written after the record's
+        // own deadline, whose wake-up may not have been delivered yet.
         Error(decisions_postgres.LibraryFailed(failure)) ->
+          ended_before(failure)
+          |> result.lazy_unwrap(fn() {
+            case failure {
+              decisions_postgres.Refused(refusal) ->
+                case decisions.disposition(refusal) {
+                  decisions.Transient | decisions.Retry ->
+                    worker.Snoozed(
+                      duration.milliseconds(200),
+                      decisions.describe(refusal),
+                    )
+                  decisions.Poisoned ->
+                    worker.Discarded(decisions.describe(refusal))
+                  decisions.Final -> worker.Failed(decisions.describe(refusal))
+                }
+              _ ->
+                worker.Snoozed(
+                  duration.milliseconds(200),
+                  decisions_postgres.describe(failure),
+                )
+            }
+          })
+        Error(decisions_postgres.OwnFailed(error)) ->
           worker.Snoozed(
             duration.milliseconds(200),
-            decisions_postgres.describe(failure),
+            describe_not_admitted(error),
           )
-        Error(decisions_postgres.OwnFailed(error)) ->
-          worker.Snoozed(duration.milliseconds(200), db.describe(error))
       }
     }
   }
 }
 
 /// Keep a handed-over call that cannot be filed as a failed attempt under
-/// the request's key, once: its trigger is the call, and an attempt with
-/// that trigger is not recorded again. The read and the write share the
-/// key's lock, so two deliveries at once record one attempt.
+/// the request's key, once, in the admitting transaction: its trigger is
+/// the call, and an attempt with that trigger is not recorded again. The
+/// read and the write share the key's lock, so two deliveries at once, or
+/// one delivered again after it recorded the attempt and before it
+/// answered, record one attempt.
 fn keep_unfiled(
   deps: Deps,
-  request: domain.Request,
-  call: payout_agent.Handed,
+  tx: decisions_postgres.Tx,
+  key: String,
+  trigger: vocabulary.Trigger,
+  about: vocabulary.Subject,
   failure: decisions_model.Failure,
-) -> worker.Response(String, String) {
-  let key = request_key(request.id)
-  let trigger = Trigger("tool_call", run.action_ref_to_string(call.action))
-  let kept =
-    decisions_postgres.transaction(deps.pool, fn(tx) {
-      use record <- result.try(decisions.read_record(payouts(deps), tx, key:))
-      let attempts = case record {
-        decisions.NotBegun(pending) -> pending.attempts
-        decisions.Begun(known) -> known.attempts
-      }
-      case list.any(attempts, fn(attempt) { attempt.trigger == trigger }) {
-        True -> Ok(attempts)
-        False ->
-          decisions.record_failure(
-            payouts(deps),
-            tx,
-            key:,
-            trigger:,
-            about: Subject("seller", request.seller),
-            failure:,
-          )
-      }
-    })
-  case kept {
-    Ok(_) -> worker.Succeeded(unfiled(failure.cause))
-    // As for a failed run: the job ends only once the attempt is on the
-    // record. A payout superseded meanwhile is found ended on the next
-    // delivery.
-    Error(error) ->
-      worker.Snoozed(
-        duration.milliseconds(200),
-        "the failed attempt was not recorded: "
-          <> decisions_postgres.describe(error),
+) -> Result(List(occurrence.Attempt), decisions.Refusal) {
+  use record <- result.try(decisions.read_record(payouts(deps), tx, key:))
+  let attempts = case record {
+    decisions.NotBegun(pending) -> pending.attempts
+    decisions.Begun(known) -> known.attempts
+  }
+  case list.any(attempts, fn(attempt) { attempt.trigger == trigger }) {
+    True -> Ok(attempts)
+    False ->
+      decisions.record_failure(
+        payouts(deps),
+        tx,
+        key:,
+        trigger:,
+        about:,
+        failure:,
       )
   }
 }
@@ -518,10 +638,17 @@ pub fn follower(deps: Deps) -> decisions_postgres.Follower {
   #(domain.payout_point_name, fn(tx, id) {
     case decisions.read(payouts(deps), tx, occurrence: id) {
       Ok(known) -> follow(deps, decisions_postgres.connection(tx), id, known)
-      // Superseded before the agent proposed: there is no occurrence and no
-      // handed-over call to continue from, so the seller is told here, once.
+      // Ended before the agent proposed, by a newer event or at the
+      // request's deadline: there is no occurrence and no handed-over call
+      // to continue from, so the seller is told here, once.
       Error(decisions.SupersededBefore(event:)) ->
-        tell_superseded_before(decisions_postgres.connection(tx), id, event)
+        tell_ended_before(
+          decisions_postgres.connection(tx),
+          id,
+          domain.Superseded(event),
+        )
+      Error(decisions.DeadlinePassedBefore(_)) ->
+        tell_ended_before(decisions_postgres.connection(tx), id, domain.Expired)
       Error(refusal) -> Error(decisions.DeskRefused(refusal))
     }
   })
@@ -535,10 +662,10 @@ pub fn request_of_key(key: String) -> Result(String, Nil) {
   }
 }
 
-fn tell_superseded_before(
+fn tell_ended_before(
   tx: pog.Connection,
   key: String,
-  event: String,
+  truth: domain.Truth,
 ) -> Result(Nil, decisions.HandlerFailure) {
   let failed = fn(detail) { decisions.ApplicationFailed(detail) }
   use request_id <- result.try(
@@ -549,7 +676,6 @@ fn tell_superseded_before(
     db.request(tx, request_id)
     |> result.map_error(fn(e) { failed(db.describe(e)) }),
   )
-  let truth = domain.Superseded(event)
   use first <- result.map(
     db.tell(
       tx,
@@ -857,7 +983,7 @@ pub fn tell(
         Session(
           request: request.id,
           seller: known.subject.id,
-          sources: reads.live(conn),
+          db: conn,
           settled: Some(truth),
         )
       case

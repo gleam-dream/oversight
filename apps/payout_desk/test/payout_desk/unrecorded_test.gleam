@@ -1,6 +1,10 @@
 //// A write the record or the seller depends on that fails is not taken for
 //// done: the job waits for the store and writes again.
 
+import decisions
+import decisions/vocabulary
+import decisions_postgres
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
 import gleam/list
@@ -152,4 +156,128 @@ pub fn an_unreadable_record_drives_no_run_test() {
   assert process.receive(calls, 0) == Error(Nil)
   let assert [agent] = ran(running, "payout.agent")
   assert agent.state == job.Scheduled
+}
+
+/// Evidence that cannot be kept leaves the agent job unfinished: the call
+/// is not filed without what its model read, and no attempt is spent or
+/// recorded. Once the store takes the evidence, the job files the payout
+/// from the same run.
+pub fn unkept_evidence_keeps_the_agent_job_test() {
+  use running <- support.with_app("unkept_evidence", fn(s) { s })
+  let restore = refuse_insert(running.db, "evidence", "true")
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-7004",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let assert Ok(Nil) =
+    app.request(
+      running,
+      world.request("r-u4", "O-7004"),
+      requested_by: world.fiona,
+    )
+  let assert True =
+    support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
+  let assert [agent] = ran(running, "payout.agent")
+  assert agent.state != job.Succeeded
+  // Grind counts a snoozed delivery as no attempt.
+  assert agent.attempt <= 1
+  assert app.occurrence_of(running, "r-u4", 0)
+    == Error("the agent has not proposed yet")
+  restore()
+
+  let assert Ok(id) = app.occurrence_of(running, "r-u4", 15_000)
+  let known = support.read(running, id)
+  assert known.attempts == []
+  assert list.length(vocabulary.received(known.recommendation.reads)) == 3
+}
+
+/// Makes the evidence table keep every row under another revision than the
+/// one it was given, the way a store that misfiles what it takes would: the
+/// insert succeeds, and reading the row back by its reference finds
+/// nothing. Returns the function that removes the fault.
+fn misfile_evidence(db: pog.Connection) -> fn() -> Nil {
+  let run = fn(sql) {
+    let assert Ok(_) = pog.query(sql) |> pog.execute(db)
+    Nil
+  }
+  run(
+    "CREATE FUNCTION misfile() RETURNS trigger AS $$
+     BEGIN NEW.revision := NEW.revision || '-misfiled'; RETURN NEW; END $$
+     LANGUAGE plpgsql",
+  )
+  run(
+    "CREATE TRIGGER misfile BEFORE INSERT ON evidence
+     FOR EACH ROW EXECUTE FUNCTION misfile()",
+  )
+  fn() {
+    run("DROP TRIGGER misfile ON evidence")
+    run("DROP FUNCTION misfile()")
+  }
+}
+
+fn evidence_rows(db: pog.Connection) -> Int {
+  let assert Ok(pog.Returned(rows: [count], ..)) =
+    pog.query("SELECT count(*)::int FROM evidence")
+    |> pog.returning(decode.at([0], decode.int))
+    |> pog.execute(db)
+  count
+}
+
+/// Evidence that is kept and cannot be read back leaves the agent job
+/// unfinished. The admitting job reads each read's content back to check
+/// it is its tool's value; when that fails, its transaction rolls back
+/// with the evidence it had kept, so no payout and no failed attempt is
+/// recorded, and the job waits without spending an attempt. Once the
+/// store reads back what it keeps, the job files the payout from the same
+/// run.
+pub fn evidence_not_read_back_keeps_the_agent_job_test() {
+  use running <- support.with_app("unread_evidence", fn(s) { s })
+  let restore = misfile_evidence(running.db)
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-7005",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let assert Ok(Nil) =
+    app.request(
+      running,
+      world.request("r-u5", "O-7005"),
+      requested_by: world.fiona,
+    )
+  let assert True =
+    support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
+  let assert [agent] = ran(running, "payout.agent")
+  // Snoozed, which Grind counts as no attempt, and delivered again.
+  assert agent.state == job.Scheduled || agent.state == job.Executing
+  assert agent.attempt <= 1
+  assert agent.snooze_count > 0
+  // Nothing of the admission was committed: no payout, no failed attempt,
+  // and none of the evidence the transaction had kept.
+  assert app.occurrence_of(running, "r-u5", 0)
+    == Error("the agent has not proposed yet")
+  let assert Ok(decisions.NotBegun(pending)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.read_record(
+      app.payout_desk(running),
+      _,
+      key: jobs.request_key("r-u5"),
+    ))
+  assert pending.attempts == []
+  assert evidence_rows(running.db) == 0
+  restore()
+
+  let assert Ok(id) = app.occurrence_of(running, "r-u5", 15_000)
+  let known = support.read(running, id)
+  assert known.attempts == []
+  // The request's first run, not a retry's.
+  let assert vocabulary.RunAction(run: "payout-r-u5", ..) =
+    known.recommendation.explanation
+  assert list.length(vocabulary.received(known.recommendation.reads)) == 3
+  assert evidence_rows(running.db) == 3
 }
