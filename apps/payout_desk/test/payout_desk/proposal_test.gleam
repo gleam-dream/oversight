@@ -240,7 +240,8 @@ pub fn a_proposal_for_another_seller_is_never_filed_test() {
 /// The deployed agent's model names another order and seller in its
 /// proposal. The deployed definition has no such field, so Fabric refuses
 /// the call before the policy sees it: nothing is handed over, nothing is
-/// filed, and the request ends at its deadline with nothing paid.
+/// filed, each run that answers instead is a failed attempt, and the
+/// request ends at its deadline with nothing paid.
 pub fn the_deployed_proposal_refuses_a_named_order_and_seller_test() {
   use running <- support.with_app("names", fn(s) {
     app.Settings(
@@ -299,7 +300,12 @@ pub fn the_deployed_proposal_refuses_a_named_order_and_seller_test() {
     })
     == [run.InvalidArguments("$: unknown field")]
   let assert run.Finished(run.Completed(_)) = snapshot.status
-  assert pending.attempts == []
+  // Each such run is a failed attempt, and none of them filed anything.
+  assert pending.attempts != []
+  list.each(pending.attempts, fn(attempt) {
+    let assert model.Declined(detail) = attempt.failure.cause
+    assert string.starts_with(detail, "the run answered without proposing: ")
+  })
 }
 
 /// Two payouts filed by version 2, whose proposal named the payout's own

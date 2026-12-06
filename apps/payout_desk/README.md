@@ -6,7 +6,11 @@
 A marketplace pays its sellers. A Fabric support agent investigates a seller's
 request after a disputed order and proposes a payout. Its policy hands the
 `propose_payout` call over to a `decisions` decision point and the run ends: the call
-pays nothing, and no approval is left to expire. The request is expected
+pays nothing, and no approval is left to expire. A request is taken only for an order
+of its own seller: `app.request` answers a typed refusal (`jobs.NotRequested`) for an
+unknown order, another seller's order or an id that is too long, and records nothing.
+`app.request` does not authenticate anyone: its caller must authenticate the requester
+and pass that identity as `requested_by`, which the application trusts as given. The request is expected
 at the `payout` point under its own key when it is admitted, until its deadline
 (`Settings.expected_for`, 48 hours by default), and the call is admitted
 under that key, with the reads the model received, by the recommender version that
@@ -17,7 +21,7 @@ tell finance so, with the reason, so that it is rejected and not approved in vai
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
 content as evidence in the transaction that files the call. A run that fails, or
 whose call cannot be filed, is a failed attempt on the request's record, and the next
-delivery starts a fresh run; a request with no payout at its deadline lapses through
+delivery starts a fresh run, as does a run that answers without proposing; a request with no payout at its deadline lapses through
 the record's own wake-up, and the seller is told nothing was paid, also when Grind has
 spent the agent job's attempts and failed it for good long before. A payout carries its request's deadline, so finance
 decides it within the earlier of that and the point's validity, by default the same
@@ -75,7 +79,10 @@ written before the reads were derived from the run, read beside a new one, a pro
 that names another order or another seller, never filed, a payout the earlier
 recommender version filed, opened, exported and released only when it is for its
 request, a proposal of zero or less, never filed, a correction to zero or less,
-refused, and a small proposal above what the dispute owes, which asks finance.
+refused, a small proposal above what the dispute owes, which asks finance, a request
+for another seller's order or an unknown one, refused, a stored request for another
+seller's order, which gets no won-dispute signal, and a run that answers without
+proposing, kept as a failed attempt.
 
 The [composition contract](../../docs/design/design-layer.pdf) describes the
 payout desk. [ADR 0039](../../docs/adr/0039-hand-the-payout-call-over-and-tell-it-in-a-follow-on-run.md)
@@ -92,7 +99,10 @@ why the proposal names no seller or order and the application writes them from
 the request;
 [ADR 0050](../../docs/adr/0050-hold-a-payouts-amount-above-zero-and-within-what-is-owed.md)
 why an amount is above zero by its type and a small payout proceeds only within
-what the dispute owes; and
+what the dispute owes;
+[ADR 0051](../../docs/adr/0051-take-a-payout-request-only-for-its-sellers-order.md)
+why a request is taken only for its seller's order, who authenticates the
+requester, and why a run that answers without proposing is a failed attempt; and
 [ADR 0037](../../docs/adr/0037-expect-recommendations-at-admission-and-key-payouts-by-request.md)
 why a payout is expected when its request is admitted and keyed by the request, why a
 failed agent run is retried in a fresh run, and how a suspension supersedes it.

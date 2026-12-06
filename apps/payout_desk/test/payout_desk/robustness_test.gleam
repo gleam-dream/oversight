@@ -329,7 +329,7 @@ pub fn a_request_key_stays_within_the_store_bounds_test() {
   let longest = string.repeat("r", jobs.max_request_id_bytes)
   assert string.byte_size("release:" <> jobs.request_key(longest)) <= 255
   use running <- support.with_app("key_bound", fn(s) { s })
-  let assert Error("a request id is at most 64 bytes") =
+  let assert Error(jobs.IdTooLong) =
     app.request(
       running,
       world.request(longest <> "r", "O-2011"),

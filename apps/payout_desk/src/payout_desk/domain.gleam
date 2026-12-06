@@ -617,7 +617,9 @@ fn decoded(
 /// computed from the reads the recommendation carries, each with the
 /// content the model received, never from its text: the dispute read for
 /// the request's order, and the history read for its seller. A read the
-/// model did not receive reports no signal. `proposed` is the payout the
+/// model did not receive reports no signal. That the seller won the
+/// dispute is reported only when the order the model read is the request's
+/// seller's: another seller's won dispute says nothing for this one. `proposed` is the payout the
 /// call asks for, when it is one: whether it asks more than that dispute
 /// owes is a signal too, and without the dispute there is none.
 pub fn signals(
@@ -625,11 +627,20 @@ pub fn signals(
   request: Request,
   proposed: Option(Payout),
 ) -> List(#(String, vocabulary.Fact)) {
+  let own_order = case one(received, order_read(), OrderQuery(request.order)) {
+    Ok(order) -> order.seller == request.seller
+    Error(Nil) -> False
+  }
   list.flatten([
     case one(received, dispute_read(), OrderQuery(request.order)) {
       Ok(dispute) ->
         list.flatten([
-          [fact.set(dispute_for_seller(), dispute.status == won_by_seller)],
+          case own_order {
+            True -> [
+              fact.set(dispute_for_seller(), dispute.status == won_by_seller),
+            ]
+            False -> []
+          },
           case proposed {
             Some(payout) -> [
               fact.set(

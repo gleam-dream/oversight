@@ -515,7 +515,7 @@ pub fn request(
   app: App,
   request: domain.Request,
   requested_by requested_by: String,
-) -> Result(Nil, String) {
+) -> Result(Nil, jobs.NotRequested) {
   jobs.request(app.deps, request, requested_by:)
 }
 

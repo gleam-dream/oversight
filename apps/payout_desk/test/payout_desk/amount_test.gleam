@@ -90,7 +90,8 @@ fn proposal_states(running: App, request: String) -> List(run.ActionState) {
 /// A model proposes `cents`, zero or less, on a dispute the seller won,
 /// which would let a small payout proceed with no person. Fabric refuses
 /// the call's arguments, so nothing is handed over, filed, reserved or
-/// paid, and the request ends at its deadline.
+/// paid; each run is a failed attempt, and the request ends at its
+/// deadline.
 fn a_proposal_of_is_never_filed(name: String, cents: Int) -> Nil {
   use running <- support.with_app(name, fn(s) {
     app.Settings(
