@@ -13,6 +13,7 @@ import decisions/fact
 import decisions/model
 import decisions/occurrence
 import decisions/vocabulary.{type Ref, RunAction}
+import decisions/wire
 import decisions_fabric
 import decisions_postgres
 import fabric
@@ -20,8 +21,10 @@ import fabric/run
 import fabric/tool
 import gleam/erlang/process.{type Subject}
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import gleam/time/duration
 import grind/admin
@@ -33,6 +36,7 @@ import payout_desk/app.{type App}
 import payout_desk/db
 import payout_desk/domain.{type OrderQuery, OrderQuery}
 import payout_desk/jobs
+import payout_desk/reads
 import payout_desk/review
 import payout_desk/world
 import support
@@ -543,4 +547,146 @@ pub fn reads_about_another_order_give_the_request_no_signal_test() {
   assert fact.get(known.recommendation.signals, domain.recent_chargeback())
     == Error(Nil)
   let assert occurrence.Awaiting(_) = known.status
+}
+
+/// A read tool as the application declared it before its reads were
+/// derived from the run: it captured what it read as evidence under the
+/// bare id, and returned an envelope naming that evidence around the
+/// content, replayable after a crash.
+fn enveloped(
+  definition: tool.Definition(input, output),
+  id: fn(input) -> String,
+) -> tool.Tool(Session) {
+  let name = tool.name(definition)
+  tool.define(
+    name,
+    "As the earlier version declared it.",
+    tool.input_codec(definition),
+    {
+      use evidence <- codec.field(
+        "evidence",
+        codec.list(codec.string()),
+        get: fn(e: #(List(String), String)) { e.0 },
+      )
+      use content <- codec.field(
+        "content",
+        codec.string(),
+        get: fn(e: #(List(String), String)) { e.1 },
+      )
+      codec.success(#(evidence, content))
+    },
+  )
+  |> tool.bind(
+    fn(session: Session, _call, input) {
+      let argument = id(input)
+      use content <- result.map(
+        model.capture(db.evidence(), session.db, name:, argument:, fetch: fn() {
+          reads.fetch(session.db, name, argument)
+        }),
+      )
+      let evidence = model.reference(name:, argument:, content:)
+      #([json.to_string(wire.ref(evidence))], content)
+    },
+    tool.Explain,
+  )
+  |> tool.with_replay(3)
+}
+
+fn enveloping() -> List(tool.Tool(Session)) {
+  [
+    enveloped(domain.order_read(), fn(q: OrderQuery) { q.order }),
+    enveloped(domain.dispute_read(), fn(q: OrderQuery) { q.order }),
+    enveloped(domain.history_read(), fn(q: domain.SellerQuery) { q.seller }),
+    payout_agent.propose_tool(),
+  ]
+}
+
+/// A run from before this version handed its proposal over and was not
+/// filed yet: its read results are envelopes, not the values the deployed
+/// tools return. The reads its model received stay what the run recorded,
+/// but the request's signals cannot be read from them, so the call is not
+/// filed. The record keeps one failed attempt that names the read and
+/// holds the reads as recorded, the job fails, and the request's second
+/// run, with the deployed tools, files a payout whose every read is the
+/// tool's value and whose signals come from them.
+pub fn a_run_whose_reads_are_envelopes_is_a_failed_attempt_and_a_fresh_run_files_test() {
+  use running <- support.with_app("enveloped", fn(s) { s })
+  let order = "O-7108"
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order:,
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let request = world.request("r-k8", order)
+  let assert Ok(earlier) =
+    payout_agent.build(
+      payout_agent.recommender_id,
+      payout_agent.Careful,
+      fn() { False },
+      enveloping,
+    )
+  let session =
+    Session(
+      request: request.id,
+      seller: request.seller,
+      db: running.db,
+      settled: None,
+    )
+  let assert Ok(payout_agent.HandedOver(snapshot:, ..)) =
+    payout_agent.drive(
+      running.deps.runs,
+      earlier,
+      session,
+      id: payout_agent.run_id(request.id, 0),
+      prompt: payout_agent.prompt(request),
+      within: duration.seconds(10),
+    )
+  // Its dispute read is an envelope around the dispute.
+  let assert Ok(run.Succeeded(content: enveloped_dispute)) =
+    list.find_map(snapshot.actions, fn(a) {
+      case a.call.name == domain.read_dispute {
+        True -> Ok(a.state)
+        False -> Error(Nil)
+      }
+    })
+  assert string.starts_with(enveloped_dispute, "{\"evidence\":[")
+
+  // The filing job finds the ended run, fails, and is delivered again.
+  let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
+  let assert Ok(id) = app.occurrence_of(running, "r-k8", 20_000)
+  let known = support.read(running, id)
+  let assert [attempt] = known.attempts
+  let assert model.ReadFailed(read:, ..) = attempt.failure.cause
+  assert read == domain.read_order
+  assert attempt.trigger.kind == "tool_call"
+  assert string.contains(
+    attempt.trigger.id,
+    run.id_to_string(payout_agent.run_id("r-k8", 0)),
+  )
+  // The failed attempt holds the reads as the run recorded them.
+  let before = vocabulary.received(attempt.failure.reads)
+  assert list.map(before, fn(ref) { ref.kind })
+    == [domain.read_order, domain.read_dispute, domain.read_history]
+  let assert [_, dispute_before, _] = before
+  assert kept(running, dispute_before) == enveloped_dispute
+
+  // The payout is the second run's, read with the deployed tools.
+  let assert RunAction(run: fresh, ..) = known.recommendation.explanation
+  assert fresh == run.id_to_string(payout_agent.run_id("r-k8", 1))
+  assert known.recommendation.output.amount_cents == 8000
+  assert fact.get(known.recommendation.signals, domain.dispute_for_seller())
+    == Ok(False)
+  assert fact.get(known.recommendation.signals, domain.recent_chargeback())
+    == Ok(False)
+  let assert [_, dispute, _] = vocabulary.received(known.recommendation.reads)
+  let assert Ok(read) =
+    codec.decode_json(domain.dispute_codec(), kept(running, dispute))
+  assert read.seller_owed_cents == 8000
+  let assert True = support.eventually(10_000, fn() { finished(running) != [] })
+  let assert [agent_job] = finished(running)
+  assert agent_job.state == job.Succeeded
+  assert agent_job.attempt == 2
 }

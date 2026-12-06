@@ -37,12 +37,18 @@ failed run in a fresh one, the follow-on run and what the seller hears stand
   the request's attempts and starts its next run, so a run with an attempt on
   the record is never driven or admitted again. No attempt ends a request.
 - A request's payout is expected until a deadline (`decisions.expect_until`),
-  24 hours after the request by default (`Settings.expected_for`). A record
+  48 hours after the request by default (`Settings.expected_for`). A record
   with no payout by then lapses when its wake-up is delivered, the settlement
   follower tells the seller that nothing was paid, and the agent job completes
   without another run. A payout proposed in time carries that deadline too:
   finance decides it within the earlier of the request's deadline and the
   point's validity.
+- A handed-over call is filed only when every read its recommendation would
+  carry is a value its tool returns now (`domain.readable`). Otherwise it is
+  a failed attempt with the cause `ReadFailed` naming the read, and holds the
+  reads as the run recorded them. This is what becomes of a run that handed
+  its call over before this change and was not yet filed: its read results
+  are envelopes.
 - The review's summary lists each request with no payout: how many attempts
   failed, why the last did, and what ended it, if anything did.
 - Records written before this named a read by a bare id, the order or the
@@ -88,9 +94,26 @@ failed run in a fresh one, the follow-on run and what the seller hears stand
   than that ends it first, and the next delivery completes the job. Either
   way the record ends at the deadline, by the wake-up `decisions_postgres`
   delivers and sweeps for.
-- The request's deadline is also the payout's: with the default 24 hours, a
-  payout waits for finance at most until 24 hours after its request, where
-  the point's validity alone allowed 48 hours after the proposal.
+- The request's deadline is also the payout's. The default is the point's
+  validity, 48 hours, counted from the request, where the validity alone
+  counted from the proposal; the agent proposes within seconds, so the time
+  finance has is practically what it was. A deadline set shorter than the
+  validity shortens it.
+- `decisions_fabric` 0.2.0 keeps a `Succeeded` read as the run recorded it,
+  whatever the tool's output codec reads today; 0.1.0 dropped a read the
+  deployed codec did not decode, and would have filed a run from before this
+  change with no reads. Kept as recorded, an envelope is still not something
+  the signals can be read from: a payout filed with it would report no signal
+  for a dispute its model did read, which the policy cannot tell from a
+  dispute never read. Reading the envelope's inner value instead would put
+  the envelope's text on the record as the read's content and digest, a third
+  shape for every later reader. Refusing to file costs each request in
+  flight at the deployment one more agent run, by the path a failed attempt
+  already takes, and every filed payout's reads are then values its own tools
+  return.
+- The check reads the contents back from the evidence table in the filing
+  transaction, where the package has just kept them: the package gives the
+  contents to the function that computes the signals, which cannot refuse.
 - Evidence is now written when the call is filed, not when the tool reads. A
   run that never hands a call over keeps no evidence; its reads remain in
   Fabric's record while Fabric retains the run.

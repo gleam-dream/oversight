@@ -527,8 +527,44 @@ pub fn signals(
   ])
 }
 
+/// Whether every read is a value its tool returns: the first that is not
+/// is the cause the call is not filed for. A run that handed its call over
+/// before the reads returned plain values recorded envelopes, which the
+/// record keeps as its model received them; `signals` cannot read them, and
+/// a payout filed with them would report no signal for a dispute its model
+/// did read. So such a call is a failed attempt, and the request's next run
+/// reads with the tools deployed now. A read of no tool known here passes.
+pub fn readable(received: List(#(Ref, String))) -> Result(Nil, model.Cause) {
+  list.try_each(received, fn(read) {
+    let #(ref, content) = read
+    case ref.kind {
+      kind if kind == read_order -> returned(order_read(), content)
+      kind if kind == read_dispute -> returned(dispute_read(), content)
+      kind if kind == read_history -> returned(history_read(), content)
+      _ -> Ok(Nil)
+    }
+    |> result.map_error(fn(reason) {
+      model.ReadFailed(
+        read: ref.kind,
+        argument: ref.id,
+        reason: "the recorded content is not the tool's output: " <> reason,
+      )
+    })
+  })
+}
+
+fn returned(
+  definition: tool.Definition(input, output),
+  content: String,
+) -> Result(Nil, String) {
+  codec.decode_json(tool.output_codec(definition), content)
+  |> result.replace(Nil)
+  |> result.map_error(codec.describe_decode_error)
+}
+
 /// The content of the read of `definition` asked `input`, among the reads
-/// received.
+/// received. `readable` has passed for them, so a read that is found
+/// decodes.
 fn one(
   received: List(#(Ref, String)),
   definition: tool.Definition(input, output),

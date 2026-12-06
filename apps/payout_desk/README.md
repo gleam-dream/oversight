@@ -8,7 +8,7 @@ request after a disputed order and proposes a payout. Its policy hands the
 `propose_payout` call over to a `decisions` decision point and the run ends: the call
 pays nothing, and no approval is left to expire. The request is expected
 at the `payout` point under its own key when it is admitted, until its deadline
-(`Settings.expected_for`, 24 hours by default), and the call is admitted
+(`Settings.expected_for`, 48 hours by default), and the call is admitted
 under that key, with the reads the model received, by the recommender version that
 handed it over. The agent's reads are declared with `tool.read`, so one run reads one
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
@@ -16,7 +16,9 @@ content as evidence in the transaction that files the call. A run that fails, or
 whose call cannot be filed, is a failed attempt on the request's record, and the next
 delivery starts a fresh run; a request with no payout at its deadline lapses, and the
 seller is told nothing was paid. A payout carries its request's deadline, so finance
-decides it within the earlier of that and the point's validity. A versioned policy lets a small
+decides it within the earlier of that and the point's validity, by default the same
+48 hours. A call is filed only when every read it carries is a value its tool returns
+now; a run from before the reads returned plain values is retried in a fresh run. A versioned policy lets a small
 payout the seller's dispute won proceed after an undo window stated in the policy rule,
 during which finance may withdraw it; asks someone in finance other than the
 person who asked for the rest; asks two from finance from 500.00, and after an hour two
@@ -59,8 +61,9 @@ same record, a request named like another request's retry, a handed-over run tha
 no turn before the decision, a follow-on model that proposes again, a job killed
 between the handover and the filing, a settlement notice delivered twice, a dispute
 read again after it changed, answered from the first read, a call whose run holds one
-dispute at two contents and a call that is not a payout, each kept as a failed attempt
-and followed by a fresh run that files, a request whose runs keep failing, lapsed at
+dispute at two contents, a call that is not a payout and a run whose reads are
+envelopes, each kept as a failed attempt and followed by a fresh run that files,
+evidence that cannot be kept, a request whose runs keep failing, lapsed at
 its deadline, reads about another order, which give the request no signal, and a record
 written before the reads were derived from the run, read beside a new one.
 

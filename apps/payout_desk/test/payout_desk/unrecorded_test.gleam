@@ -1,6 +1,7 @@
 //// A write the record or the seller depends on that fails is not taken for
 //// done: the job waits for the store and writes again.
 
+import decisions/vocabulary
 import gleam/erlang/process
 import gleam/int
 import gleam/list
@@ -152,4 +153,41 @@ pub fn an_unreadable_record_drives_no_run_test() {
   assert process.receive(calls, 0) == Error(Nil)
   let assert [agent] = ran(running, "payout.agent")
   assert agent.state == job.Scheduled
+}
+
+/// Evidence that cannot be kept leaves the agent job unfinished: the call
+/// is not filed without what its model read, and no attempt is spent or
+/// recorded. Once the store takes the evidence, the job files the payout
+/// from the same run.
+pub fn unkept_evidence_keeps_the_agent_job_test() {
+  use running <- support.with_app("unkept_evidence", fn(s) { s })
+  let restore = refuse_insert(running.db, "evidence", "true")
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-7004",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let assert Ok(Nil) =
+    app.request(
+      running,
+      world.request("r-u4", "O-7004"),
+      requested_by: world.fiona,
+    )
+  let assert True =
+    support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
+  let assert [agent] = ran(running, "payout.agent")
+  assert agent.state != job.Succeeded
+  // Grind counts a snoozed delivery as no attempt.
+  assert agent.attempt <= 1
+  assert app.occurrence_of(running, "r-u4", 0)
+    == Error("the agent has not proposed yet")
+  restore()
+
+  let assert Ok(id) = app.occurrence_of(running, "r-u4", 15_000)
+  let known = support.read(running, id)
+  assert known.attempts == []
+  assert list.length(vocabulary.received(known.recommendation.reads)) == 3
 }

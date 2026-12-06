@@ -29,7 +29,7 @@ sinal = ">= 0.3.0 and < 0.4.0"
 # are above.
 decisions = ">= 0.5.0 and < 0.6.0"
 decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_postgres-v0.6.0", path = "integrations/decisions_postgres" }
-decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_fabric-v0.1.0", path = "integrations/decisions_fabric" }
+decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_fabric-v0.2.0", path = "integrations/decisions_fabric" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

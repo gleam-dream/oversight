@@ -381,6 +381,37 @@ fn drive_and_admit(
   }
 }
 
+/// Why the admitting transaction rolled back, apart from the desk's own
+/// refusals. Each is the store failing, so the job waits and tries again.
+type NotAdmitted {
+  /// The evidence store did not keep a read's content.
+  EvidenceNotKept(read: vocabulary.Ref, reason: String)
+  /// The evidence store did not give back a read's content it had kept.
+  EvidenceNotRead(read: vocabulary.Ref, reason: String)
+  /// The application's own row was not written.
+  RowNotWritten(db.DbError)
+}
+
+fn describe_not_admitted(error: NotAdmitted) -> String {
+  case error {
+    EvidenceNotKept(read:, reason:) ->
+      "the evidence of "
+      <> read.kind
+      <> "("
+      <> read.id
+      <> ") was not kept: "
+      <> reason
+    EvidenceNotRead(read:, reason:) ->
+      "the evidence of "
+      <> read.kind
+      <> "("
+      <> read.id
+      <> ") was not read: "
+      <> reason
+    RowNotWritten(error) -> db.describe(error)
+  }
+}
+
 /// What became of a handed-over call.
 type Admitted {
   /// It is the request's occurrence.
@@ -398,11 +429,12 @@ type Admitted {
 /// request, and the failed attempt by the call.
 ///
 /// A failed attempt ends nothing. The next delivery counts it (`prior`)
-/// and starts the request's next run, which is what cures both causes: a
+/// and starts the request's next run, which is what cures each cause: a
 /// call whose arguments the payout point does not decode was handed over
-/// by another version's proposal, and a run that holds two contents for
-/// one read was touched by a Fabric 0.7 node. The request ends by a
-/// payout or at its deadline.
+/// by another version's proposal, a read that is not its tool's value
+/// (`domain.readable`) was made by another version's tool, and a run that
+/// holds two contents for one read was touched by a Fabric 0.7 node. The
+/// request ends by a payout or at its deadline.
 fn admit(
   deps: Deps,
   request: domain.Request,
@@ -441,10 +473,44 @@ fn admit(
               keeping: db.evidence(),
               in: conn,
             )
-            |> result.map_error(fn(detail) {
-              decisions_postgres.Own(db.Query(detail))
+            |> result.map_error(fn(failed) {
+              decisions_postgres.Own(EvidenceNotKept(
+                read: failed.read,
+                reason: failed.reason,
+              ))
             }),
           )
+          // The reads the recommendation carries, each with the content
+          // just kept for it.
+          use admission <- result.try(case admission {
+            decisions_fabric.RecordFailure(_) -> Ok(admission)
+            decisions_fabric.Recommend(recommendation) -> {
+              use received <- result.map(
+                list.try_map(
+                  vocabulary.received(recommendation.reads),
+                  fn(read) {
+                    db.evidence().get(conn, read)
+                    |> result.map(fn(content) { #(read, content) })
+                    |> result.map_error(fn(reason) {
+                      decisions_postgres.Own(EvidenceNotRead(read:, reason:))
+                    })
+                  },
+                ),
+              )
+              case domain.readable(received) {
+                Ok(Nil) -> admission
+                // A read the run recorded is not a value its tool returns
+                // now: the call is not filed, and the failed attempt keeps
+                // the reads as recorded.
+                Error(cause) ->
+                  decisions_fabric.RecordFailure(decisions_model.Failure(
+                    cause:,
+                    evidence: [],
+                    reads: recommendation.reads,
+                  ))
+              }
+            }
+          })
           case admission {
             decisions_fabric.Recommend(recommendation) -> {
               let proposal =
@@ -464,12 +530,14 @@ fn admit(
               )
               db.admitted(conn, request.id, known.id)
               |> result.replace(Filed(known))
-              |> result.map_error(decisions_postgres.Own)
+              |> result.map_error(fn(error) {
+                decisions_postgres.Own(RowNotWritten(error))
+              })
             }
-            // The run holds two contents for one read, or the call's
-            // arguments are not a payout. The record keeps the call as a
-            // failed attempt, and the job fails as it does for a run that
-            // stopped.
+            // The run holds two contents for one read, the call's
+            // arguments are not a payout, or a read is not its tool's
+            // value. The record keeps the call as a failed attempt, and
+            // the job fails as it does for a run that stopped.
             decisions_fabric.RecordFailure(failure) ->
               keep_unfiled(deps, tx, key, trigger, about, failure)
               |> result.replace(NotFiled(failure.cause))
@@ -515,7 +583,10 @@ fn admit(
             }
           })
         Error(decisions_postgres.OwnFailed(error)) ->
-          worker.Snoozed(duration.milliseconds(200), db.describe(error))
+          worker.Snoozed(
+            duration.milliseconds(200),
+            describe_not_admitted(error),
+          )
       }
     }
   }

@@ -16,18 +16,20 @@ import decisions/vocabulary.{
 import decisions_postgres
 import fabric/run
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
 import payout_desk/agent as payout_agent
 import payout_desk/app.{type App}
 import payout_desk/db
+import payout_desk/desk_tools.{OpenRequest}
 import payout_desk/domain
 import payout_desk/jobs
 import payout_desk/reads
 import payout_desk/review
 import payout_desk/world
+import relay/client as mcp
 import support
 
 /// Admit a payout for `request` as the application did before the reads
@@ -142,15 +144,28 @@ pub fn a_record_from_before_reads_beside_a_new_one_test() {
       "{\"seller\":\"dora\"}",
     ]
 
-  // A card flags no input of either while the world stands, and the
-  // dispute of each once it is revised.
-  let latest = reads.latest(running.db)
-  let changed = fn(id) {
-    list.filter(read_refs(running, id), fn(ref) { latest(ref) != ref.revision })
-    |> list.map(fn(ref) { ref.kind })
+  // Finance opens both cards over MCP. Each shows its three reads as they
+  // were read; neither flags an input while the world stands, and each
+  // flags its dispute once it is revised.
+  let bia = support.desk(running, "bia")
+  let shown = fn(id) {
+    let assert Ok(mcp.Succeeded(card, _)) =
+      mcp.call(bia, desk_tools.open_definition(), OpenRequest(id))
+    #(
+      list.map(card.pulled, fn(i) { i.ref.kind }),
+      list.filter_map(card.pulled, fn(i) {
+        case i.now {
+          Some(_) -> Ok(i.ref.kind)
+          None -> Error(Nil)
+        }
+      }),
+      list.map(card.pulled, fn(i) { result.is_ok(i.content) }),
+    )
   }
-  assert changed(before) == []
-  assert changed(since) == []
+  let three = [domain.read_order, domain.read_dispute, domain.read_history]
+  let resolved = [True, True, True]
+  assert shown(before) == #(three, [], resolved)
+  assert shown(since) == #(three, [], resolved)
   list.each(["O-8001", "O-8002"], fn(order) {
     let assert Ok(dispute) = db.dispute(running.db, order)
     let assert Ok(Nil) =
@@ -159,8 +174,8 @@ pub fn a_record_from_before_reads_beside_a_new_one_test() {
         domain.Dispute(..dispute, note: "reviewed again"),
       )
   })
-  assert changed(before) == [domain.read_dispute]
-  assert changed(since) == [domain.read_dispute]
+  assert shown(before) == #(three, [domain.read_dispute], resolved)
+  assert shown(since) == #(three, [domain.read_dispute], resolved)
 
   // Both are decided, exported from the record alone, and replayed: the
   // candidate reads the order, the dispute and the history each record

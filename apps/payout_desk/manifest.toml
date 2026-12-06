@@ -11,7 +11,7 @@ packages = [
   { name = "bigi", version = "4.1.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "bigi", source = "hex", outer_checksum = "44FEDF1DF5C1F426A80B67C32B976D0828D66524E11BDC2DD22B78D37C883BA7" },
   { name = "cowlib", version = "2.21.0", build_tools = ["make", "rebar3"], requirements = [], otp_app = "cowlib", source = "hex", outer_checksum = "0960248773762A5319B3C17285028BC76F54F58EF0F9451367401BDF67B46274" },
   { name = "decisions", version = "0.5.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_json", "gleam_stdlib", "gleam_time", "json_blueprint"], otp_app = "decisions", source = "hex", outer_checksum = "FC650EE80B4A8EB3E841896DD22EB760F985AFBB7C42EF7812921372D4F41799" },
-  { name = "decisions_fabric", version = "0.1.0", build_tools = ["gleam"], requirements = ["decisions", "fabric", "gleam_stdlib", "json_blueprint"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "444227cb827953d8fb19947e305de79eac3b318c", path = "integrations/decisions_fabric" },
+  { name = "decisions_fabric", version = "0.2.0", build_tools = ["gleam"], requirements = ["decisions", "fabric", "gleam_stdlib", "json_blueprint"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "b00e44494862c0e50e58a456147713d739000c28", path = "integrations/decisions_fabric" },
   { name = "decisions_postgres", version = "0.6.0", build_tools = ["gleam"], requirements = ["decisions", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "grind", "pgo", "pog", "sinal"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "e30bf01adaa63ee367735f841c02fc5f380f94fe", path = "integrations/decisions_postgres" },
   { name = "envoy", version = "1.2.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "envoy", source = "hex", outer_checksum = "9C6FBB6BFA02A52798BEEC5977A738CAD6E4A057F4B67FD0C8061AD2502C191A" },
   { name = "exception", version = "2.1.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "exception", source = "hex", outer_checksum = "6BDEA95248093599391C3B5DF1835C5C6A86C353C2F99CE539B450E3432FE117" },
@@ -56,7 +56,7 @@ packages = [
 
 [requirements]
 decisions = { version = ">= 0.5.0 and < 0.6.0" }
-decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_fabric-v0.1.0", path = "integrations/decisions_fabric" }
+decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_fabric-v0.2.0", path = "integrations/decisions_fabric" }
 decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_postgres-v0.6.0", path = "integrations/decisions_postgres" }
 envoy = { version = ">= 1.0.0 and < 2.0.0" }
 fabric = { version = ">= 0.8.0 and < 0.9.0" }
