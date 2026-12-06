@@ -469,6 +469,11 @@
         #when[A run hands its proposal over, and the table then takes inserts again.]
         #then[Nothing is filed and no attempt is recorded while the table refuses, the job waits without spending an attempt, and it then files the payout from the same run.]
       ]
+      #behavior(title: "Evidence that cannot be read back keeps the agent job", area: "Payout desk", level: "boundary")[
+        #given[The evidence table keeps each row where its reference does not find it.]
+        #when[A run hands its proposal over, and the table then keeps rows under their references again.]
+        #then[While the fault lasts the filing transaction rolls back with the evidence it kept, so no payout, no failed attempt and no evidence is recorded, and the job waits without spending an attempt; it then files the payout from the same run.]
+      ]
       #behavior(title: "A request whose runs keep failing lapses at its deadline", area: "Payout desk", level: "boundary")[
         #given[Every run of a request's agent fails, and the request's payout is expected for longer than Grind takes to spend the agent job's attempts.]
         #when[The attempts are spent, and later the deadline passes.]
