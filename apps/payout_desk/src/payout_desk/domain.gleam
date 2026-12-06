@@ -51,8 +51,10 @@ pub fn money(cents: Int) -> String {
 
 // -- The point's output -------------------------------------------------------------
 
-/// What the agent proposes and finance may correct: pay `amount_cents` to
-/// `seller` for `order`.
+/// A payout as the record holds it and finance may correct: pay
+/// `amount_cents` to `seller` for `order`. The seller and the order are the
+/// request's: the application writes them (`payout_for`), and no model
+/// names them.
 pub type Payout {
   Payout(seller: String, order: String, amount_cents: Int, reason: String)
 }
@@ -73,6 +75,58 @@ pub fn payout_codec() -> Codec(Payout) {
     p.reason
   })
   codec.success(Payout(seller:, order:, amount_cents:, reason:))
+}
+
+/// What the agent's model proposes about its request: an amount and why.
+/// It holds no seller and no order, so a proposal cannot be for another
+/// order or seller than the request the run was started for. The object is
+/// closed: a call that names either does not decode.
+pub type Proposal {
+  Proposal(amount_cents: Int, reason: String)
+}
+
+pub fn proposal_codec() -> Codec(Proposal) {
+  use amount_cents <- codec.field(
+    "amount_cents",
+    codec.int(),
+    get: fn(p: Proposal) { p.amount_cents },
+  )
+  use reason <- codec.field("reason", codec.string(), get: fn(p: Proposal) {
+    p.reason
+  })
+  codec.success(Proposal(amount_cents:, reason:))
+}
+
+/// The payout a proposal about `request` asks for: the request's seller and
+/// order, the proposal's amount and reason. The one place a proposed payout
+/// gets its seller and order.
+pub fn payout_for(request: Request, proposal: Proposal) -> Payout {
+  Payout(
+    seller: request.seller,
+    order: request.order,
+    amount_cents: proposal.amount_cents,
+    reason: proposal.reason,
+  )
+}
+
+/// Why `payout` is not for `request`, when its seller or its order is not
+/// the request's. The release check refuses such a payout, and the desk
+/// shows finance this reason on its card.
+pub fn not_for(payout: Payout, request: Request) -> Option(String) {
+  case payout.seller == request.seller && payout.order == request.order {
+    True -> None
+    False ->
+      Some(
+        "the payout is for order "
+        <> payout.order
+        <> " of seller "
+        <> payout.seller
+        <> ", and its request for order "
+        <> request.order
+        <> " of seller "
+        <> request.seller,
+      )
+  }
 }
 
 /// What the consulted `risk` point answers about a seller.

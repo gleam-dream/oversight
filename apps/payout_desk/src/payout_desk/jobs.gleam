@@ -431,11 +431,11 @@ type Admitted {
 ///
 /// A failed attempt ends nothing. The next delivery counts it (`prior`)
 /// and starts the request's next run, which is what cures each cause: a
-/// call whose arguments the payout point does not decode was handed over
-/// by another version's proposal, a read that is not its tool's value
-/// (`domain.readable`) was made by another version's tool, and a run that
-/// holds two contents for one read was touched by a Fabric 0.7 node. The
-/// request ends by a payout or at its deadline.
+/// call whose arguments are not a proposal (an amount and a reason) was
+/// handed over by another version's proposal, a read that is not its
+/// tool's value (`domain.readable`) was made by another version's tool, and
+/// a run that holds two contents for one read was touched by a Fabric 0.7
+/// node. The request ends by a payout or at its deadline.
 fn admit(
   deps: Deps,
   request: domain.Request,
@@ -468,7 +468,7 @@ fn admit(
           use admission <- result.try(
             decisions_fabric.recommendation(
               received,
-              output: payout_agent.proposed,
+              output: payout_agent.proposed(request, _),
               by: call.by,
               signals: domain.signals(_, request),
               keeping: db.evidence(),
@@ -536,7 +536,7 @@ fn admit(
               })
             }
             // The run holds two contents for one read, the call's
-            // arguments are not a payout, or a read is not its tool's
+            // arguments are not a proposal, or a read is not its tool's
             // value. The record keeps the call as a failed attempt, and
             // the job fails as it does for a run that stopped.
             decisions_fabric.RecordFailure(failure) ->

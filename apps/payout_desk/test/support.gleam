@@ -3,19 +3,28 @@
 //// MCP endpoint, and waiting on what the jobs do.
 
 import decisions
+import decisions/fact
+import decisions/model
 import decisions/occurrence.{type Occurrence}
-import decisions/vocabulary
+import decisions/vocabulary.{
+  type Recommender, Manifest, ParentRun, Recommendation, RunAction, Subject,
+  Trigger,
+}
 import decisions_postgres
+import fabric/run
 import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/duration
+import payout_desk/agent as payout_agent
 import payout_desk/app.{type App, type Settings}
 import payout_desk/db
 import payout_desk/domain.{type Payout}
+import payout_desk/jobs
 import payout_desk/provider
+import payout_desk/reads
 import payout_desk/world
 import relay/client as mcp
 
@@ -265,4 +274,90 @@ pub fn corrected(cents: Int) -> fn(Payout) -> vocabulary.Verdict(Payout) {
       vocabulary.Reason("chargeback_fee", Some("the seller bears the fee")),
     )
   }
+}
+
+/// File `output` for `request` as the application did before the reads
+/// were derived from the run, recommended by `by`: each read captured as
+/// evidence under its tool's name and the bare id it was asked about, the
+/// recommendation reporting those references, and the handed-over call as
+/// its trigger and explanation. No agent runs, and `output` is written as
+/// given, as a proposal that named its own seller and order was. Returns
+/// the occurrence.
+pub fn filed_before(
+  running: App,
+  request: domain.Request,
+  output: Payout,
+  by by: Recommender,
+) -> String {
+  let conn = running.db
+  let assert Ok(Nil) = db.put_request(conn, request, world.fiona)
+  let captured =
+    list.map(
+      [
+        #(domain.read_order, request.order),
+        #(domain.read_dispute, request.order),
+        #(domain.read_history, request.seller),
+      ],
+      fn(read) {
+        let assert Ok(content) =
+          model.capture(
+            db.evidence(),
+            conn,
+            name: read.0,
+            argument: read.1,
+            fetch: fn() { reads.fetch(conn, read.0, read.1) },
+          )
+        model.reference(name: read.0, argument: read.1, content:)
+      },
+    )
+  let assert Ok(received) = vocabulary.reads(captured)
+  let action =
+    run.ActionRef(
+      run: payout_agent.run_id(request.id, 0),
+      id: run.ActionId(turn: 2, call_id: "p1"),
+    )
+  let #(ref, _) = db.request_document(request)
+  let proposal =
+    decisions.proposal(
+      trigger: Trigger("tool_call", run.action_ref_to_string(action)),
+      about: Subject("seller", request.seller),
+      context: Manifest(refs: [ref], renderer: "payout-1"),
+      recommending: Recommendation(
+        output:,
+        by:,
+        explanation: RunAction(
+          run: run.id_to_string(action.run),
+          action: run.action_id_to_string(action.id),
+        ),
+        signals: [
+          fact.set(domain.dispute_for_seller(), False),
+          fact.set(domain.recent_chargeback(), False),
+        ],
+        reads: received,
+      ),
+    )
+    |> decisions.asked_by(world.fiona)
+    |> decisions.hanging_from(ParentRun(run.id_to_string(action.run)))
+  let key = jobs.request_key(request.id)
+  let assert Ok(known) =
+    decisions_postgres.transaction_with(running.deps.pool, fn(tx) {
+      use Nil <- result.try(
+        decisions.expect(
+          app.payout_desk(running),
+          tx,
+          key:,
+          trigger: Trigger("request", request.id),
+          about: Subject("seller", request.seller),
+        )
+        |> decisions_postgres.desk,
+      )
+      use known <- result.try(
+        decisions.recommend_once(app.payout_desk(running), tx, key:, proposal:)
+        |> decisions_postgres.desk,
+      )
+      db.admitted(decisions_postgres.connection(tx), request.id, known.id)
+      |> result.replace(known)
+      |> result.map_error(decisions_postgres.Own)
+    })
+  known.id
 }

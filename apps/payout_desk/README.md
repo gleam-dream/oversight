@@ -10,7 +10,10 @@ pays nothing, and no approval is left to expire. The request is expected
 at the `payout` point under its own key when it is admitted, until its deadline
 (`Settings.expected_for`, 48 hours by default), and the call is admitted
 under that key, with the reads the model received, by the recommender version that
-handed it over. The agent's reads are declared with `tool.read`, so one run reads one
+handed it over. The call holds an amount and a reason: the application writes the
+payout's seller and order from the request, the proposal has no field for either, and
+the release check refuses a payout that is not for its request; the queue and the card
+tell finance so, with the reason, so that it is rejected and not approved in vain. The agent's reads are declared with `tool.read`, so one run reads one
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
 content as evidence in the transaction that files the call. A run that fails, or
 whose call cannot be filed, is a failed attempt on the request's record, and the next
@@ -65,8 +68,11 @@ read again after it changed, answered from the first read, a call whose run hold
 dispute at two contents, a call that is not a payout and a run whose reads are
 envelopes, each kept as a failed attempt and followed by a fresh run that files,
 evidence that cannot be kept, a request whose runs keep failing, lapsed at
-its deadline after its job was spent or while it was still retried, reads about another order, which give the request no signal, and a record
-written before the reads were derived from the run, read beside a new one.
+its deadline after its job was spent or while it was still retried, reads about another order, which give the request no signal, a record
+written before the reads were derived from the run, read beside a new one, a proposal
+that names another order or another seller, never filed, and a payout the earlier
+recommender version filed, opened, exported and released only when it is for its
+request.
 
 The [composition contract](../../docs/design/design-layer.pdf) describes the
 payout desk. [ADR 0039](../../docs/adr/0039-hand-the-payout-call-over-and-tell-it-in-a-follow-on-run.md)
@@ -77,7 +83,10 @@ why the decision point, not Fabric's approval expiry, answers the agent's call;
 which releases of the `decisions` packages it uses;
 [ADR 0048](../../docs/adr/0048-derive-the-payout-desks-reads-from-the-run-record.md)
 why the reads are derived from the run's record and every request ends by a
-payout or at its deadline; and
+payout or at its deadline;
+[ADR 0049](../../docs/adr/0049-write-a-payouts-seller-and-order-from-its-request.md)
+why the proposal names no seller or order and the application writes them from
+the request; and
 [ADR 0037](../../docs/adr/0037-expect-recommendations-at-admission-and-key-payouts-by-request.md)
 why a payout is expected when its request is admitted and keyed by the request, why a
 failed agent run is retried in a fresh run, and how a suspension supersedes it.

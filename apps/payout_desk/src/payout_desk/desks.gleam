@@ -4,9 +4,10 @@
 //// - `payout`: the gated tool writes the payout instruction inside the
 ////   transaction that releases it. Its guard re-checks that the seller's
 ////   account is active, and the desk's release check (`checking`) refuses
-////   an amount the available balance does not cover and records the
-////   balance it compared on the release. Nothing here pays: the
-////   settlement's follower starts the workflow that does (`jobs`).
+////   a payout that is not for its request's seller and order, and an
+////   amount the available balance does not cover, and records the balance
+////   it compared on the release. Nothing here pays: the settlement's
+////   follower starts the workflow that does (`jobs`).
 //// - `risk`: consulted for a seller with a recent chargeback. A rule
 ////   recommends, its policy lets the answer through, and its gated tool
 ////   informs the payout that consulted it, in the same transaction.
@@ -15,16 +16,17 @@ import decisions.{type Desk, type Gated, type Ordinary, Gated}
 import decisions/fact
 import decisions/store.{type Port}
 import decisions/vocabulary.{
-  type Ref, Manifest, ParentOccurrence, Recommendation, Ref, RuleFired, Rules,
-  Subject, Trigger,
+  type Manifest, type Ref, Manifest, ParentOccurrence, Recommendation, Ref,
+  RuleFired, Rules, Subject, Trigger,
 }
 import decisions_postgres.{type Tx}
 import gleam/int
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/duration.{type Duration}
 import payout_desk/db
 import payout_desk/domain.{type Payout, type Risk}
+import pog
 
 /// What the desks are built over.
 pub type Desks {
@@ -49,7 +51,7 @@ pub fn payout(desks: Desks) -> Desk(Payout, Ordinary, Tx) {
     },
     over: desks.port,
   )
-  |> decisions.checking(with: covered)
+  |> decisions.checking(with: checked)
   |> decisions.consulting(with: fn(tx, consultation) {
     // A point is consulted by name; this desk knows one.
     case consultation.point == domain.risk_point_name {
@@ -74,7 +76,62 @@ pub fn risk(desks: Desks) -> Desk(Risk, Ordinary, Tx) {
   )
 }
 
-/// The release check: the seller's available balance covers the payout
+/// The release check: the payout that stands is for its request, and the
+/// seller's available balance covers it.
+fn checked(
+  tx: Tx,
+  release: decisions.ToRelease(Payout),
+) -> Result(List(Ref), vocabulary.Stop) {
+  use Nil <- result.try(for_its_request(tx, release))
+  covered(tx, release)
+}
+
+/// The payout that stands names the seller and the order of the request in
+/// its context. A payout the agent proposes is written that way
+/// (`domain.payout_for`), so this refuses what was not: a payout filed
+/// while the proposal still named its own seller and order, or a correction
+/// written past the desk's tools. The instruction, the balance compared and
+/// the provider's payment all use the payout's seller and order, while the
+/// guard and the policy's signals are about the request's.
+fn for_its_request(
+  tx: Tx,
+  release: decisions.ToRelease(Payout),
+) -> Result(Nil, vocabulary.Stop) {
+  case
+    not_for_its_request(
+      decisions_postgres.connection(tx),
+      release.context,
+      release.output,
+    )
+  {
+    Ok(None) -> Ok(Nil)
+    Ok(Some(reason)) -> Error(vocabulary.Refuse(reason))
+    Error(error) -> Error(unsure(error))
+  }
+}
+
+/// Why `payout` is not for the request `context` names, or `None` when it
+/// is: what the release check refuses with, and what the desk's tools show
+/// finance before anyone approves. A context that names no request, or one
+/// that is not stored, is a reason too; a database that does not answer is
+/// the `Error`.
+pub fn not_for_its_request(
+  conn: pog.Connection,
+  context: Manifest,
+  payout: Payout,
+) -> Result(Option(String), db.DbError) {
+  case context.refs {
+    [Ref(kind: "request", id:, ..), ..] ->
+      case db.request(conn, id) {
+        Ok(#(request, _)) -> Ok(domain.not_for(payout, request))
+        Error(db.NotFound(_) as missing) -> Ok(Some(db.describe(missing)))
+        Error(error) -> Error(error)
+      }
+    _ -> Ok(Some("the payout's context names no request"))
+  }
+}
+
+/// The seller's available balance covers the payout
 /// that stands. The balance it compared is recorded on the release. A
 /// balance that does not cover it refuses the release; a database that
 /// does not answer says nothing about it (`Unsure`), so it is tried again.
