@@ -6,7 +6,7 @@
   short-title: "The Model Call")
 
 // ── Works, cited by key ──────────────────────────────────────
-#let gh = "https://github.com/gleam-dream/llm_wire/blob/38b8198949c825aa13696c3138fd6705619b3684/"
+#let gh = "https://github.com/gleam-dream/llm_wire/blob/e3b77d50a3516b8519d89c174795bdf1ef690546/"
 #let works = (
   ("vaswani", "Attention Is All You Need", "Vaswani et al., arXiv 2017", "https://arxiv.org/abs/1706.03762"),
   ("sennrich", "Neural Machine Translation of Rare Words with Subword Units", "Sennrich, Haddow, Birch, ACL 2016", "https://arxiv.org/abs/1508.07909"),
@@ -128,7 +128,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam against LLM Wire 0.3.0, typeset with Rust syntax highlighting.])
+    Code samples are Gleam against LLM Wire 0.3.1, typeset with Rust syntax highlighting.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -427,7 +427,7 @@ LLM Wire is one consistent answer to these rules on the BEAM, and it adds a few 
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Specifications, papers and documentation were read in November 2026; provider documentation changes often. LLM Wire's README, design documents and decision records are cited at commit `38b8198`, the 0.3.0 release described.
+  Specifications, papers and documentation were read in November 2026; provider documentation changes often. LLM Wire's README, design documents and decision records are cited at commit `e3b77d5`, the 0.3.1 release described.
 ]
 
 #{
