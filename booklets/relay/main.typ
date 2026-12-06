@@ -44,7 +44,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam, typeset with Erlang syntax highlighting. They match Relay 0.3.0.])
+    Code samples are Gleam, typeset with Erlang syntax highlighting. They match Relay 0.3.1.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -207,7 +207,7 @@ The pattern keeps servers stateless: whatever the second round needs from the fi
 
 State that passes through the client is attacker-controlled input. The specification requires servers to protect its integrity, with an HMAC or authenticated encryption, whenever it influences authorization or business logic, and recommends binding into it the authenticated principal, a short expiry and a digest of the originating request; even then, state is not single-use unless the server enforces that#src(17). A message authentication code works because only the key holder can produce a valid tag: the server appends HMAC(key, payload) to what it hands out and recomputes it on return, so any edit makes the tags disagree.
 
-The same idea secures pagination. A listing that has more items returns a `nextCursor`, which the client sends back to get the next page#src(11)\; in a stateless protocol the cursor is client-held state too. Relay signs both its cursors and its request state with an HMAC under a random server key, binding each to the listing or operation it belongs to, so a forged cursor or a state carried from one tool to another is refused#src(15). Each `server.new` makes its own key and Relay 0.3.0 offers no way to set one, so replicas are interchangeable only when they serve the same `Server` value; a server built separately refuses another's cursors and state#src(15). Its design is candid that the state does not yet bind the caller's principal; an application whose second round authorizes something should check the principal again on that round#src(15).
+The same idea secures pagination. A listing that has more items returns a `nextCursor`, which the client sends back to get the next page#src(11)\; in a stateless protocol the cursor is client-held state too. Relay signs both its cursors and its request state with an HMAC under a random server key, binding each to the listing or operation it belongs to, so a forged cursor or a state carried from one tool to another is refused#src(15). Each `server.new` makes its own key and Relay 0.3.1 offers no way to set one, so replicas are interchangeable only when they serve the same `Server` value; a server built separately refuses another's cursors and state#src(15). Its design is candid that the state does not yet bind the caller's principal; an application whose second round authorizes something should check the principal again on that round#src(15).
 
 On the client, Relay returns `InputRequired` with an opaque continuation that remembers the client, the tool, the arguments and the state; the application answers each request and resumes. Because the continuation keeps its origin, answers cannot be redirected to another tool#src(15).
 
@@ -364,7 +364,7 @@ For an engineer reading any MCP library, those boundaries make a checklist. Can 
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Bracketed numbers in the text, such as #src(1), point to these works. Relay's own documents are linked at commit `2491ebb`, the 0.3.0 release this booklet describes.
+  Bracketed numbers in the text, such as #src(1), point to these works. Relay's own documents are linked at commit `9f50d7e`, the 0.3.1 release this booklet describes.
 ]
 
 #let works = (
@@ -381,8 +381,8 @@ For an engineer reading any MCP library, those boundaries make a checklist. Can 
   ("Tools", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/server/tools"),
   ("Resources", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/server/resources"),
   ("Prompts", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/server/prompts"),
-  ("Relay README", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/README.md"),
-  ("Relay design layer: typed MCP exchanges", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/design/design.typ"),
+  ("Relay README", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/9f50d7e9b0de95a8a54e66ce2ee8c2be5e34f0e6/README.md"),
+  ("Relay design layer: typed MCP exchanges", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/9f50d7e9b0de95a8a54e66ce2ee8c2be5e34f0e6/docs/design/design.typ"),
   ("Base Protocol overview", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic"),
   ("Multi Round-Trip Requests", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr"),
   ("Transports: Streamable HTTP", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http"),
@@ -390,23 +390,23 @@ For an engineer reading any MCP library, those boundaries make a checklist. Can 
   ("Package mcp: AddTool", "Go SDK for MCP, pkg.go.dev", "https://pkg.go.dev/github.com/modelcontextprotocol/go-sdk/mcp"),
   ("Tools", "FastMCP documentation", "https://gofastmcp.com/servers/tools"),
   ("Calling tools", "MCP TypeScript SDK v2 documentation", "https://ts.sdk.modelcontextprotocol.io/v2/clients/calling.html"),
-  ("Decision record: reuse native definitions and admit schemas explicitly", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0002-reuse-definitions-and-finite-schema-admission.md"),
+  ("Decision record: reuse native definitions and admit schemas explicitly", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/9f50d7e9b0de95a8a54e66ce2ee8c2be5e34f0e6/docs/adr/0002-reuse-definitions-and-finite-schema-admission.md"),
   ("Transports: stdio", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio"),
   ("Authorization", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"),
   ("HTML Living Standard: Server-sent events", "WHATWG", "https://html.spec.whatwg.org/multipage/server-sent-events.html"),
   ("Subscriptions", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions"),
   ("Cancellation", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation"),
   ("Progress", "Model Context Protocol 2026-07-28", "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress"),
-  ("Decision record: own admission and execution under one deadline", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0010-own-admission-and-execution-under-one-deadline.md"),
+  ("Decision record: own admission and execution under one deadline", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/9f50d7e9b0de95a8a54e66ce2ee8c2be5e34f0e6/docs/adr/0010-own-admission-and-execution-under-one-deadline.md"),
   ("The Idempotency-Key HTTP Header Field", "IETF HTTPAPI Working Group, Internet-Draft", "https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/"),
-  ("Decision record: preserve delivery evidence and application composition", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0005-preserve-evidence-and-application-composition.md"),
+  ("Decision record: preserve delivery evidence and application composition", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/9f50d7e9b0de95a8a54e66ce2ee8c2be5e34f0e6/docs/adr/0005-preserve-evidence-and-application-composition.md"),
   ("RFC 9728: OAuth 2.0 Protected Resource Metadata", "IETF, April 2025", "https://datatracker.ietf.org/doc/html/rfc9728"),
   ("RFC 8414: OAuth 2.0 Authorization Server Metadata", "IETF, June 2018", "https://datatracker.ietf.org/doc/html/rfc8414"),
   ("RFC 7636: Proof Key for Code Exchange by OAuth Public Clients", "IETF, September 2015", "https://datatracker.ietf.org/doc/html/rfc7636"),
   ("The OAuth 2.1 Authorization Framework, draft 13", "IETF, 28 May 2025", "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13"),
   ("RFC 8707: Resource Indicators for OAuth 2.0", "IETF, February 2020", "https://datatracker.ietf.org/doc/html/rfc8707"),
   ("RFC 6750: Bearer Token Usage", "IETF, October 2012", "https://datatracker.ietf.org/doc/html/rfc6750"),
-  ("Decision record: separate verification, admission and tool policy", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/2491ebb65713e05a50917fe1747d18b5cc370be9/docs/adr/0004-separate-verification-admission-and-policy.md"),
+  ("Decision record: separate verification, admission and tool policy", "gleam-dream/relay", "https://github.com/gleam-dream/relay/blob/9f50d7e9b0de95a8a54e66ce2ee8c2be5e34f0e6/docs/adr/0004-separate-verification-admission-and-policy.md"),
 )
 
 #{

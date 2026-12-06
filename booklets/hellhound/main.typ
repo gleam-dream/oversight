@@ -45,6 +45,7 @@
   ("refreshadr", "Refresh custody preserves uncertain effects (decision record)", "gleam-dream/hellhound", "https://github.com/gleam-dream/hellhound/blob/main/docs/adr/0005-refresh-uncertainty.md"),
   ("claimsadr", "Sessions read current claims, and one read bounds their age (decision record)", "gleam-dream/hellhound", "https://github.com/gleam-dream/hellhound/blob/main/docs/adr/0025-current-claims-and-a-bounded-claims-read.md"),
   ("custodyadr", "A sealed compare-and-set port preserves custody authority (decision record)", "gleam-dream/hellhound", "https://github.com/gleam-dream/hellhound/blob/main/docs/adr/0004-sealed-cas-custody.md"),
+  ("profileadr", "Access tokens are validated under a named issuer profile (decision record)", "gleam-dream/hellhound", "https://github.com/gleam-dream/hellhound/blob/main/docs/adr/0027-access-token-profiles.md"),
   ("src", "src/hellhound.gleam", "gleam-dream/hellhound", "https://github.com/gleam-dream/hellhound/blob/main/src/hellhound.gleam"),
   ("config", "src/hellhound/config.gleam", "gleam-dream/hellhound", "https://github.com/gleam-dream/hellhound/blob/main/src/hellhound/config.gleam"),
   ("resource", "src/hellhound/resource.gleam", "gleam-dream/hellhound", "https://github.com/gleam-dream/hellhound/blob/main/src/hellhound/resource.gleam"),
@@ -97,7 +98,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam, checked against Hellhound 0.4.0. Hellhound is pre-production and not certified.])
+    Code samples are Gleam, checked against Hellhound 0.5.0. Hellhound is pre-production and not certified.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -140,7 +141,7 @@ For web applications the deployment pattern has settled too. RFC 10017 (August 2
 
 == Where Hellhound Sits
 
-Hellhound is a Gleam library for Erlang/OTP that plays the server-side parts of that picture. As a *relying party* it signs browser users in and keeps their tokens; as a *service client* it obtains its own tokens with client credentials; as a *resource server* it validates access tokens#cite("readme", "design"). It is version 0.4.0 and pre-production#cite("readme"). It supplies no authorization server, no browser session and no permission policy: the application decodes checked claims into its own types and decides what they permit#cite("design").
+Hellhound is a Gleam library for Erlang/OTP that plays the server-side parts of that picture. As a *relying party* it signs browser users in and keeps their tokens; as a *service client* it obtains its own tokens with client credentials; as a *resource server* it validates access tokens#cite("readme", "design"). It is version 0.5.0 and pre-production#cite("readme"). It supplies no authorization server, no browser session and no permission policy: the application decodes checked claims into its own types and decides what they permit#cite("design").
 
 Its neighbours divide the same work differently. On the BEAM, oidcc is the Erlang Ecosystem Foundation's certified OpenID Connect client, with a supervised provider-configuration worker and automatic key refresh#cite("oidcc"). On the JVM, Spring Security's client keeps the pending login in the servlet session#cite("spring"). In Node, openid-client provides protocol functions and leaves storage to the application#cite("openidclient"). In Go, `golang.org/x/oauth2` refreshes tokens on demand and `go-oidc` verifies ID tokens#cite("xoauth2", "gooidc"). Hellhound is closer to the toolkits than to the frameworks, with three exceptions that the later chapters explain: it owns where a pending login lives, it owns token custody and refresh, and it reports an outcome that may have reached the provider as exactly that.
 
@@ -154,7 +155,7 @@ RFC 7519 (May 2015) defines the JWT and seven registered claims: `iss`, `sub`, `
 
 #fig(fig-jws(), caption: [A signed ID token, decoded from its three base64url segments. The signature covers the encoded header and payload, so changing either breaks it; the `kid` only says which published key to try.])
 
-The same form carries two tokens that must not be confused. An ID token is addressed to the client by its `client_id` and is read only by the client#cite("core"). A JWT access token under RFC 9068 (October 2021) is addressed to an API, carries `typ: at+jwt`, and is read only by the resource server; the explicit type exists so that an ID token from the same issuer cannot be presented to an API as an access token#cite("rfc9068").
+The same form carries two tokens that must not be confused. An ID token is addressed to the client by its `client_id` and is read only by the client#cite("core"). A JWT access token under RFC 9068 (October 2021) is addressed to an API, carries `typ: at+jwt`, and is read only by the resource server; the explicit type exists so that an ID token from the same issuer cannot be presented to an API as an access token#cite("rfc9068"). Not every issuer sets that type; the last chapter shows how a resource server then tells the two tokens apart.
 
 === Who Chooses the Algorithm
 
@@ -388,6 +389,10 @@ RFC 6750 sends a bearer token in the `Authorization` header and gives a resource
 
 The common deployment uses short-lived JWT access tokens validated locally, so revocation lag is bounded by token lifetime, and reserves introspection for tokens that must reflect revocation at once. Hellhound offers both#cite("design"). Its local validator defaults to an exact audience, so a token issued for several APIs is refused and one of them cannot replay it at another, and it separates a fourth answer, keys unavailable (503), from a rejected token, because a validator that cannot reach the provider's keys has decided nothing#cite("resource").
 
+Not every issuer follows RFC 9068. #A0, by default, and Entra ID set `typ: JWT` on ID tokens and access tokens alike, and Okta's custom authorization servers set no `typ` on either#cite("profileadr"). Hellhound's validator therefore checks every token under an *access-token profile*: the `typ` values it accepts, the claim that names the client, and the claim that holds the token id. The default profile follows RFC 9068 exactly, with `at+jwt` and a required `client_id` and `jti`; named profiles cover #A0, Okta and Entra ID, and an application can build one for another issuer#cite("resource"). No profile accepts every type. Where `typ` cannot separate the two tokens, a named profile requires a client claim that the issuer's ID tokens lack and checks it before the audience, so an ID token is refused even at an API whose audience is the client id#cite("profileadr"). A profile the application builds gives that guarantee only when the claim it requires is one the issuer's ID tokens do not carry; Hellhound cannot check that choice.
+
+#keyidea[A resource server names the token shape its issuer documents. The accepted types and the required client claim together keep an ID token from passing as an access token.]
+
 == Three Kinds of Logout
 
 #fig(fig-logout(), caption: [Hellhound's logout order. Local custody ends first and is confirmed; revocation and the provider redirect follow and are reported separately, so a failed revocation never restores the session. Back-channel logout, dashed, is not part of Hellhound.])
@@ -423,7 +428,7 @@ The library's own ideas follow from those habits. A pending login held in a seal
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Specifications, papers and other libraries come first; Hellhound's own README, design layer, decision records and source, at version 0.4.0, follow. Bracketed numbers in the text point to these entries.
+  Specifications, papers and other libraries come first; Hellhound's own README, design layer, decision records and source, at version 0.5.0, follow. Bracketed numbers in the text point to these entries.
 ]
 
 #{

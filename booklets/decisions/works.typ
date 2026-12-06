@@ -64,11 +64,12 @@
   ("a50", "ADR 0050: A trigger is admitted before the model runs", "gleam-dream/decisions", adr("0050-a-trigger-is-admitted-before-the-model-runs")),
   ("a52", "ADR 0052: A gated agent call is handed over and told in a follow-on run", "gleam-dream/decisions", adr("0052-a-gated-agent-call-is-handed-over-and-told-in-a-follow-on-run")),
   ("a53", "ADR 0053: A follow-on run starts fresh from the world as it is", "gleam-dream/decisions", adr("0053-a-follow-on-run-starts-fresh-from-the-world-as-it-is")),
-  ("a58", "ADR 0058: Occurrences proposed together are a bundle completed by a follower", "gleam-dream/decisions", adr("0058-occurrences-proposed-together-are-a-bundle-completed-by-a-follower")),
   ("a59", "ADR 0059: An unknown condition asks the policy's default", "gleam-dream/decisions", adr("0059-an-unknown-condition-asks-the-policys-default")),
   ("a60", "ADR 0060: Each fact has one source", "gleam-dream/decisions", adr("0060-each-fact-has-one-source")),
   ("a61", "ADR 0061: A client's verdict is read strictly and outputs stay exact", "gleam-dream/decisions", adr("0061-a-clients-verdict-is-read-strictly-and-outputs-stay-exact")),
-  ("core", "src/decisions.gleam (refusals, disposition, the release types)", "gleam-dream/decisions", gh + "src/decisions.gleam"),
+  ("a77", "ADR 0077: A bundle is one occurrence whose output is an ordered list of named commands", "gleam-dream/decisions", adr("0077-a-bundle-is-one-occurrence-whose-output-is-an-ordered-list-of-named-commands")),
+  ("a78", "ADR 0078: A bundle is pre-judged per item and may hand an item to a delegate point", "gleam-dream/decisions", adr("0078-a-bundle-is-pre-judged-per-item-and-may-hand-an-item-to-a-delegate-point")),
+  ("core", "src/decisions/policy.gleam (rules, outcomes, who may decide)", "gleam-dream/decisions", gh + "src/decisions/policy.gleam"),
   ("pg", "integrations/decisions_postgres/src/decisions_postgres.gleam", "gleam-dream/decisions", gh + "integrations/decisions_postgres/src/decisions_postgres.gleam"),
 )
 

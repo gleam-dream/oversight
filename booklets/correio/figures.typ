@@ -173,9 +173,9 @@
       #line-of("Cc: bob@example.com")\
       #line-of(fill: crash)[#strike[Bcc: audit\@example.com]] #t("never written", size: 4.8pt, fill: crash)\
       #line-of("Subject: Your order")\
-      #line-of("Date: Sat, 28 Nov 2026 10:02:11 +0000")\
-      #line-of("Message-ID: <…@correio.invalid>")\
       #line-of("MIME-Version: 1.0")\
+      #line-of("Date: Sat, 28 Nov 2026 10:02:11 +0000")\
+      #line-of("Message-ID: <…@example.com>")\
       #line-of("Content-Type: multipart/alternative; …", fill: slate)\
       #line-of("(blank line, then the MIME body)", fill: slate)
     ]),
@@ -550,7 +550,7 @@
   msg(xd, xs, 0.7, "Receipt(authenticated_at: t₀)", c: heal, dash: "dashed")
   msg(xs, xa, 0.3, "Ok(Verified)", c: heal)
   // contrast
-  content((xa - 0.6, -0.15), t("A fresh verify would carry a new command c2. The row is Spent by c1, so c2 is refused with Consumed and receives no evidence.", size: 4.8pt, fill: slate), anchor: "north-west")
+  content((xa - 0.6, -0.15), t("A fresh verify of the same answer would carry a new command c2. The row is Spent by c1, so c2 is refused with Consumed and receives no evidence.", size: 4.8pt, fill: slate), anchor: "north-west")
 })
 
 // ═════════════════════════════════════════════════════════════

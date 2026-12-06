@@ -44,7 +44,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Code samples are Gleam, typeset with Rust syntax highlighting. They match Retrace 0.2.0.])
+    Code samples are Gleam, typeset with Rust syntax highlighting. They match Retrace 0.2.0 and `retrace_frontend` 0.3.0.])
 ]
 
 // ═════════════════════════════════════════════════════════════

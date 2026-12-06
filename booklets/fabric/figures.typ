@@ -219,7 +219,7 @@
     "the filing is an effect behind a fence: a lost runner leaves it uncertain")
   lane(0.4, "policy.HandOver", heal,
     (("call: refund", "ok", 1.4), ("HandOver", "dark", 1.3), ("run ends HandedOver", "heal", 2.3), ("decision recorded", "ghost", 1.9), ("follow-on run", "heal", 1.6)),
-    "one commit, no body, no turn; a new run continues from the decision as the call's result")
+    "one commit, no body, no turn; a fresh run starts from current state with the decision in its input")
 })
 
 // ═════════════════════════════════════════════════════════════
@@ -368,7 +368,7 @@
   rect((X(4.5), 0.3), (X(8.5), 1.45), radius: 0.08, fill: crash-soft.lighten(20%), stroke: 0.5pt + crash)
   content((X(6.5), 1.15), tb("crash here", size: 5.2pt, fill: crash))
   content((X(6.5), 0.85), t("the body may have acted", size: 4.8pt, fill: crash))
-  content((X(6.5), 0.58), t("Uncertain, unless with_replay", size: 4.8pt, fill: crash))
+  content((X(6.5), 0.58), t("Uncertain, unless replay is declared", size: 4.8pt, fill: crash))
   content((0, 2.0), tb("one tool call", size: 5.2pt, fill: ink), anchor: "west")
 })
 
@@ -406,7 +406,7 @@
     c("model call in flight", "ok"), c("a new model attempt, spending a turn from what remains", "ok"),
     c("Queued, not approved", "sup"), c("the policy decides again, with the recovering context", "sup"),
     c("Queued, approved", "sup"), c("asks for the same approval again: the checked context is gone", "sup"),
-    c("Running, no result", "crash"), c("Uncertain; started again only under a declared replay contract", "crash"),
+    c("Running, no result", "crash"), c("Uncertain; started again only under a declared replay contract, and after any approval it needed is given again", "crash"),
     c("Handover committed", "dark"), c("ended runs are left alone; a stopping one finishes into the same ending", "dark"),
   )
 }

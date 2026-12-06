@@ -456,10 +456,10 @@
     content((x + 0.7, 3.12), t("killed", size: 4.8pt, fill: crash), anchor: "south")
     // the registry
     rect((x + 1.85, 1.45), (x + 5.35, 3.15), radius: 0.1, fill: paper, stroke: 0.6pt + slate)
-    content((x + 3.6, 2.95), tb("Node-wide handler table"))
+    content((x + 3.6, 2.95), tb(if owned { "Sinal's own handler table" } else { "Node-wide handler table" }))
     if owned {
       rect((x + 2.05, 2.2), (x + 5.15, 2.65), radius: 0.05, fill: mist.lighten(30%), stroke: (paint: slate, thickness: 0.5pt, dash: "dashed"))
-      content((x + 3.6, 2.42), t("P's handler: detached", size: 4.9pt, fill: slate))
+      content((x + 3.6, 2.42), t("P's handler: removed", size: 4.9pt, fill: slate))
       content((x + 3.6, 1.88), ti("nothing of P's is selected", fill: heal))
       content((x + 3.6, 1.65), ti("by later occurrences", fill: heal))
       // janitor
@@ -467,7 +467,7 @@
       line((x + 0.7, 2.22), (x + 0.85, 0.77), stroke: (paint: heal, thickness: 0.6pt, dash: "dashed"), mark: arrow-mark(heal))
       content((x + 0.88, 1.5), tm("DOWN", size: 4.9pt, fill: heal), anchor: "west")
       arr((x + 1.68, 0.6), (x + 2.4, 1.4), c: heal)
-      content((x + 2.6, 1.1), t("detach every", size: 4.8pt, fill: heal), anchor: "west")
+      content((x + 2.6, 1.1), t("remove every", size: 4.8pt, fill: heal), anchor: "west")
       content((x + 2.6, 0.88), t("handler naming P", size: 4.8pt, fill: heal), anchor: "west")
     } else {
       rect((x + 2.05, 2.2), (x + 5.15, 2.65), radius: 0.05, fill: crash-soft, stroke: 0.5pt + crash)

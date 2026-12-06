@@ -46,7 +46,7 @@
   ]
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Describes HTTP Gun 0.4.0 at `origin/main`. Code samples are Gleam, typeset with Rust syntax highlighting.])
+    Describes HTTP Gun 0.4.1 at `origin/main`. Code samples are Gleam, typeset with Rust syntax highlighting.])
 ]
 
 // ═════════════════════════════════════════════════════════════

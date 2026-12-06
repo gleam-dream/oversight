@@ -46,7 +46,7 @@
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
     Code samples are Gleam, taken from the compiled usage examples of `gleam-dream/decisions`.\
-    Library facts are checked against `decisions` 0.3, `decisions_otp` 0.3 and `decisions_postgres` 0.4.])
+    Library facts are checked against `decisions` 0.5, `decisions_otp` 0.5 and `decisions_postgres` 0.6.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -121,7 +121,7 @@ On the BEAM the tempting alternative is a process per occurrence, such as a `gen
 
 == The Lifecycle
 
-#fig(fig-lifecycle(), caption: [The lifecycle of an occurrence. `pending` lasts until a recommendation arrives, and `accepted` only inside the action that reached it, which always ends it as held, released or refused. A held output expires only by a superseding event. The five states on the right and `expired` are settled.])
+#fig(fig-lifecycle(), caption: [The lifecycle of an occurrence. `pending` lasts until a recommendation arrives, and `accepted` only inside the action that reached it, which always ends it as held, released or refused. A held output expires only by a superseding event. `rejected`, `released`, `refused`, `withdrawn` and `expired` are settled.])
 
 Workflow standards describe similar lifecycles. OASIS WS-HumanTask (2010) moves a task through `Created`, `Ready`, `Reserved` and `InProgress` to a final state, distinguishes *potential owners* from *excluded owners* who "cannot become an actual or potential owner", and attaches deadlines that trigger escalations#sk("humantask"). Two differences matter. Decisions has no `Reserved`: nobody claims an occurrence, because a claim is a lock held while a person thinks. And the lifecycle does not stop at "approved": the release of the effect is a state of the occurrence, reached in the same transaction as the acceptance. Leaving that step outside the lifecycle is where the approval-flag design goes wrong.
 
@@ -135,7 +135,7 @@ Workflow standards describe similar lifecycles. OASIS WS-HumanTask (2010) moves 
 
 == Rules over Declared Facts
 
-A policy is a version, an ordered list of rules, and a default saying whom to ask. Each rule is a condition and an outcome: *proceed* (optionally sampled for later review, optionally held for an undo window), *ask* a set of validators, or *consult* another decision point first. Conditions read only *facts* the point declares — computed from the output, reported by the recommender beside it, or returned by a consulted point — and the recommender itself#sk("a13", "a60"). The four-eyes policy from the library's examples shows the shape:
+A policy is a version, an ordered list of rules, and a default saying whom to ask. Each rule is a condition and an outcome: *proceed* (optionally sampled for later review, optionally held for an undo window), *ask* a set of validators, *consult* another decision point first, or *deny*, which rejects the output for a stated reason. Conditions read only *facts* the point declares — computed from the output, reported by the recommender beside it, or returned by a consulted point — and the recommender itself#sk("a13", "a60", "a78"). The four-eyes policy from the library's examples shows the shape:
 
 #block(breakable: false)[#codefile("examples/usage/src/decisions_usage/four_eyes.gleam")[
 ```gleam
@@ -295,11 +295,11 @@ gRPC encodes the same distinctions for calls: `UNAVAILABLE` if the client can re
 
 When an occurrence settles, the same transaction admits exactly one *settlement notice*. A job queue delivers it to the point's *follower*, which runs in the transaction that marks the notice delivered, so whatever it starts commits with the acknowledgement#sk("design", "pg"). Followers start from a notice delivered after the commit, under a key that makes a second start harmless, and never from inside the transaction that settles.
 
-That rule solves the *bundle* problem. A model often proposes several separable things at once — the lines of an expense report — and each becomes its own occurrence, judged by its own policy, with the bundle's size recorded on every member. What follows the bundle cannot be started inside the settling transactions, because two last members settling at once each see the other still open. It is started by the follower#sk("a58").
+A model often proposes several commands at once: the steps of a deployment, or a reply and an invoice to issue. If each command were its own occurrence, one could be released while another still waits, and something would have to tell when the whole list is done. Decisions makes them a *bundle*: one occurrence whose output is the ordered list of named commands. One person judges the list in one verdict, with a reason for every item changed, removed or added; a correction asks the policy again on the final list; and one release hands that list to the gated tool#sk("a77").
 
-#fig(fig-bundle(), caption: [Why a bundle is completed by a follower. Two last members settling at once each see the other still open, and nobody starts the payout. A follower runs after its member's commit, so the follower of whichever commits last sees the bundle complete; a key derived from the bundle turns every other start into nothing.])
+#fig(fig-bundle(), caption: [Why a bundle is one occurrence. With an occurrence per command, one command is released while another still waits, and nothing says when the whole list is done. As one occurrence whose output is the list, the commands are judged in one verdict, the policy is asked again on a changed list, and the final list reaches the gated tool once.])
 
-Job queues know the pattern as batches: Sidekiq fires a `complete` callback "when all jobs in the batch have run once, successful or not"#sk("sidekiq").
+Job queues take the other shape, a batch of separate jobs: Sidekiq fires a `complete` callback "when all jobs in the batch have run once, successful or not"#sk("sidekiq").
 
 == Agents: Hand Over, Then Start Fresh
 
