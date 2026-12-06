@@ -103,7 +103,8 @@ pub type Settings {
     before_admit: fn() -> Nil,
     /// How long a request's payout is expected. The request's record
     /// lapses this long after the request is admitted unless its agent has
-    /// proposed by then: the seller is told nothing was paid, and no
+    /// proposed by then, whether its agent job is still retried or
+    /// failed for good: the seller is told nothing was paid, and no
     /// further run is driven. The payout carries this deadline too, so it
     /// waits for finance until the earlier of it and `validity`.
     expected_for: Duration,

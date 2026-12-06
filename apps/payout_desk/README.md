@@ -14,8 +14,9 @@ handed it over. The agent's reads are declared with `tool.read`, so one run read
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
 content as evidence in the transaction that files the call. A run that fails, or
 whose call cannot be filed, is a failed attempt on the request's record, and the next
-delivery starts a fresh run; a request with no payout at its deadline lapses, and the
-seller is told nothing was paid. A payout carries its request's deadline, so finance
+delivery starts a fresh run; a request with no payout at its deadline lapses through
+the record's own wake-up, and the seller is told nothing was paid, also when Grind has
+spent the agent job's attempts and failed it for good long before. A payout carries its request's deadline, so finance
 decides it within the earlier of that and the point's validity, by default the same
 48 hours. A call is filed only when every read it carries is a value its tool returns
 now; a run from before the reads returned plain values is retried in a fresh run. A versioned policy lets a small
@@ -64,7 +65,7 @@ read again after it changed, answered from the first read, a call whose run hold
 dispute at two contents, a call that is not a payout and a run whose reads are
 envelopes, each kept as a failed attempt and followed by a fresh run that files,
 evidence that cannot be kept, a request whose runs keep failing, lapsed at
-its deadline, reads about another order, which give the request no signal, and a record
+its deadline after its job was spent or while it was still retried, reads about another order, which give the request no signal, and a record
 written before the reads were derived from the run, read beside a new one.
 
 The [composition contract](../../docs/design/design-layer.pdf) describes the

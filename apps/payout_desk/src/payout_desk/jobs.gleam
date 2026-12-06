@@ -181,7 +181,8 @@ pub const max_request_id_bytes = 64
 /// the agent proposes. The deadline is `expected_for` after now. A record
 /// with no payout by then lapses when its wake-up is delivered, and the
 /// settlement follower tells the seller; so every request ends, whatever
-/// became of its agent's runs. A request id over `max_request_id_bytes` is
+/// became of its agent's runs and of its agent job, which Grind fails for
+/// good once its attempts are spent. A request id over `max_request_id_bytes` is
 /// refused.
 pub fn request(
   deps: Deps,

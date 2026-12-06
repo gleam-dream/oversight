@@ -38,9 +38,9 @@ failed run in a fresh one, the follow-on run and what the seller hears stand
   the record is never driven or admitted again. No attempt ends a request.
 - A request's payout is expected until a deadline (`decisions.expect_until`),
   48 hours after the request by default (`Settings.expected_for`). A record
-  with no payout by then lapses when its wake-up is delivered, the settlement
-  follower tells the seller that nothing was paid, and the agent job completes
-  without another run. A payout proposed in time carries that deadline too:
+  with no payout by then lapses when its wake-up is delivered, and the
+  settlement follower tells the seller that nothing was paid, whatever became
+  of the agent job. A payout proposed in time carries that deadline too:
   finance decides it within the earlier of the request's deadline and the
   point's validity.
 - A handed-over call is filed only when every read its recommendation would
@@ -89,11 +89,13 @@ failed run in a fresh one, the follow-on run and what the seller hears stand
   attempt is neither; so the request is retried, and the deadline is what
   ends one whose runs keep failing.
 - Grind gives the agent job twenty attempts, 200 ms apart, so a request whose
-  every run fails normally exhausts the job within seconds and stays expected,
-  with its attempts on the record, until its deadline; a deadline shorter
-  than that ends it first, and the next delivery completes the job. Either
-  way the record ends at the deadline, by the wake-up `decisions_postgres`
-  delivers and sweeps for.
+  every run fails normally spends them within seconds. Grind then fails the
+  job for good and nothing delivers it again; the record stays expected, with
+  its twenty attempts, until its deadline. Only a deadline that passes while
+  the job is still being retried is followed by a delivery, which finds the
+  record ended and completes the job without a run. Either way the record
+  ends at the deadline, by the wake-up `decisions_postgres` delivers and
+  sweeps for, not by the agent job.
 - The request's deadline is also the payout's. The default is the point's
   validity, 48 hours, counted from the request, where the validity alone
   counted from the proposal; the agent proposes within seconds, so the time

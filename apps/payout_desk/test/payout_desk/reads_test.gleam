@@ -265,16 +265,46 @@ fn failed(response: worker.Response(String, String)) -> Bool {
 /// A run whose dispute read is not declared a read (`asked_every_time`)
 /// reads the dispute twice while it changes between the model's turns, so
 /// it holds two contents for one read. Its call is not filed: the record
-/// keeps one failed attempt that names the read, whether the job is
-/// delivered once or twice at once, and the job fails. The next delivery
+/// keeps one failed attempt that names the read, also when two deliveries
+/// admit the same ended run at once, and the job fails. The next delivery
 /// counts the attempt, starts a fresh run with the deployed agent, whose
 /// read is declared, and files the payout.
+///
+/// A delivery that reads the record after another has recorded the attempt
+/// is such a next delivery: it starts the fresh run and may file. So two
+/// deliveries only both fail on the call when both read the record before
+/// either writes it. The test holds every delivery at `before_admit`,
+/// which is after its read of the record and its run and before its
+/// admitting transaction, and lets the two go once both are there.
 pub fn a_contradicted_call_is_a_failed_attempt_and_a_fresh_run_files_test() {
   let turns = process.new_subject()
+  let held = process.new_subject()
   // Nothing delivers the agent job: the test delivers it.
   use running <- support.with_app("contradicted", fn(s) {
-    app.Settings(..s, consumers: False)
+    app.Settings(..s, consumers: False, before_admit: fn() {
+      process.call(held, 20_000, fn(go) { go })
+    })
   })
+  // Deliver the job in a process of its own, `count` times at once, and
+  // let the deliveries admit once all of them have their run.
+  let delivered = fn(count: Int) {
+    let responses = process.new_subject()
+    list.each(list.repeat(Nil, count), fn(_) {
+      process.spawn(fn() {
+        process.send(responses, jobs.propose(running.deps, running.db, "r-k2"))
+      })
+    })
+    let waiting =
+      list.map(list.repeat(Nil, count), fn(_) {
+        let assert Ok(go) = process.receive(held, 20_000)
+        go
+      })
+    list.each(waiting, process.send(_, Nil))
+    list.map(waiting, fn(_) {
+      let assert Ok(response) = process.receive(responses, 20_000)
+      response
+    })
+  }
   let order = "O-7102"
   let assert Ok(Nil) =
     world.disputed(
@@ -321,10 +351,11 @@ pub fn a_contradicted_call_is_a_failed_attempt_and_a_fresh_run_files_test() {
   let assert Ok(Ok(payout_agent.HandedOver(..))) =
     process.receive(driven, 20_000)
 
-  // The filing job finds the ended run, twice at once.
+  // The filing job finds the ended run, twice at once: both deliveries
+  // hold the same ended run before either admits it.
   let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
-  let both =
-    support.race(2, fn(_) { jobs.propose(running.deps, running.db, "r-k2") })
+  let both = delivered(2)
+  assert list.length(both) == 2
   assert list.all(both, failed)
   let assert decisions.NotBegun(pending) = record(running, "r-k2")
   let assert [attempt] = pending.attempts
@@ -357,9 +388,8 @@ pub fn a_contradicted_call_is_a_failed_attempt_and_a_fresh_run_files_test() {
 
   // The next delivery starts the request's second run, with the deployed
   // agent, and files what it proposes. One after that finds it filed.
-  let assert worker.Succeeded(id) =
-    jobs.propose(running.deps, running.db, "r-k2")
-  assert jobs.propose(running.deps, running.db, "r-k2") == worker.Succeeded(id)
+  let assert [worker.Succeeded(id)] = delivered(1)
+  assert delivered(1) == [worker.Succeeded(id)]
   let known = support.read(running, id)
   assert list.map(known.attempts, fn(a) { a.failure.cause }) == [cause]
   let assert RunAction(run: fresh, ..) = known.recommendation.explanation
@@ -465,10 +495,12 @@ pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_and_a_fresh_run_files_tes
 }
 
 /// Every run of a request's agent fails, and the request's payout is
-/// expected for a second and a half. Each failed run is an attempt on the
-/// record and a failed delivery; at the deadline the record lapses with
-/// its attempts, the seller is told nothing was paid, the job completes
-/// without another run, and the review shows the request as lapsed.
+/// expected for a second and a half, which is before Grind has spent the
+/// job's attempts. Each failed run is an attempt on the record and a
+/// failed delivery; at the deadline the record lapses with its attempts and
+/// the seller is told nothing was paid. The job is still being retried, so
+/// its next delivery finds the record ended and completes it without
+/// another run. The review shows the request as lapsed.
 pub fn a_request_whose_runs_keep_failing_lapses_at_its_deadline_test() {
   use running <- support.with_app("lapses", fn(s) {
     app.Settings(
@@ -689,4 +721,44 @@ pub fn a_run_whose_reads_are_envelopes_is_a_failed_attempt_and_a_fresh_run_files
   let assert [agent_job] = finished(running)
   assert agent_job.state == job.Succeeded
   assert agent_job.attempt == 2
+}
+
+/// Every run of a request's agent fails, and the request's payout is
+/// expected for longer than Grind takes to spend the job's twenty
+/// attempts. The job then fails for good and nothing delivers it again;
+/// the record stays expected with its twenty failed attempts, and the
+/// review shows it failing. At the deadline the record still lapses,
+/// through its own wake-up, and the seller is told nothing was paid. The
+/// job stays failed.
+pub fn a_request_whose_job_is_spent_still_lapses_at_its_deadline_test() {
+  use running <- support.with_app("spent", fn(s) {
+    app.Settings(..s, expected_for: duration.seconds(25), model_fault: fn() {
+      True
+    })
+  })
+  requested(running, "r-k9", "O-7109")
+  let key = jobs.request_key("r-k9")
+  let assert True = support.eventually(20_000, fn() { finished(running) != [] })
+  let assert [agent_job] = finished(running)
+  assert agent_job.state == job.BusinessFailed
+  assert agent_job.attempt == 20
+  let assert decisions.NotBegun(pending) = record(running, "r-k9")
+  assert list.length(pending.attempts) == 20
+  assert pending.ended == None
+  let assert Ok(records) =
+    review.records(running.deps.pool, app.payout_desk(running))
+  let assert [failing] = review.summary(records).without_payout
+  assert failing.attempts == 20
+  assert failing.ended == None
+  assert db.told(running.db, key) == Ok(None)
+
+  // The deadline ends it, with no delivery of the agent job.
+  let assert Some(told) = support.told(running, key, 30_000)
+  assert told.outcome == "expired"
+  let assert decisions.NotBegun(pending) = record(running, "r-k9")
+  assert pending.ended == Some(vocabulary.DeadlinePassed)
+  assert list.length(pending.attempts) == 20
+  let assert [agent_job] = finished(running)
+  assert agent_job.state == job.BusinessFailed
+  assert db.occurrence_of(running.db, "r-k9") == Ok(None)
 }
