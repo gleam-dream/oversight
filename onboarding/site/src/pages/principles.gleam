@@ -974,7 +974,7 @@ fn honesty() -> Element(Msg) {
         says("LLM Wire", "a MaybeSent call may already have cost tokens"),
         says("Correio", "Accepted · NotSent · Rejected · OutcomeUnknown"),
         says("Grind", "an Uncertain job waits for an audited resolution"),
-        says("Saga", "an unknown effect can Hold for reconciliation"),
+        says("Saga", "a crashed or timed-out step holds the run Unresolved"),
         says("Fabric", "an uncertain tool call blocks dependent work"),
         says(
           "Decisions",

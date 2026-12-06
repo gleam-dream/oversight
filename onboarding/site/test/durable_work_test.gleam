@@ -96,7 +96,7 @@ pub fn a_third_failure_is_terminal_test() {
       job.Claim,
     ])
   assert job.attempts == 3
-  let assert [_, _, _, _, last] = job.choices(job)
+  let assert [_, _, _, _, _, last] = job.choices(job)
   assert last.event == job.NodeDies
   let failed = job.apply(job, job.HandlerFails, HoldUncertain)
   assert failed.phase == Stored(BusinessFailed)
@@ -115,6 +115,21 @@ pub fn a_dead_node_replays_only_when_declared_safe_test() {
     == Stored(Queued)
   // An event that makes no sense now leaves the row alone.
   assert job.apply(executing, job.AuditSent, HoldUncertain) == executing
+}
+
+pub fn a_crashed_handler_is_held_at_once_unless_replay_is_declared_test() {
+  let executing =
+    job.new()
+    |> job.apply(job.SubmitNow, HoldUncertain)
+    |> job.apply(job.Claim, HoldUncertain)
+  let held = job.apply(executing, job.HandlerCrashes, HoldUncertain)
+  assert held.phase == Stored(Uncertain)
+  let assert [line, ..] = held.history
+  assert string.contains(line, "HandlerCrashed")
+  let replayed =
+    job.apply(executing, job.HandlerCrashes, ReplayAfterLeaseExpiry)
+  assert replayed.phase == Stored(Queued)
+  assert replayed.replays == 1
 }
 
 // GRIND QUEUE -----------------------------------------------------------------

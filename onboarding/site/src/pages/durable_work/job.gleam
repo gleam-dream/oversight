@@ -52,6 +52,7 @@ pub type Event {
   HandlerFails
   HandlerSnoozes
   HandlerDiscards
+  HandlerCrashes
   NodeDies
   AuditSent
   AuditNotSent
@@ -138,7 +139,7 @@ pub fn why(phase: Phase) -> String {
     Stored(ContractMismatch) ->
       "The stored codec versions no longer match the registered worker. Terminal."
     Stored(Uncertain) ->
-      "The attempt was abandoned mid-effect. By default Grind doesn’t guess whether the email went out: an operator resolves it with evidence, and the resolution is audited. Replay is opt-in, for handlers where repeating is safe."
+      "The attempt was abandoned mid-effect: the node died, the handler crashed or it ran out of time. By default Grind doesn’t guess whether the email went out: a settlement rule you declare on the worker decides inside a transaction, or an operator resolves it with evidence and the resolution is audited. Replay is opt-in, for handlers where repeating is safe."
     Stored(Discarded) ->
       "The handler decided this job should never run again. Terminal."
     Stored(Cancelled) -> "Stopped before it ran. Terminal."
@@ -175,6 +176,7 @@ pub fn choices(job: Job) -> List(Choice) {
       ),
       ok("Handler asks to snooze 5 min", HandlerSnoozes),
       warn("Handler discards the job", HandlerDiscards),
+      warn("The handler crashes", HandlerCrashes),
       warn("The node dies mid-attempt", NodeDies),
     ]
     Stored(Uncertain) -> [
@@ -228,30 +230,19 @@ pub fn apply(job: Job, event: Event, abandonment: Abandonment) -> Job {
       )
     Stored(Executing), HandlerDiscards ->
       go(Discarded, attempt <> ": discard → Discarded")
-    Stored(Executing), NodeDies ->
-      case abandonment, job.replays < max_replays {
-        ReplayAfterLeaseExpiry, True ->
-          record(
-            Job(..job, replays: job.replays + 1),
-            Stored(Queued),
-            n - 1,
-            "node lost; lease expired → replay "
-              <> int.to_string(job.replays + 1)
-              <> " of "
-              <> int.to_string(max_replays)
-              <> ", same attempt (you declared replay safe) → Queued",
-          )
-        ReplayAfterLeaseExpiry, False ->
+    Stored(Executing), HandlerCrashes ->
+      case abandonment {
+        HoldUncertain ->
           go(
             Uncertain,
-            "node lost; lease expired, no replays left → held as Uncertain (did the email go out?)",
+            attempt
+              <> ": handler crashed → held as Uncertain at once (cause HandlerCrashed)",
           )
-        HoldUncertain, _ ->
-          go(
-            Uncertain,
-            "node lost; lease expired → held as Uncertain (did the email go out?)",
-          )
+        ReplayAfterLeaseExpiry ->
+          abandon(job, "handler crashed; left to lease expiry", abandonment)
       }
+    Stored(Executing), NodeDies ->
+      abandon(job, "node lost; lease expired", abandonment)
     Stored(Uncertain), AuditSent ->
       go(
         Succeeded,
@@ -263,6 +254,38 @@ pub fn apply(job: Job, event: Event, abandonment: Abandonment) -> Job {
         "operator resolution (audited): effect did not happen → Queued",
       )
     _, _ -> job
+  }
+}
+
+/// An attempt was abandoned without a result: replay it if you declared
+/// that safe and replays remain, otherwise hold the job as Uncertain.
+fn abandon(job: Job, why: String, abandonment: Abandonment) -> Job {
+  let n = job.attempts
+  let go = fn(state, line) { record(job, Stored(state), n, line) }
+  case abandonment, job.replays < max_replays {
+    ReplayAfterLeaseExpiry, True ->
+      record(
+        Job(..job, replays: job.replays + 1),
+        Stored(Queued),
+        n - 1,
+        why
+          <> " → replay "
+          <> int.to_string(job.replays + 1)
+          <> " of "
+          <> int.to_string(max_replays)
+          <> ", same attempt (you declared replay safe) → Queued",
+      )
+    ReplayAfterLeaseExpiry, False ->
+      go(
+        Uncertain,
+        why <> ", no replays left → held as Uncertain (did the email go out?)",
+      )
+    HoldUncertain, _ ->
+      go(
+        Uncertain,
+        why
+          <> " → held as Uncertain, cause LeaseExpired (did the email go out?)",
+      )
   }
 }
 

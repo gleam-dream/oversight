@@ -208,7 +208,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Sinal",
         layer: Foundations,
-        status: "Hex 0.2",
+        status: "Hex 0.3",
         tiny: "Typed telemetry events and spans",
         needs: [Observe],
         deps: [],
@@ -217,7 +217,8 @@ pub fn info(package: Package) -> Info {
         owns: [
           "Typed event definitions with field codecs",
           "Attaching and detaching observers, scoped groups, spans",
-          "An optional bounded forwarder to keep slow observers off the hot path",
+          "An optional bounded forwarder (1,024 events) to keep slow observers off the hot path",
+          "Listing its own subscriptions, and reporting a failing handler as an event",
         ],
         you: [
           "Exporters, metric aggregation and dashboards",
@@ -244,6 +245,7 @@ pub fn info(package: Package) -> Info {
         owns: [
           "Typed codecs for records, unions, enums and bounded numbers",
           "Strict decoding with a JSON path for every error",
+          "Bounded decoding by default: 128 levels deep, 1 MiB",
           "Schema generation and runtime schema contracts",
         ],
         you: [
@@ -269,7 +271,8 @@ pub fn info(package: Package) -> Info {
         owns: [
           "Connection pooling over HTTP/1.1 and HTTP/2, verified TLS",
           "Destination policy checked against resolved addresses",
-          "Limits, deadlines, cancellation, NotSent / MaybeSent evidence",
+          "Limits, cancellation, NotSent / MaybeSent evidence",
+          "A finite deadline on every call, 30 s by default",
           "Recording and replaying cassettes for tests",
         ],
         you: [
@@ -296,7 +299,8 @@ pub fn info(package: Package) -> Info {
         owns: [
           "Provider adapters and request encoding",
           "Structured output checked against each provider’s schema profile",
-          "Streaming progress, timeouts, retry advice",
+          "Streaming progress, retry advice",
+          "A bound on every call: whole call, first progress, idle gap",
         ],
         you: [
           "The conversation loop and its history",
@@ -319,7 +323,7 @@ pub fn info(package: Package) -> Info {
         repo: github <> "relay",
         one: "Expose typed Gleam operations as MCP tools, resources and prompts, or call another MCP server, over stdio or Streamable HTTP.",
         owns: [
-          "The MCP protocol: discovery, calls, resources, prompts, notifications",
+          "The MCP protocol (revision 2026-07-28): discovery, calls, resources, prompts, notifications",
           "One typed tool definition shared by server and client",
           "Isolated handler workers, deadlines, cancellation",
         ],
@@ -335,7 +339,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Hellhound",
         layer: OutsideWorld,
-        status: "Hex 0.4 · pre-production",
+        status: "Hex 0.5 · pre-production",
         tiny: "OIDC sign-in, OAuth tokens, JWTs",
         needs: [SignIn],
         deps: [Sinal, HttpGun],
@@ -344,7 +348,7 @@ pub fn info(package: Package) -> Info {
         owns: [
           "OIDC login with PKCE, provider discovery and signing keys",
           "Token custody, near-expiry refresh, logout outcomes",
-          "JWT validation, signed assertions and credential exchange",
+          "JWT validation under a profile (RFC 9068, Auth0, Okta, Entra ID), signed assertions and credential exchange",
         ],
         you: [
           "Accounts and session cookies",
@@ -364,7 +368,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Correio",
         layer: OutsideWorld,
-        status: "Hex 0.2",
+        status: "Hex 0.3",
         tiny: "Transactional email and passwordless",
         needs: [SendEmail, SignIn],
         deps: [],
@@ -397,6 +401,7 @@ pub fn info(package: Package) -> Info {
           "Queues, leases, retries, snoozes, uniqueness",
           "Typed outcomes and stored contracts",
           "Transactional admission and recovery of uncertain attempts",
+          "Settling an abandoned attempt by a rule you declare on the worker",
         ],
         you: [
           "The PostgreSQL pool and migrations owner",
@@ -423,6 +428,7 @@ pub fn info(package: Package) -> Info {
           "A typed dependency graph of steps",
           "Concurrency limits, timeouts, retry and compensation policy",
           "Evidence for uncertain effects and durable checkpoints",
+          "Holding a run Unresolved when a step crashes or times out",
         ],
         you: [
           "Clients, stable operation ids and idempotency",
@@ -439,7 +445,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Fabric",
         layer: AgentsAndOversight,
-        status: "Hex 0.6",
+        status: "Hex 0.8",
         tiny: "Bounded LLM agents and durable graphs",
         needs: [RunAgent],
         deps: [HttpGun, JsonBlueprint, LlmWire, Sinal],
@@ -449,6 +455,7 @@ pub fn info(package: Package) -> Info {
           "The agent loop, turn and tool limits, budgets",
           "The policy gate: allow, deny, approval or hand over",
           "Run records, recovery, uncertain-effect blocking",
+          "Read tools: a repeated read in one run gets the recorded result",
         ],
         you: [
           "Models, domain tools and policy",
@@ -462,7 +469,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Decisions",
         layer: AgentsAndOversight,
-        status: "Hex 0.2 · integrations from Git",
+        status: "Hex 0.5 · integrations from Git",
         tiny: "Decision points with release-once",
         needs: [PersonDecides],
         deps: [JsonBlueprint, Sinal, Grind],
@@ -470,6 +477,7 @@ pub fn info(package: Package) -> Info {
         one: "A decision point: a model recommends, a versioned policy proceeds or asks a person (always a person when a fact it reads is unknown), and the final output reaches a gated tool at most once. Everything is an append-only record.",
         owns: [
           "Occurrences as append-only entries",
+          "Model runs that read a snapshot, each read once with one content",
           "Policy as versioned data, approvals, holds and undo windows",
           "Release at most once, in the transaction that writes your rows",
           "Learning: agreement and accuracy per recommender",

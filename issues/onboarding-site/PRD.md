@@ -69,6 +69,10 @@ repositories when porting. Facts that are easy to get wrong:
   Succeeded, BusinessFailed, RuntimeFailed, ContractMismatch, Uncertain,
   Discarded and Cancelled. **An abandoned attempt defaults to `HoldUncertain`**;
   `ReplayAfterLeaseExpiry(max_replays)` is opt-in (`worker.with_abandonment`).
+  Under the default a crashed handler's job is held Uncertain at once with the
+  cause `HandlerCrashed`; a lost lease is recorded as `LeaseExpired`. A worker
+  can declare a settlement (`worker.with_settlement`) that decides an
+  abandoned job inside a transaction (Grind 0.3).
   Jobs can be admitted in the caller's `READ COMMITTED` transaction
   (`submit_in`). Each queue has its own coordinator, attempt actors and a lease
   renewer on a reserved connection.
@@ -86,16 +90,33 @@ repositories when porting. Facts that are easy to get wrong:
   rows share.
   The policy ladder used in examples (1 in 10 sampled, undo windows, two from
   finance from 500.00) comes from the payout desk and clinic examples.
+- Saga 0.3: a step that crashes or times out holds the run `Unresolved` by
+  default (`saga.on_unknown(saga.RollBack)` keeps the old rollback);
+  `execution.Unresolved` carries the held `AttemptFailure` and `saga.Hold`
+  takes no argument.
 - Hellhound: pre-production; production needs independent security review.
+  Access tokens are checked under a profile: RFC 9068 by default, or Auth0,
+  Okta or Entra ID (0.5).
 - LLM Wire default generation timeouts: whole call 600 s, first progress
   180 s, idle gap 60 s.
 - Sinal forwarder default capacity: 1,024 events, queued plus executing;
-  drops and counts when full. Event names become permanent atoms.
+  drops and counts when full. Event names become permanent atoms. A failing
+  handler is reported as `[sinal, handler, failure]` (0.3).
 - HTTP Gun: failure evidence is `NotSent` or `MaybeSent`; no automatic
   retries; the default destination policy admits public addresses and permits
-  plaintext, and loopback is opt-in.
+  plaintext, and loopback is opt-in. Every call has a finite deadline, 30 s by
+  default (0.4).
 - Correio delivery outcomes: Accepted, NotSent, Rejected, OutcomeUnknown.
-- Relay call outcomes: succeeded, tool refusal, request for more input.
+- Relay call outcomes: succeeded, tool refusal, request for more input. Relay
+  implements only the MCP `2026-07-28` revision.
+- JSON Blueprint 3.0: text decoders refuse input nested deeper than 128 levels
+  or larger than 1 MiB by default.
+- Fabric 0.8: `tool.read` binds a read-only tool; a repeated call with the
+  same arguments in one run gets the recorded result.
+- Atlas release labels were checked against each library's latest tag on
+  2026-12-05: Sinal 0.3, JSON Blueprint 3.0, HTTP Gun 0.4, LLM Wire 0.3,
+  Relay 0.3, Hellhound 0.5, Correio 0.3, Grind 0.3, Saga 0.3, Fabric 0.8,
+  Decisions 0.5, Retrace 0.2.
 - Telemetry names used in the capstone trace are real:
   `grind.job.admitted|claimed|acknowledged`, `grind.diagnostic.renewal`,
   `saga.run.start|stop`, `saga.step.start|stop`, `saga.step.undo.stop`,
