@@ -11,9 +11,11 @@ both stand otherwise.
 ## Decision
 
 - `app.request` takes a request only when its order exists and that order's
-  seller is the request's seller. The order is read in the transaction that
-  records the request, expects its payout and queues its agent, so a refused
-  request records, expects and queues nothing.
+  seller is the request's seller. The check runs in the transaction that
+  records the request, expects its payout and queues its agent, so a
+  refusal records, expects and queues nothing. The read takes no lock and
+  gives no isolation from other writers of the order; none is needed, since
+  an order's seller does not change here.
 - `app.request` returns `Result(Nil, jobs.NotRequested)`. The refusals are
   `IdTooLong`, `UnknownOrder(order)`, `OrderOfAnotherSeller(order, seller)`,
   `IdOfAnotherRequest(id)` and `Unsure(detail)`. `Unsure` is a store that failed, or a commit whose

@@ -223,10 +223,13 @@ pub fn describe_not_requested(refusal: NotRequested) -> String {
 /// good once its attempts are spent.
 ///
 /// A request is taken only for an order of its own seller: the order must
-/// exist and its seller be the request's, read in the same transaction.
-/// The policy's signals are read from that order's dispute, so a request
-/// that named another seller's order would be paid on that seller's
-/// dispute. A request id over `max_request_id_bytes` is refused too.
+/// exist and its seller be the request's. The check and the writes are one
+/// transaction, so a refusal records, expects and queues nothing. The read
+/// does not lock the order or isolate it from other writers; an order's
+/// seller does not change here, so none is needed. The policy's signals
+/// are read from that order's dispute, so a request that named another
+/// seller's order would be paid on that seller's dispute. A request id over
+/// `max_request_id_bytes` is refused too.
 ///
 /// One request holds an order until it ends unpaid, so a dispute is paid
 /// at most once: a request for an order another request holds, open or
