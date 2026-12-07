@@ -256,21 +256,32 @@ pub fn chargebacks_90_days(
 
 // -- Requests -----------------------------------------------------------------------------
 
+/// Record a request, once per id. `None` when this call recorded it; the
+/// request and who asked, as first recorded, when its id was already
+/// taken, whether by this same request or another.
 pub fn put_request(
   db: pog.Connection,
-  request: Request,
+  taking: Request,
   requested_by: String,
-) -> Result(Nil, DbError) {
-  pog.query(
-    "INSERT INTO requests (id, seller, order_id, text, requested_by)
-     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING",
+) -> Result(Option(#(Request, String)), DbError) {
+  use inserted <- result.try(
+    pog.query(
+      "INSERT INTO requests (id, seller, order_id, text, requested_by)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING",
+    )
+    |> pog.parameter(pog.text(taking.id))
+    |> pog.parameter(pog.text(taking.seller))
+    |> pog.parameter(pog.text(taking.order))
+    |> pog.parameter(pog.text(taking.text))
+    |> pog.parameter(pog.text(requested_by))
+    |> pog.execute(db)
+    |> result.map(fn(returned) { returned.count == 1 })
+    |> result.map_error(query_error),
   )
-  |> pog.parameter(pog.text(request.id))
-  |> pog.parameter(pog.text(request.seller))
-  |> pog.parameter(pog.text(request.order))
-  |> pog.parameter(pog.text(request.text))
-  |> pog.parameter(pog.text(requested_by))
-  |> exec(db, _)
+  case inserted {
+    True -> Ok(None)
+    False -> request(db, taking.id) |> result.map(Some)
+  }
 }
 
 /// The request and who asked for it.

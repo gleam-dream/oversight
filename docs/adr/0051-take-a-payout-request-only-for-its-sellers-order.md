@@ -15,12 +15,16 @@ both stand otherwise.
   records the request, expects its payout and queues its agent, so a refused
   request records, expects and queues nothing.
 - `app.request` returns `Result(Nil, jobs.NotRequested)`. The refusals are
-  `IdTooLong`, `UnknownOrder(order)`, `OrderOfAnotherSeller(order, seller)`
-  and `Unsure(detail)`. `Unsure` is a store that failed, or a commit whose
+  `IdTooLong`, `UnknownOrder(order)`, `OrderOfAnotherSeller(order, seller)`,
+  `IdOfAnotherRequest(id)` and `Unsure(detail)`. `Unsure` is a store that failed, or a commit whose
   answer was lost, so the request may or may not be recorded; it says
   nothing about the request, and sending the same request again is safe,
   since a request is taken once per id. `jobs.describe_not_requested` gives
   each a sentence.
+- A request is taken once per id. Sent again with the same seller, order,
+  text and requester, it is taken again and changes nothing. Sent with the
+  same id and any of them different, it is refused as `IdOfAnotherRequest`,
+  and the request first taken stands.
 - The signal that the seller won the dispute is reported only when the order
   the model read for the request is the request's seller's. A request row
   that names another seller's order, however it came to exist, gets no such
@@ -53,6 +57,11 @@ both stand otherwise.
   recommendation already carries. It withholds a signal and refuses nothing,
   so such a request still reaches finance, whose card shows the order with
   its seller.
+- A request sent again under a taken id used to be answered `Ok(Nil)`
+  whatever it named, while the request first taken under that id was the
+  one processed: a caller that reused an id for another order or seller
+  believed that request was taken. Comparing with the stored request costs
+  one read, only when the id was already taken.
 - An order's seller is read once, at admission. An order that changes seller
   afterwards is not followed; the marketplace here never changes one.
 - A typed refusal, where `app.request` returned text before, lets a caller

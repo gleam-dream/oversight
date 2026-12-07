@@ -290,7 +290,7 @@ pub fn filed_before(
   by by: Recommender,
 ) -> String {
   let conn = running.db
-  let assert Ok(Nil) = db.put_request(conn, request, world.fiona)
+  let assert Ok(None) = db.put_request(conn, request, world.fiona)
   let captured =
     list.map(
       [

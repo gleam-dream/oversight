@@ -8,7 +8,8 @@ request after a disputed order and proposes a payout. Its policy hands the
 `propose_payout` call over to a `decisions` decision point and the run ends: the call
 pays nothing, and no approval is left to expire. A request is taken only for an order
 of its own seller: `app.request` answers a typed refusal (`jobs.NotRequested`) for an
-unknown order, another seller's order or an id that is too long, and records nothing.
+unknown order, another seller's order, an id that is too long or an id already taken by
+another request, and records nothing.
 `app.request` does not authenticate anyone: its caller must authenticate the requester
 and pass that identity as `requested_by`, which the application trusts as given. The request is expected
 at the `payout` point under its own key when it is admitted, until its deadline

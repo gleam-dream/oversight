@@ -185,6 +185,9 @@ pub type NotRequested {
   /// The order is not the request's seller's: `seller` asked about an
   /// order another seller sold.
   OrderOfAnotherSeller(order: String, seller: String)
+  /// A request was already taken under this id for another seller, order,
+  /// text or requester. The request first taken stands.
+  IdOfAnotherRequest(id: String)
   /// A store failed, or its answer to the commit was lost: the request
   /// may or may not be recorded. Nothing says the request is wrong, and
   /// sending the same request again is safe, since a request is taken
@@ -198,6 +201,8 @@ pub fn describe_not_requested(refusal: NotRequested) -> String {
     UnknownOrder(order:) -> "there is no order " <> order
     OrderOfAnotherSeller(order:, seller:) ->
       "order " <> order <> " is not an order of seller " <> seller
+    IdOfAnotherRequest(id:) ->
+      "request id " <> id <> " was already taken by another request"
     Unsure(detail:) ->
       "the request may or may not be recorded; send it again: " <> detail
   }
@@ -237,12 +242,19 @@ pub fn request(
     use Nil <- result.try(
       own_order(conn, request) |> result.map_error(decisions_postgres.Own),
     )
-    use Nil <- result.try(
+    use stored <- result.try(
       db.put_request(conn, request, requested_by)
       |> result.map_error(fn(e) {
         decisions_postgres.Own(Unsure(db.describe(e)))
       }),
     )
+    // A request sent again is the one first recorded under its id, or it is
+    // another request reusing that id.
+    use Nil <- result.try(case stored {
+      Some(stored) if stored != #(request, requested_by) ->
+        Error(decisions_postgres.Own(IdOfAnotherRequest(id: request.id)))
+      _ -> Ok(Nil)
+    })
     use Nil <- result.try(
       decisions.expect_until(
         payouts(deps),

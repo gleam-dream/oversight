@@ -127,7 +127,7 @@ pub fn a_request_row_for_another_sellers_order_gets_no_won_signal_test() {
   erins_won_order(running, "O-ERIN2")
   let request =
     Request(id: "r-i4", seller: world.dora, order: "O-ERIN2", text: "pay me")
-  let assert Ok(Nil) = db.put_request(running.db, request, world.fiona)
+  let assert Ok(None) = db.put_request(running.db, request, world.fiona)
   let assert Ok(Nil) =
     decisions_postgres.transaction(running.deps.pool, fn(tx) {
       decisions.expect_until(
@@ -210,4 +210,52 @@ pub fn a_run_that_answers_without_proposing_is_a_failed_attempt_test() {
   assert unpaid.attempts == list.length(pending.attempts)
   assert unpaid.ended == Some(vocabulary.DeadlinePassed)
   assert db.occurrence_of(running.db, "r-i5") == Ok(None)
+}
+
+/// A request is taken once per id. Sent again as it was, it is taken
+/// again and changes nothing; sent with the same id for another order or
+/// another seller, it is refused, and the request first taken stands.
+pub fn a_resent_id_for_another_request_is_refused_test() {
+  use running <- support.with_app("resent_id", fn(s) { s })
+  erins_won_order(running, "O-ERIN3")
+  let assert Ok(Nil) =
+    db.put_order(
+      running.db,
+      Order(
+        id: "O-ERIN4",
+        seller: "erin",
+        total_cents: 3000,
+        status: "delivered",
+      ),
+    )
+  let assert Ok(Nil) =
+    db.put_order(
+      running.db,
+      Order(
+        id: "O-DORA3",
+        seller: world.dora,
+        total_cents: 3000,
+        status: "delivered",
+      ),
+    )
+  let first =
+    Request(id: "r-i6", seller: "erin", order: "O-ERIN3", text: "pay me")
+  let assert Ok(Nil) = app.request(running, first, requested_by: world.fiona)
+  assert app.request(running, first, requested_by: world.fiona) == Ok(Nil)
+  let refused = Error(jobs.IdOfAnotherRequest(id: "r-i6"))
+  assert app.request(
+      running,
+      Request(..first, order: "O-ERIN4"),
+      requested_by: world.fiona,
+    )
+    == refused
+  assert app.request(
+      running,
+      Request(..first, seller: world.dora, order: "O-DORA3"),
+      requested_by: world.fiona,
+    )
+    == refused
+  assert jobs.describe_not_requested(jobs.IdOfAnotherRequest(id: "r-i6"))
+    == "request id r-i6 was already taken by another request"
+  assert db.request(running.db, "r-i6") == Ok(#(first, world.fiona))
 }
