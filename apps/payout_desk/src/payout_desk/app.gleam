@@ -10,7 +10,8 @@
 ////    anything runs.
 //// 2. Migrate every package's tables on a pool of its own, gone before
 ////    Grind starts: a consumer must not poll while a table its handler
-////    needs is missing. Publish the policies.
+////    needs is missing. Publish the policies. Refuse to go on while a
+////    stored amount is zero or less, naming each.
 //// 3. Start Grind (which owns the shared pool) and the leased Fabric store.
 //// 4. Sweep: admit a job for every pending wake-up and undelivered
 ////    settlement notice that has none.
@@ -244,10 +245,27 @@ fn migrate(settings: Settings) -> Result(Nil, String) {
       saga_postgres.migrate(sagas)
       |> result.map_error(saga_postgres.describe_migrate_error),
     )
-    publish(settings, database)
+    use Nil <- result.try(publish(settings, database))
+    amounts_above_zero(database)
   }
   shutdown(started.pid)
   migrated
+}
+
+/// Refuse to start while a stored amount is zero or less
+/// (`db.amounts_at_or_below_zero`), naming each, until a person repairs
+/// them: the desk would fail to list or open such a payout, and a held
+/// reservation of zero or less would stay held.
+fn amounts_above_zero(database: pog.Connection) -> Result(Nil, String) {
+  case db.amounts_at_or_below_zero(database, domain.payout_point_name) {
+    Ok([]) -> Ok(Nil)
+    Ok(found) ->
+      Error(
+        "stored amounts of zero or less; repair them before starting: "
+        <> string.join(found, ", "),
+      )
+    Error(error) -> Error(db.describe(error))
+  }
 }
 
 pub fn start(settings: Settings) -> Result(App, String) {

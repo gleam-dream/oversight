@@ -31,7 +31,9 @@ decides it within the earlier of that and the point's validity, by default the s
 48 hours. A call is filed only when every read it carries is a value its tool returns
 now; a run from before the reads returned plain values is retried in a fresh run. An amount to pay is
 above zero wherever it is written: the proposal, the payout and a correction hold a
-`domain.Cents`, and the instruction and reservation tables check it. A versioned policy lets a small
+`domain.Cents`, and the instruction and reservation tables check it; the application
+refuses to start while a stored payout, instruction, reservation or posting holds an
+amount of zero or less, naming each, until an operator repairs them. A versioned policy lets a small
 payout the seller's dispute won, asking no more than that dispute owes, proceed after an undo window stated in the policy rule,
 during which finance may withdraw it; asks someone in finance other than the
 person who asked for the rest; asks two from finance from 500.00, and after an hour two

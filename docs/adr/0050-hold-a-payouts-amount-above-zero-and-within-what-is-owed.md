@@ -20,6 +20,11 @@ and order and the release check stand.
   would propose zero or less declines instead.
 - The `instructions` and `reservations` tables check `amount_cents > 0`. The
   check is added by the start-up migration, once, as `NOT VALID`.
+- The application refuses to start while any stored amount is zero or less:
+  a payout whose record holds one (its proposal or a correction), an
+  instruction, a reservation or a posting. Start-up names each and stops
+  before any job runs, until an operator repairs them. The read paths stay
+  strict and decode no such amount.
 - The payout point has a signal, `exceeds_owed`: the proposed amount is more
   than the `seller_owed_cents` of the dispute the model received for the
   request's order. The application computes it from the same derived reads
@@ -59,26 +64,33 @@ and order and the release check stand.
   chooses within that.
 - Stored payouts keep their output as written. One with an amount above
   zero decodes, opens, exports and replays as before. One with zero or less,
-  which the application accepted until now, no longer decodes: the desk
-  cannot read that record, and a listing or review that reads every record
-  fails on it. Such a payout that was released has already raised a balance
-  and needs a person's repair; none can be created any more. A migration
-  that rewrites or flags such records was not written, because the record is
-  `decisions`' and its entries are not rewritten.
-- `NOT VALID` means the migration does not read the rows already there, so
-  a table that holds an amount of zero or less still migrates and the
-  application starts. PostgreSQL enforces the check on every insert and on
-  every update, an earlier row included: a reservation of zero or less that
-  is still held can then be neither posted nor released, and its job keeps
-  snoozing until a person repairs the row. Adding the check validated would
-  instead stop the application from starting on such a table.
+  which the application accepted until now, does not decode, and one such
+  record would fail every read that lists records: the review
+  (`review.records`) and finance's `payout_queue`. A held reservation of
+  zero or less can be neither posted nor released, since PostgreSQL
+  enforces the check on every update of a row, an earlier one included: the
+  reservation stays held for good, and its negative amount inflates the
+  seller's available balance. The job that would release it does not
+  bring it back, whether it gives up or keeps retrying.
+  A released payout of zero or less has already changed a balance.
+- So the application refuses to start on such data, rather than start and
+  fail on it piece by piece. Decoding leniently on the read paths was not
+  chosen: it would carry an amount the type says cannot exist into the
+  card, the review and the release check. Rewriting the records at start-up
+  was not chosen either: the record is `decisions`' and its entries are not
+  rewritten, and what a negative payout that was paid should become is a
+  person's judgment about money. The check reads every payout's entries
+  once per start; none can be created any more.
+- `NOT VALID` means the migration does not fail on the rows already there,
+  so the start-up check, not the migration, is what names them.
 - Policy versions already published stay as they are, and a payout held
   under version 1 keeps its window. Occurrences filed before the signal
   existed carry none; a rule that reads it does not apply to them.
 - A version 3 run that handed over a proposal above zero and is filed after
   the deployment is filed as before. One that handed over zero or less is a
   failed attempt (`Undecodable`) followed by a fresh run.
-- `amount_test.gleam` and `policy_test.gleam` hold the evidence.
+- `amount_test.gleam` and `policy_test.gleam` hold the evidence; the
+  start-up refusal is `a_stored_amount_of_zero_or_less_refuses_to_start_test`.
 - Not decided here: an upper bound on a correction, and whether the dispute
   a payout was computed from is still the dispute when it is released. The
   card flags an input that changed since it was read.

@@ -1,17 +1,21 @@
 //// The amount of a payout. It is more than zero wherever it is written: a
 //// proposal, a payout and a correction hold a `domain.Cents`, whose codec
 //// refuses zero and less, and the instruction and the reservation tables
-//// check it. How it compares with what the dispute owes is a signal the
+//// check it. An amount of zero or less stored before stops the application
+//// from starting until a person repairs it. How it compares with what the dispute owes is a signal the
 //// policy reads: a small payout proceeds by itself only when it asks no
 //// more than the dispute the model read says the seller is owed.
 
 import decisions
 import decisions/fact
 import decisions/occurrence
+import decisions/vocabulary
 import decisions_postgres
 import fabric
 import fabric/run
 import fabric/tool
+import gleam/erlang/process
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -24,7 +28,9 @@ import payout_desk/db
 import payout_desk/desk_tools.{OpenRequest, VerdictRequest}
 import payout_desk/domain
 import payout_desk/jobs
+import payout_desk/provider
 import payout_desk/world
+import pog
 import relay/client as mcp
 import relay/content
 import support
@@ -243,4 +249,115 @@ pub fn the_tables_refuse_an_amount_of_zero_or_less_test() {
   let assert Error(db.Query(_)) =
     db.reserve(running.db, instruction("k-negative", -5000))
   assert db.balance(running.db, world.dora) == Ok(#(200_000, 1))
+}
+
+fn exec(db: pog.Connection, sql: String) -> Nil {
+  let assert Ok(_) = pog.query(sql) |> pog.execute(db)
+  Nil
+}
+
+/// A connection to the application's schema while it is stopped.
+fn operator(settings: app.Settings) -> pog.Connection {
+  let name = process.new_name("payout_desk_operator")
+  let assert Ok(config) = pog.url_config(name, settings.database_url)
+  let assert Ok(_) =
+    config
+    |> pog.connection_parameter(
+      "search_path",
+      "\"" <> settings.schema <> "\",public",
+    )
+    |> pog.pool_size(1)
+    |> pog.start
+  pog.named_connection(name)
+}
+
+/// Rewrite the stored amount of every entry of `occurrence` from `from` to
+/// `to`, as a record written before amounts were checked holds it. The
+/// record's entries are append-only, so the rewrite sets that aside.
+fn rewrite_payout(db: pog.Connection, occurrence: String, from: Int, to: Int) {
+  exec(
+    db,
+    "ALTER TABLE decisions_entries DISABLE TRIGGER decisions_entries_append_only",
+  )
+  exec(db, "UPDATE decisions_entries SET event = regexp_replace(event,
+       '\"amount_cents\": *" <> int.to_string(from) <> "\\M', '\"amount_cents\":" <> int.to_string(
+    to,
+  ) <> "', 'g')
+     WHERE occurrence_id = '" <> occurrence <> "'")
+  exec(
+    db,
+    "ALTER TABLE decisions_entries ENABLE TRIGGER decisions_entries_append_only",
+  )
+}
+
+/// The application once accepted an amount of zero or less. A payout, an
+/// instruction, a reservation and a posting stored then hold one, written
+/// as they were before the tables checked it. The application refuses to
+/// start, naming each, until a person repairs them; then it starts.
+pub fn a_stored_amount_of_zero_or_less_refuses_to_start_test() {
+  let settings = support.settings("stored_amounts")
+  let first = support.start(settings)
+  let assert Ok(Nil) =
+    world.disputed(
+      first.db,
+      order: "O-9706",
+      status: "partial",
+      owed_cents: 4000,
+      fee_cents: 1000,
+    )
+  let id =
+    support.filed_before(
+      first,
+      world.request("r-a5", "O-9706"),
+      domain.Payout(
+        seller: world.dora,
+        order: "O-9706",
+        amount_cents: support.cents(1234),
+        reason: "dispute correction",
+      ),
+      by: vocabulary.Agent(kind: "payout_support", version: "3"),
+    )
+  app.stop(first)
+
+  let db = operator(settings)
+  rewrite_payout(db, id, 1234, -1234)
+  exec(
+    db,
+    "ALTER TABLE instructions DROP CONSTRAINT instructions_amount_is_positive",
+  )
+  exec(
+    db,
+    "ALTER TABLE reservations DROP CONSTRAINT reservations_amount_is_positive",
+  )
+  exec(
+    db,
+    "INSERT INTO instructions (release_key, occurrence, seller, order_id, amount_cents)
+     VALUES ('k-negative', 'occurrence-k', 'dora', 'O-9706', -5000)",
+  )
+  exec(
+    db,
+    "INSERT INTO reservations (release_key, seller, amount_cents, state)
+     VALUES ('k-negative', 'dora', -5000, 'held')",
+  )
+  exec(
+    db,
+    "INSERT INTO postings (release_key, seller, amount_cents, receipt)
+     VALUES ('k-zero', 'dora', 0, 'receipt-0')",
+  )
+  assert app.start(settings)
+    == Error(
+      "stored amounts of zero or less; repair them before starting: instruction k-negative, payout "
+      <> id
+      <> ", posting k-zero, reservation k-negative",
+    )
+
+  rewrite_payout(db, id, -1234, 1234)
+  exec(db, "DELETE FROM instructions WHERE release_key = 'k-negative'")
+  exec(db, "DELETE FROM reservations WHERE release_key = 'k-negative'")
+  exec(db, "DELETE FROM postings WHERE release_key = 'k-zero'")
+  let assert Ok(second) = app.start(settings)
+  assert support.read(second, id).recommendation.output.amount_cents
+    == support.cents(1234)
+  app.stop(second)
+  provider.stop(settings.provider)
 }

@@ -112,12 +112,9 @@ const requests_hold_their_order =
 
 /// A payout instruction and a reservation hold an amount above zero: the
 /// check is added once, to a table made before it too. It is added `NOT
-/// VALID`, so rows written before it are not read: a table that already
-/// holds an amount of zero or less, which the application once accepted,
-/// still migrates and starts. PostgreSQL then enforces the check for every
-/// row inserted and every row updated, an earlier one included, so a
-/// reservation of zero or less that is still held can no longer be posted
-/// or released and its job keeps snoozing until a person repairs the row.
+/// VALID`, so the migration does not fail on a row written before it, which
+/// the application once accepted; `amounts_at_or_below_zero` finds such a
+/// row, and start-up refuses to go on while one is there.
 fn amount_is_positive(table: String) -> String {
   let name = table <> "_amount_is_positive"
   "DO $$ BEGIN
@@ -129,6 +126,35 @@ fn amount_is_positive(table: String) -> String {
          CHECK (amount_cents > 0) NOT VALID;
      END IF;
    END $$"
+}
+
+/// Every stored amount of zero or less, which the application accepted
+/// before an amount to pay was above zero, named as `payout <occurrence>`,
+/// `instruction <release key>`, `reservation <release key>` or `posting
+/// <release key>`. A payout is named when any entry of its record holds
+/// such an amount: the proposal, or a correction. The read paths do not
+/// decode such a record, and a held reservation of zero or less can be
+/// neither posted nor released, so start-up refuses while any is there.
+pub fn amounts_at_or_below_zero(
+  db: pog.Connection,
+  point: String,
+) -> Result(List(String), DbError) {
+  pog.query(
+    "SELECT 'payout ' || o.id FROM decisions_occurrences o
+     WHERE o.point = $1 AND EXISTS (
+       SELECT 1 FROM decisions_entries e
+       WHERE e.occurrence_id = o.id AND pg_input_is_valid(e.event, 'jsonb')
+         AND jsonb_path_exists(e.event::jsonb, '$.**.amount_cents ? (@ <= 0)'))
+     UNION ALL
+     SELECT 'instruction ' || release_key FROM instructions WHERE amount_cents <= 0
+     UNION ALL
+     SELECT 'reservation ' || release_key FROM reservations WHERE amount_cents <= 0
+     UNION ALL
+     SELECT 'posting ' || release_key FROM postings WHERE amount_cents <= 0
+     ORDER BY 1",
+  )
+  |> pog.parameter(pog.text(point))
+  |> all(db, _, decode.at([0], decode.string))
 }
 
 /// Create the schema and the application's tables.
