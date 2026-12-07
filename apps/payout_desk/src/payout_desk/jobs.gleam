@@ -261,6 +261,12 @@ pub fn request(
   )
   decisions_postgres.transaction_with(deps.pool, fn(tx) {
     let conn = decisions_postgres.connection(tx)
+    // A taken id is compared first: a request reusing it is another
+    // request, whatever order it names.
+    use Nil <- result.try(
+      taken_as(conn, request, requested_by)
+      |> result.map_error(decisions_postgres.Own),
+    )
     use Nil <- result.try(
       own_order(conn, request) |> result.map_error(decisions_postgres.Own),
     )
@@ -305,6 +311,21 @@ pub fn request(
       decisions_postgres.OwnFailed(refusal) -> refusal
     }
   })
+}
+
+/// The request's id is free, or taken by this same request: the same
+/// seller, order, text and requester.
+fn taken_as(
+  conn: pog.Connection,
+  request: domain.Request,
+  requested_by: String,
+) -> Result(Nil, NotRequested) {
+  case db.request(conn, request.id) {
+    Ok(#(stored, by)) if stored == request && by == requested_by -> Ok(Nil)
+    Ok(_) -> Error(IdOfAnotherRequest(id: request.id))
+    Error(db.NotFound(_)) -> Ok(Nil)
+    Error(error) -> Error(Unsure(db.describe(error)))
+  }
 }
 
 /// The request's order exists and is its seller's.

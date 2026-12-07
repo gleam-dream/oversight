@@ -255,6 +255,13 @@ pub fn a_resent_id_for_another_request_is_refused_test() {
       requested_by: world.fiona,
     )
     == refused
+  // Its id is what makes it another request, whatever order it names.
+  assert app.request(
+      running,
+      Request(..first, order: "O-NONE"),
+      requested_by: world.fiona,
+    )
+    == refused
   assert jobs.describe_not_requested(jobs.IdOfAnotherRequest(id: "r-i6"))
     == "request id r-i6 was already taken by another request"
   assert db.request(running.db, "r-i6") == Ok(#(first, world.fiona))

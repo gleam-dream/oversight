@@ -26,7 +26,8 @@ both stand otherwise.
 - A request is taken once per id. Sent again with the same seller, order,
   text and requester, it is taken again and changes nothing. Sent with the
   same id and any of them different, it is refused as `IdOfAnotherRequest`,
-  and the request first taken stands.
+  whatever order it names: the id is compared before the order is checked.
+  The request first taken stands.
 - The signal that the seller won the dispute is reported only when the order
   the model read for the request is the request's seller's. A request row
   that names another seller's order, however it came to exist, gets no such
