@@ -231,6 +231,14 @@ pub fn describe_not_requested(refusal: NotRequested) -> String {
 /// seller's order would be paid on that seller's dispute. A request id over
 /// `max_request_id_bytes` is refused too.
 ///
+/// A request costs model runs, not only one. A run that answers without
+/// proposing, or stops, is a failed attempt, and the job's next attempt
+/// drives a fresh run: up to twenty runs of at most six model turns each,
+/// one per attempt of the agent job (`define`), unless the request's
+/// deadline ends it first. The request's text is in the model's prompt, so
+/// whoever writes it can steer the model to answer instead of proposing
+/// and make a request cost that much.
+///
 /// One request holds an order until it ends unpaid, so a dispute is paid
 /// at most once: a request for an order another request holds, open or
 /// paid, is refused, and of two sent at once for one order one is taken

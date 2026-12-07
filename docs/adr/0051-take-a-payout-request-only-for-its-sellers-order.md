@@ -82,6 +82,13 @@ both stand otherwise.
   the deadline still ends a request whose every run answers so. The
   model's answer is not sent to the seller: it claims nothing the record
   holds.
+- The retry has a cost. Each failed attempt is a fresh run of up to six
+  model turns, and the agent job makes up to twenty attempts, so one
+  request can cost up to twenty model runs before Grind fails the job, or
+  fewer if its deadline ends it first. The request's text is in the
+  model's prompt, so whoever writes it can steer the model to answer
+  instead of proposing and spend that much. The bound is the job's attempt
+  limit and the deadline; nothing here limits it per requester.
 - Deliveries of one agent job can run at once (a replay after a lost
   lease, or a caller delivering it by hand). Each read the same count and
   found the same answered run, and each appended a failure: four racing

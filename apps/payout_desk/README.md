@@ -24,7 +24,7 @@ tell finance so, with the reason, so that it is rejected and not approved in vai
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
 content as evidence in the transaction that files the call. A run that fails, or
 whose call cannot be filed, is a failed attempt on the request's record, and the next
-delivery starts a fresh run, as does a run that answers without proposing; a request with no payout at its deadline lapses through
+delivery starts a fresh run, as does a run that answers without proposing, so a request can cost up to twenty agent runs, steerable by its text; a request with no payout at its deadline lapses through
 the record's own wake-up, and the seller is told nothing was paid, also when Grind has
 spent the agent job's attempts and failed it for good long before. A payout carries its request's deadline, so finance
 decides it within the earlier of that and the point's validity, by default the same
