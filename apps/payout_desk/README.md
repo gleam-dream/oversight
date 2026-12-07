@@ -9,7 +9,9 @@ request after a disputed order and proposes a payout. Its policy hands the
 pays nothing, and no approval is left to expire. A request is taken only for an order
 of its own seller: `app.request` answers a typed refusal (`jobs.NotRequested`) for an
 unknown order, another seller's order, an id that is too long or an id already taken by
-another request, and records nothing.
+another request, and records nothing. One request holds an order until it ends unpaid, so a
+won dispute is paid once: a request for an order another request holds, open or paid, is
+refused, also when the two arrive at once.
 `app.request` does not authenticate anyone: its caller must authenticate the requester
 and pass that identity as `requested_by`, which the application trusts as given. The request is expected
 at the `payout` point under its own key when it is admitted, until its deadline

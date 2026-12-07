@@ -188,6 +188,9 @@ pub type NotRequested {
   /// A request was already taken under this id for another seller, order,
   /// text or requester. The request first taken stands.
   IdOfAnotherRequest(id: String)
+  /// Another request for the order is open or was paid. A dispute owes its
+  /// seller once; a request that ends unpaid frees its order.
+  OrderAlreadyRequested(order: String)
   /// A store failed, or its answer to the commit was lost: the request
   /// may or may not be recorded. Nothing says the request is wrong, and
   /// sending the same request again is safe, since a request is taken
@@ -201,6 +204,8 @@ pub fn describe_not_requested(refusal: NotRequested) -> String {
     UnknownOrder(order:) -> "there is no order " <> order
     OrderOfAnotherSeller(order:, seller:) ->
       "order " <> order <> " is not an order of seller " <> seller
+    OrderAlreadyRequested(order:) ->
+      "order " <> order <> " already has a payout request open or paid"
     IdOfAnotherRequest(id:) ->
       "request id " <> id <> " was already taken by another request"
     Unsure(detail:) ->
@@ -222,6 +227,12 @@ pub fn describe_not_requested(refusal: NotRequested) -> String {
 /// The policy's signals are read from that order's dispute, so a request
 /// that named another seller's order would be paid on that seller's
 /// dispute. A request id over `max_request_id_bytes` is refused too.
+///
+/// One request holds an order until it ends unpaid, so a dispute is paid
+/// at most once: a request for an order another request holds, open or
+/// paid, is refused, and of two sent at once for one order one is taken
+/// (`db.put_request`). The follower and the report free the order of a
+/// request that ends unpaid (`db.free_order`).
 ///
 /// `requested_by` is recorded as given and is whom the desk keeps from
 /// deciding the payout. Nothing here authenticates it, or that the caller
@@ -248,12 +259,19 @@ pub fn request(
         decisions_postgres.Own(Unsure(db.describe(e)))
       }),
     )
-    // A request sent again is the one first recorded under its id, or it is
-    // another request reusing that id.
     use Nil <- result.try(case stored {
-      Some(stored) if stored != #(request, requested_by) ->
+      db.Recorded -> Ok(Nil)
+      // A request sent again is the one first recorded under its id, or it
+      // is another request reusing that id.
+      db.AlreadyTaken(request: stored, requested_by: by)
+        if stored == request && by == requested_by
+      -> Ok(Nil)
+      db.AlreadyTaken(..) ->
         Error(decisions_postgres.Own(IdOfAnotherRequest(id: request.id)))
-      _ -> Ok(Nil)
+      db.OrderHeld ->
+        Error(
+          decisions_postgres.Own(OrderAlreadyRequested(order: request.order)),
+        )
     })
     use Nil <- result.try(
       decisions.expect_until(
@@ -767,6 +785,10 @@ fn tell_ended_before(
     db.request(tx, request_id)
     |> result.map_error(fn(e) { failed(db.describe(e)) }),
   )
+  use Nil <- result.try(
+    db.free_order(tx, request_id)
+    |> result.map_error(fn(e) { failed(db.describe(e)) }),
+  )
   use first <- result.map(
     db.tell(
       tx,
@@ -806,9 +828,20 @@ fn follow(
     case known.status {
       occurrence.Released(..) ->
         submit(deps, tx, pay_worker(deps), id, request, None)
-      _ -> submit(deps, tx, tell_worker(deps), id, request, None)
+        |> result.map_error(decisions.ApplicationFailed)
+      // Settled without a release: nothing will be paid, and the order is
+      // free for another request.
+      _ -> {
+        use Nil <- result.try(
+          db.free_order(tx, request)
+          |> result.map_error(fn(e) {
+            decisions.ApplicationFailed(db.describe(e))
+          }),
+        )
+        submit(deps, tx, tell_worker(deps), id, request, None)
+        |> result.map_error(decisions.ApplicationFailed)
+      }
     }
-    |> result.map_error(decisions.ApplicationFailed)
   }
 }
 
@@ -912,6 +945,8 @@ fn uncertain(
 type ReportError {
   NoRequest(db.DbError)
   NotQueued(reason: String)
+  /// The order of a payout that was not paid was not given up.
+  NotFreed(db.DbError)
 }
 
 /// Report `effect` and queue `next` for the occurrence, in one transaction.
@@ -932,6 +967,13 @@ fn report_then(
         decisions.report(payouts(deps), tx, occurrence: id, effect:)
         |> decisions_postgres.desk,
       )
+      // A released payout the provider did not pay frees its order.
+      use Nil <- result.try(case effect {
+        NotPerformed(..) ->
+          db.free_order(decisions_postgres.connection(tx), request)
+          |> result.map_error(fn(e) { decisions_postgres.Own(NotFreed(e)) })
+        Performed(..) | Uncertain(..) -> Ok(Nil)
+      })
       use Nil <- result.try(
         submit(
           deps,
@@ -980,6 +1022,8 @@ fn report_then(
       worker.Discarded(db.describe(error))
     Error(decisions_postgres.OwnFailed(NotQueued(reason))) ->
       worker.Snoozed(duration.milliseconds(200), reason)
+    Error(decisions_postgres.OwnFailed(NotFreed(error))) ->
+      worker.Snoozed(duration.milliseconds(200), db.describe(error))
   }
 }
 

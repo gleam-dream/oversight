@@ -127,7 +127,7 @@ pub fn a_request_row_for_another_sellers_order_gets_no_won_signal_test() {
   erins_won_order(running, "O-ERIN2")
   let request =
     Request(id: "r-i4", seller: world.dora, order: "O-ERIN2", text: "pay me")
-  let assert Ok(None) = db.put_request(running.db, request, world.fiona)
+  let assert Ok(db.Recorded) = db.put_request(running.db, request, world.fiona)
   let assert Ok(Nil) =
     decisions_postgres.transaction(running.deps.pool, fn(tx) {
       decisions.expect_until(
