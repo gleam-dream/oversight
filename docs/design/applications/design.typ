@@ -551,7 +551,7 @@
       ]
       #behavior(title: "Racing deliveries record a failed run once", area: "Payout desk", level: "boundary")[
         #given[A request's first run has answered without proposing.]
-        #when[Four deliveries of its agent job run at once.]
+        #when[Four deliveries of its agent job each choose that run and then record its failure at once.]
         #then[Each fails the job, and the record holds one failed attempt.]
       ]
       #behavior(title: "A run whose reads are envelopes is retried in a fresh run", area: "Payout desk", level: "boundary")[

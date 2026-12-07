@@ -13,6 +13,7 @@ import decisions/vocabulary.{Subject, Trigger}
 import decisions_postgres
 import fabric
 import fabric/run
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -268,11 +269,22 @@ pub fn a_resent_id_for_another_request_is_refused_test() {
 }
 
 /// The request's first run has answered without proposing, and four
-/// deliveries of its agent job race to record that. The record holds one
-/// failed attempt for the run, not one per delivery.
+/// deliveries of its agent job race to record that. A delivery that reads
+/// the record after another recorded the attempt rightly chooses the next
+/// run, so the race that matters is between deliveries that chose the same
+/// run: the test holds each at `before_failure`, after it read the record
+/// and found the run answered and before it records, and lets the four go
+/// once all are there. The record holds one failed attempt for the run,
+/// not one per delivery.
 pub fn racing_deliveries_record_a_run_that_answered_once_test() {
+  let held = process.new_subject()
   use running <- support.with_app("racing_answer", fn(s) {
-    app.Settings(..s, consumers: False, script: payout_agent.Asks(cents: 0))
+    app.Settings(
+      ..s,
+      consumers: False,
+      script: payout_agent.Asks(cents: 0),
+      before_failure: fn() { process.call(held, 20_000, fn(go) { go }) },
+    )
   })
   let assert Ok(Nil) =
     world.disputed(
@@ -296,8 +308,23 @@ pub fn racing_deliveries_record_a_run_that_answered_once_test() {
       prompt: payout_agent.prompt(request),
       within: duration.seconds(10),
     )
+  let responses = process.new_subject()
+  list.each(list.repeat(Nil, 4), fn(_) {
+    process.spawn(fn() {
+      process.send(responses, jobs.propose(running.deps, running.db, "r-i7"))
+    })
+  })
+  let waiting =
+    list.map(list.repeat(Nil, 4), fn(_) {
+      let assert Ok(go) = process.receive(held, 20_000)
+      go
+    })
+  list.each(waiting, process.send(_, Nil))
   let answers =
-    support.race(4, fn(_) { jobs.propose(running.deps, running.db, "r-i7") })
+    list.map(waiting, fn(_) {
+      let assert Ok(response) = process.receive(responses, 20_000)
+      response
+    })
   assert support.count(answers, fn(answer) {
       case answer {
         worker.Failed(_) -> True
@@ -305,13 +332,7 @@ pub fn racing_deliveries_record_a_run_that_answered_once_test() {
       }
     })
     == 4
-  let assert Ok(decisions.NotBegun(pending)) =
-    decisions_postgres.transaction(running.deps.pool, decisions.read_record(
-      app.payout_desk(running),
-      _,
-      key: jobs.request_key("r-i7"),
-    ))
-  assert list.length(pending.attempts) == 1
+  assert list.length(pending(running, "r-i7").attempts) == 1
 }
 
 /// The request's record, read in a transaction of its own.

@@ -90,6 +90,10 @@ pub type Deps {
     /// ended, and before the proposal is admitted; `fn() { Nil }`
     /// otherwise.
     before_admit: fn() -> Nil,
+    /// A fault point after a delivery chose a run that will hand nothing
+    /// over (`prior` and `drive`), and before it records the failed
+    /// attempt; `fn() { Nil }` otherwise.
+    before_failure: fn() -> Nil,
     /// How long a request's payout is expected (`request`).
     expected_for: duration.Duration,
   )
@@ -515,6 +519,7 @@ fn failed_attempt(
   failed: Int,
   detail: String,
 ) -> worker.Response(String, String) {
+  deps.before_failure()
   let key = request_key(request.id)
   case
     decisions_postgres.transaction(deps.pool, fn(tx) {

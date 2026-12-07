@@ -103,6 +103,9 @@ pub type Settings {
     /// A fault point after the agent's run handed its proposal over and
     /// ended, and before the proposal is admitted.
     before_admit: fn() -> Nil,
+    /// A fault point after an agent job's delivery chose a run that will
+    /// hand nothing over, and before it records the failed attempt.
+    before_failure: fn() -> Nil,
     /// How long a request's payout is expected. The request's record
     /// lapses this long after the request is admitted unless its agent has
     /// proposed by then, whether its agent job is still retried or
@@ -133,6 +136,7 @@ pub fn settings(
     guard_fault: fn() { False },
     model_fault: fn() { False },
     before_admit: fn() { Nil },
+    before_failure: fn() { Nil },
     expected_for: duration.hours(48),
   )
 }
@@ -316,6 +320,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
       provider_timeout_ms: settings.provider_timeout_ms,
       after_paid: settings.after_paid,
       before_admit: settings.before_admit,
+      before_failure: settings.before_failure,
       expected_for: settings.expected_for,
     )
   let lanes = fn(name) {
