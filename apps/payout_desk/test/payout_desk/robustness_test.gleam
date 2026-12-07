@@ -302,8 +302,9 @@ pub fn withdraw_during_the_hold_and_after_it_test() {
   }
   // A small payout the policy accepted on its own, held for two seconds.
   let first = support.ask(running, "r-w1", "O-2008", domain.won_by_seller, 4000)
-  let assert occurrence.Held(by: occurrence.ByPolicy(_), ..) =
+  let assert occurrence.Held(by: occurrence.ByPolicy(version), ..) =
     support.read(running, first).status
+  assert version == domain.payout_policy_version
   // Sam is not in finance: he may not take it back.
   let assert Error(decisions_postgres.Refused(decisions.NotTheDecider)) =
     withdraw(first, "sam")
