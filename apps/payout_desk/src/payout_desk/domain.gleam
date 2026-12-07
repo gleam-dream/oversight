@@ -49,14 +49,52 @@ pub fn money(cents: Int) -> String {
   <> string.pad_start(int.to_string(cents % 100), 2, "0")
 }
 
+/// An amount to pay, in cents: always more than zero. Built only by
+/// `cents`, so a proposal, a payout and a correction cannot hold zero or
+/// less, and its codec refuses such a value in both directions. On the
+/// wire it is the integer it always was.
+pub opaque type Cents {
+  Cents(Int)
+}
+
+/// The largest amount `Cents` holds: the largest integer JSON carries
+/// exactly.
+pub const max_cents = 9_007_199_254_740_991
+
+/// `amount` as an amount to pay, refused unless it is more than zero.
+pub fn cents(amount: Int) -> Result(Cents, String) {
+  case amount > 0 && amount <= max_cents {
+    True -> Ok(Cents(amount))
+    False ->
+      Error("an amount to pay is more than zero, and this is " <> money(amount))
+  }
+}
+
+pub fn cents_to_int(amount: Cents) -> Int {
+  let Cents(amount) = amount
+  amount
+}
+
+/// The codec of an amount to pay: an integer from 1, with that bound in
+/// its JSON Schema, so a model is told it and Fabric refuses a call below
+/// it.
+pub fn cents_codec() -> Codec(Cents) {
+  codec.try_map(
+    codec.integer_between(1, max_cents),
+    decode: cents,
+    encode: fn(amount) { Ok(cents_to_int(amount)) },
+    placeholder: Cents(1),
+  )
+}
+
 // -- The point's output -------------------------------------------------------------
 
 /// A payout as the record holds it and finance may correct: pay
 /// `amount_cents` to `seller` for `order`. The seller and the order are the
 /// request's: the application writes them (`payout_for`), and no model
-/// names them.
+/// names them. The amount is more than zero (`Cents`).
 pub type Payout {
-  Payout(seller: String, order: String, amount_cents: Int, reason: String)
+  Payout(seller: String, order: String, amount_cents: Cents, reason: String)
 }
 
 pub fn payout_codec() -> Codec(Payout) {
@@ -68,7 +106,7 @@ pub fn payout_codec() -> Codec(Payout) {
   })
   use amount_cents <- codec.field(
     "amount_cents",
-    codec.int(),
+    cents_codec(),
     get: fn(p: Payout) { p.amount_cents },
   )
   use reason <- codec.field("reason", codec.string(), get: fn(p: Payout) {
@@ -82,13 +120,13 @@ pub fn payout_codec() -> Codec(Payout) {
 /// order or seller than the request the run was started for. The object is
 /// closed: a call that names either does not decode.
 pub type Proposal {
-  Proposal(amount_cents: Int, reason: String)
+  Proposal(amount_cents: Cents, reason: String)
 }
 
 pub fn proposal_codec() -> Codec(Proposal) {
   use amount_cents <- codec.field(
     "amount_cents",
-    codec.int(),
+    cents_codec(),
     get: fn(p: Proposal) { p.amount_cents },
   )
   use reason <- codec.field("reason", codec.string(), get: fn(p: Proposal) {
@@ -155,6 +193,13 @@ pub fn dispute_for_seller() -> fact.Key(Bool) {
   fact.flag("dispute_for_seller")
 }
 
+/// The payout asks more than the dispute the model read for the request's
+/// order says the seller is still owed. The application computes it from
+/// the proposed amount and that dispute record.
+pub fn exceeds_owed() -> fact.Key(Bool) {
+  fact.flag("exceeds_owed")
+}
+
 /// The payout history the model read shows a chargeback in the last 90 days.
 pub fn recent_chargeback() -> fact.Key(Bool) {
   fact.flag("recent_chargeback")
@@ -193,9 +238,10 @@ pub fn payout_point(validity validity: Duration) -> Point(Payout, Ordinary) {
   decisions.point(payout_point_name, payout_record_codec())
   |> decisions.allowing(ApproveRejectOrCorrect)
   |> decisions.fact(amount(), fn(payout: Payout) {
-    int.to_float(payout.amount_cents) /. 100.0
+    int.to_float(cents_to_int(payout.amount_cents)) /. 100.0
   })
   |> decisions.signal(dispute_for_seller())
+  |> decisions.signal(exceeds_owed())
   |> decisions.signal(recent_chargeback())
   |> decisions.answer(risk_level(), from: risk_point_name)
   |> decisions.withdrawn_by(finance)
@@ -220,6 +266,11 @@ pub const large_from_cents = 50_000
 /// large payout alone.
 pub const escalate_after_minutes = 60
 
+/// The version the application publishes the payout policy at. Version 2
+/// lets a small payout proceed only when it asks no more than the dispute
+/// owes; version 1 did not compare them.
+pub const payout_policy_version = 2
+
 /// The payout policy as data, at `version`, with `hold` as the undo window
 /// of the payouts it lets proceed:
 ///
@@ -230,8 +281,10 @@ pub const escalate_after_minutes = 60
 ///    finance.
 /// 4. A large payout needs two approvals from finance, neither of them
 ///    whoever asked.
-/// 5. A small payout whose dispute the seller won proceeds, and waits out
-///    `hold`, during which finance may withdraw it.
+/// 5. A small payout whose dispute the seller won, and which asks no more
+///    than that dispute owes, proceeds, and waits out `hold`, during which
+///    finance may withdraw it. Without the signal that it asks no more,
+///    this rule does not apply.
 /// 6. Anything else needs one approval from finance, never from whoever
 ///    asked.
 pub fn payout_policy(version version: Int, hold hold: Duration) -> Policy {
@@ -265,7 +318,11 @@ pub fn payout_policy(version version: Int, hold hold: Duration) -> Policy {
         ),
         When(large, Ask(Several(2, SomeoneElseHolding(finance)))),
         When(
-          All([small, policy.is(dispute_for_seller(), True)]),
+          All([
+            small,
+            policy.is(dispute_for_seller(), True),
+            policy.is(exceeds_owed(), False),
+          ]),
           Proceed(sample: Never, hold: Some(hold)),
         ),
       ],
@@ -560,16 +617,40 @@ fn decoded(
 /// computed from the reads the recommendation carries, each with the
 /// content the model received, never from its text: the dispute read for
 /// the request's order, and the history read for its seller. A read the
-/// model did not receive reports no signal.
+/// model did not receive reports no signal. That the seller won the
+/// dispute is reported only when the order the model read is the request's
+/// seller's: another seller's won dispute says nothing for this one. `proposed` is the payout the
+/// call asks for, when it is one: whether it asks more than that dispute
+/// owes is a signal too, and without the dispute there is none.
 pub fn signals(
   received: List(#(Ref, String)),
   request: Request,
+  proposed: Option(Payout),
 ) -> List(#(String, vocabulary.Fact)) {
+  let own_order = case one(received, order_read(), OrderQuery(request.order)) {
+    Ok(order) -> order.seller == request.seller
+    Error(Nil) -> False
+  }
   list.flatten([
     case one(received, dispute_read(), OrderQuery(request.order)) {
-      Ok(dispute) -> [
-        fact.set(dispute_for_seller(), dispute.status == won_by_seller),
-      ]
+      Ok(dispute) ->
+        list.flatten([
+          case own_order {
+            True -> [
+              fact.set(dispute_for_seller(), dispute.status == won_by_seller),
+            ]
+            False -> []
+          },
+          case proposed {
+            Some(payout) -> [
+              fact.set(
+                exceeds_owed(),
+                cents_to_int(payout.amount_cents) > dispute.seller_owed_cents,
+              ),
+            ]
+            None -> []
+          },
+        ])
       Error(Nil) -> []
     },
     case one(received, history_read(), SellerQuery(request.seller)) {
@@ -744,17 +825,17 @@ pub fn truth_codec() -> Codec(Truth) {
 /// payout waits for people or its hold, or its release waits for the
 /// provider, or the provider's answer is uncertain.
 pub fn truth_of(known: Occurrence(Payout)) -> Option(Truth) {
-  let asked = known.recommendation.output.amount_cents
+  let asked = cents_to_int(known.recommendation.output.amount_cents)
   case occurrence.account(known) {
     occurrence.Undecided | occurrence.Done(effect: None, ..) -> None
     occurrence.Done(final:, effect: Some(Performed(receipt:)), ..) ->
       Some(Paid(
-        amount_cents: final.amount_cents,
+        amount_cents: cents_to_int(final.amount_cents),
         asked_cents: asked,
         receipt: receipt.revision,
       ))
     occurrence.Done(final:, effect: Some(NotPerformed(reason:)), ..) ->
-      Some(NotPaid(amount_cents: final.amount_cents, reason:))
+      Some(NotPaid(amount_cents: cents_to_int(final.amount_cents), reason:))
     // `account` reports an uncertain effect as `None`.
     occurrence.Done(effect: Some(Uncertain(_)), ..) -> None
     occurrence.TurnedDown(reason:, ..) ->

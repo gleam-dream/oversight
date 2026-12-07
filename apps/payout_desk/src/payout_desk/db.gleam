@@ -7,7 +7,7 @@
 //// | --- | --- |
 //// | `sellers` | Balance and what is reserved for payouts in flight |
 //// | `orders`, `disputes`, `paid_out`, `chargebacks` | What the agent's read tools answer |
-//// | `requests` | A seller's request as support recorded it, and who asked |
+//// | `requests` | A seller's request as support recorded it, who asked, and whether it holds its order |
 //// | `evidence` | What each read returned, captured before the model saw it |
 //// | `policies` | Each published policy version of a point, as JSON |
 //// | `staff` | Which decision sets each person holds |
@@ -50,40 +50,112 @@ pub fn describe(error: DbError) -> String {
   }
 }
 
-const tables = [
-  "CREATE TABLE IF NOT EXISTS sellers (
+fn tables() -> List(String) {
+  [
+    "CREATE TABLE IF NOT EXISTS sellers (
      id text PRIMARY KEY, balance_cents bigint NOT NULL,
      reserved_cents bigint NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'active')",
-  "CREATE TABLE IF NOT EXISTS orders (
+    "CREATE TABLE IF NOT EXISTS orders (
      id text PRIMARY KEY, seller text NOT NULL, total_cents bigint NOT NULL, status text NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS disputes (
+    "CREATE TABLE IF NOT EXISTS disputes (
      order_id text PRIMARY KEY, status text NOT NULL, seller_owed_cents bigint NOT NULL,
      fee_cents bigint NOT NULL, note text NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS paid_out (seller text NOT NULL, amount_cents bigint NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS chargebacks (seller text NOT NULL, days_ago int NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS requests (
+    "CREATE TABLE IF NOT EXISTS paid_out (seller text NOT NULL, amount_cents bigint NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS chargebacks (seller text NOT NULL, days_ago int NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS requests (
      id text PRIMARY KEY, seller text NOT NULL, order_id text NOT NULL, text text NOT NULL,
-     requested_by text NOT NULL, occurrence text)",
-  "CREATE TABLE IF NOT EXISTS evidence (
+     requested_by text NOT NULL, occurrence text, holds_order bool NOT NULL DEFAULT true)",
+    "CREATE TABLE IF NOT EXISTS evidence (
      kind text NOT NULL, id text NOT NULL, revision text NOT NULL, body text NOT NULL,
      PRIMARY KEY (kind, id, revision))",
-  "CREATE TABLE IF NOT EXISTS policies (
+    "CREATE TABLE IF NOT EXISTS policies (
      point text NOT NULL, version int NOT NULL, body text NOT NULL, PRIMARY KEY (point, version))",
-  "CREATE TABLE IF NOT EXISTS staff (subject text PRIMARY KEY, sets text[] NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS instructions (
+    "CREATE TABLE IF NOT EXISTS staff (subject text PRIMARY KEY, sets text[] NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS instructions (
      release_key text PRIMARY KEY, occurrence text NOT NULL, seller text NOT NULL,
      order_id text NOT NULL, amount_cents bigint NOT NULL,
      written_at timestamptz NOT NULL DEFAULT clock_timestamp())",
-  "CREATE TABLE IF NOT EXISTS reservations (
+    "CREATE TABLE IF NOT EXISTS reservations (
      release_key text PRIMARY KEY, seller text NOT NULL, amount_cents bigint NOT NULL,
      state text NOT NULL CHECK (state IN ('held', 'released', 'posted')))",
-  "CREATE TABLE IF NOT EXISTS postings (
+    "CREATE TABLE IF NOT EXISTS postings (
      release_key text PRIMARY KEY, seller text NOT NULL, amount_cents bigint NOT NULL,
      receipt text NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS replies (
+    "CREATE TABLE IF NOT EXISTS replies (
      occurrence text PRIMARY KEY, seller text NOT NULL, outcome text NOT NULL,
      message text NOT NULL, from_agent bool NOT NULL, agent_message text NOT NULL)",
-]
+    amount_is_positive("instructions"),
+    amount_is_positive("reservations"),
+    requests_hold_their_order,
+    "CREATE UNIQUE INDEX IF NOT EXISTS requests_one_per_order ON requests (order_id)
+     WHERE holds_order",
+  ]
+}
+
+/// A request holds its order until it ends unpaid (`free_order`), and the
+/// unique index above lets one request hold an order. A `requests` table
+/// made before the column gets it, and each request whose seller was told
+/// it ended unpaid gives its order up.
+const requests_hold_their_order =
+  "DO $$ BEGIN
+     IF NOT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'requests'
+         AND column_name = 'holds_order'
+     ) THEN
+       ALTER TABLE requests ADD COLUMN holds_order bool NOT NULL DEFAULT true;
+       UPDATE requests q SET holds_order = false WHERE EXISTS (
+         SELECT 1 FROM replies r WHERE r.outcome <> 'paid'
+           AND (r.occurrence = q.occurrence OR r.occurrence = 'payout:' || q.id));
+     END IF;
+   END $$"
+
+/// A payout instruction and a reservation hold an amount above zero: the
+/// check is added once, to a table made before it too. It is added `NOT
+/// VALID`, so the migration does not fail on a row written before it, which
+/// the application once accepted; `amounts_at_or_below_zero` finds such a
+/// row, and start-up refuses to go on while one is there.
+fn amount_is_positive(table: String) -> String {
+  let name = table <> "_amount_is_positive"
+  "DO $$ BEGIN
+     IF NOT EXISTS (
+       SELECT 1 FROM pg_constraint
+       WHERE conname = '" <> name <> "' AND conrelid = '" <> table <> "'::regclass
+     ) THEN
+       ALTER TABLE " <> table <> " ADD CONSTRAINT " <> name <> "
+         CHECK (amount_cents > 0) NOT VALID;
+     END IF;
+   END $$"
+}
+
+/// Every stored amount of zero or less, which the application accepted
+/// before an amount to pay was above zero, named as `payout <occurrence>`,
+/// `instruction <release key>`, `reservation <release key>` or `posting
+/// <release key>`. A payout is named when any entry of its record holds
+/// such an amount: the proposal, or a correction. The read paths do not
+/// decode such a record, and a held reservation of zero or less can be
+/// neither posted nor released, so start-up refuses while any is there.
+pub fn amounts_at_or_below_zero(
+  db: pog.Connection,
+  point: String,
+) -> Result(List(String), DbError) {
+  pog.query(
+    "SELECT 'payout ' || o.id FROM decisions_occurrences o
+     WHERE o.point = $1 AND EXISTS (
+       SELECT 1 FROM decisions_entries e
+       WHERE e.occurrence_id = o.id AND pg_input_is_valid(e.event, 'jsonb')
+         AND jsonb_path_exists(e.event::jsonb, '$.**.amount_cents ? (@ <= 0)'))
+     UNION ALL
+     SELECT 'instruction ' || release_key FROM instructions WHERE amount_cents <= 0
+     UNION ALL
+     SELECT 'reservation ' || release_key FROM reservations WHERE amount_cents <= 0
+     UNION ALL
+     SELECT 'posting ' || release_key FROM postings WHERE amount_cents <= 0
+     ORDER BY 1",
+  )
+  |> pog.parameter(pog.text(point))
+  |> all(db, _, decode.at([0], decode.string))
+}
 
 /// Create the schema and the application's tables.
 pub fn migrate(db: pog.Connection, schema: String) -> Result(Nil, DbError) {
@@ -91,7 +163,7 @@ pub fn migrate(db: pog.Connection, schema: String) -> Result(Nil, DbError) {
     db,
     pog.query("CREATE SCHEMA IF NOT EXISTS \"" <> schema <> "\""),
   ))
-  list.try_each(tables, fn(text) { exec(db, pog.query(text)) })
+  list.try_each(tables(), fn(text) { exec(db, pog.query(text)) })
 }
 
 // -- The marketplace's world -------------------------------------------------------------
@@ -231,21 +303,53 @@ pub fn chargebacks_90_days(
 
 // -- Requests -----------------------------------------------------------------------------
 
+/// What `put_request` found.
+pub type Put {
+  /// This call recorded the request.
+  Recorded
+  /// The id was already taken: the request and who asked for it, as first
+  /// recorded, whether that is this same request or another.
+  AlreadyTaken(request: Request, requested_by: String)
+  /// Another request holds the order: it is open or was paid.
+  OrderHeld
+}
+
+/// Record a request, once per id, and only while no other request holds
+/// its order. Two at once for one order cannot both be recorded: the
+/// unique index makes the second wait for the first and then refuses it.
 pub fn put_request(
   db: pog.Connection,
-  request: Request,
+  taking: Request,
   requested_by: String,
-) -> Result(Nil, DbError) {
-  pog.query(
-    "INSERT INTO requests (id, seller, order_id, text, requested_by)
-     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING",
-  )
-  |> pog.parameter(pog.text(request.id))
-  |> pog.parameter(pog.text(request.seller))
-  |> pog.parameter(pog.text(request.order))
-  |> pog.parameter(pog.text(request.text))
-  |> pog.parameter(pog.text(requested_by))
-  |> exec(db, _)
+) -> Result(Put, DbError) {
+  let inserted =
+    pog.query(
+      "INSERT INTO requests (id, seller, order_id, text, requested_by)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING",
+    )
+    |> pog.parameter(pog.text(taking.id))
+    |> pog.parameter(pog.text(taking.seller))
+    |> pog.parameter(pog.text(taking.order))
+    |> pog.parameter(pog.text(taking.text))
+    |> pog.parameter(pog.text(requested_by))
+    |> pog.execute(db)
+  case inserted {
+    Ok(returned) if returned.count == 1 -> Ok(Recorded)
+    Ok(_) ->
+      request(db, taking.id)
+      |> result.map(fn(stored) { AlreadyTaken(stored.0, stored.1) })
+    Error(pog.ConstraintViolated(constraint: "requests_one_per_order", ..)) ->
+      Ok(OrderHeld)
+    Error(error) -> Error(query_error(error))
+  }
+}
+
+/// The request ended unpaid: it gives its order up, and another request
+/// for the order may be taken. Freeing twice changes nothing.
+pub fn free_order(tx: pog.Connection, request: String) -> Result(Nil, DbError) {
+  pog.query("UPDATE requests SET holds_order = false WHERE id = $1")
+  |> pog.parameter(pog.text(request))
+  |> exec(tx, _)
 }
 
 /// The request and who asked for it.

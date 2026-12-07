@@ -20,7 +20,7 @@ pub fn finance_corrects_and_dora_is_told_what_was_paid_test() {
   let known = support.read(running, id)
   // The agent's tool call is the key; what it received is on the record.
   let assert occurrence.Awaiting(_) = known.status
-  assert known.recommendation.output.amount_cents == 8000
+  assert known.recommendation.output.amount_cents == support.cents(8000)
   assert list.length(vocabulary.received(known.recommendation.reads)) == 3
   assert known.requester == Some("fiona")
 
@@ -59,7 +59,7 @@ pub fn finance_corrects_and_dora_is_told_what_was_paid_test() {
       }
     })
   assert changed == [domain.read_dispute]
-  assert card.standing.amount_cents == 8000
+  assert card.standing.amount_cents == support.cents(8000)
 
   // Bia lowers it to 60.00: the chargeback fee is the seller's.
   let assert Ok(mcp.Succeeded(decided, _)) =
@@ -84,7 +84,7 @@ pub fn finance_corrects_and_dora_is_told_what_was_paid_test() {
   let assert Some(told) = support.told(running, id, 20_000)
   let known = support.read(running, id)
   let assert occurrence.Released(key:, final:, ..) = known.status
-  assert final.amount_cents == 6000
+  assert final.amount_cents == support.cents(6000)
   // The release check recorded the balance it compared the payout with.
   assert list.contains(
     occurrence.relied(known),

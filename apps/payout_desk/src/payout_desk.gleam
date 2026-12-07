@@ -66,7 +66,9 @@ pub fn main() -> Nil {
   let known = read(running, id)
   say(
     "   The agent read the order, the dispute and Dora's history, and called propose_payout("
-    <> domain.money(known.recommendation.output.amount_cents)
+    <> domain.money(domain.cents_to_int(
+      known.recommendation.output.amount_cents,
+    ))
     <> ").",
   )
   say(
@@ -132,7 +134,7 @@ pub fn main() -> Nil {
     occurrence.Released(key:, final:, ..), Some(effect) -> {
       say(
         "   Released "
-        <> domain.money(final.amount_cents)
+        <> domain.money(domain.cents_to_int(final.amount_cents))
         <> " under the release key "
         <> key
         <> ".",
@@ -194,7 +196,7 @@ fn print_card(card: View(domain.Payout)) -> Nil {
     "   | proposed:     pay "
     <> card.recommendation.output.seller
     <> " "
-    <> domain.money(card.recommendation.output.amount_cents)
+    <> domain.money(domain.cents_to_int(card.recommendation.output.amount_cents))
     <> " for "
     <> card.recommendation.output.order,
   )

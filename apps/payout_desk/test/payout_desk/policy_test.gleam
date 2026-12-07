@@ -28,7 +28,9 @@ pub fn a_small_payout_the_seller_won_proceeds_by_policy_test() {
     == Ok(True)
   // Accepted by the policy and held, so finance may still take it back
   // (`robustness_test` withdraws one).
-  let assert occurrence.Held(by: occurrence.ByPolicy(1), ..) = known.status
+  let assert occurrence.Held(by: occurrence.ByPolicy(version), ..) =
+    known.status
+  assert version == domain.payout_policy_version
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.outcome == "paid"
   assert told.message == "Dora, we paid you 40.00 (receipt rcpt-1001)."
@@ -130,12 +132,16 @@ pub fn a_new_policy_version_changes_the_undo_window_only_for_new_payouts_test() 
     timestamp.difference(occurrence.recommended_at(known), until)
     |> duration.to_milliseconds
   }
-  // Version 1 holds a small payout for 2 seconds.
+  // The published version holds a small payout for 2 seconds.
   let first = support.ask(running, "r-v1", "O-3007", domain.won_by_seller, 4000)
   assert window(first) == 2000
-  // Version 2 says 10 seconds. It is publishable, and it applies to the
+  // The next version says 10 seconds. It is publishable, and it applies to the
   // payouts that arrive after it.
-  let v2 = domain.payout_policy(version: 2, hold: duration.seconds(10))
+  let v2 =
+    domain.payout_policy(
+      version: domain.payout_policy_version + 1,
+      hold: duration.seconds(10),
+    )
   let point = domain.payout_point(validity: duration.hours(48))
   assert decisions.publishable(point, v2) == Ok(Nil)
   let assert Ok(Nil) = db.publish(running.db, point, v2)
@@ -149,17 +155,20 @@ pub fn a_new_policy_version_changes_the_undo_window_only_for_new_payouts_test() 
   let assert occurrence.Held(..) = support.read(running, second).status
 }
 
-fn small_won_dispute(
-  chargeback: List(#(String, vocabulary.Fact)),
-) -> policy.Outcome {
+/// What the published policy says now about a payout of 20.00 whose
+/// dispute the seller won, with `more` as the other signals.
+fn small_won_dispute(more: List(#(String, vocabulary.Fact))) -> policy.Outcome {
   let facts = [
     fact.set(domain.amount(), 20.0),
     fact.set(domain.dispute_for_seller(), True),
-    ..chargeback
+    ..more
   ]
   let #(now, _) =
     policy.timeline(
-      domain.payout_policy(version: 1, hold: duration.minutes(10)),
+      domain.payout_policy(
+        version: domain.payout_policy_version,
+        hold: duration.minutes(10),
+      ),
       Agent(kind: "payout-agent", version: "1"),
       facts,
       waited: 0,
@@ -167,17 +176,34 @@ fn small_won_dispute(
   now
 }
 
-/// A small payout whose dispute the seller won proceeds when the seller has
-/// no recent chargeback: no consult was needed, so the absent risk answer
-/// stops nothing.
+/// A small payout whose dispute the seller won, asking no more than the
+/// dispute owes, proceeds when the seller has no recent chargeback: no
+/// consult was needed, so the absent risk answer stops nothing.
 pub fn a_small_won_dispute_without_chargebacks_proceeds_test() {
-  assert small_won_dispute([fact.set(domain.recent_chargeback(), False)])
+  assert small_won_dispute([
+      fact.set(domain.recent_chargeback(), False),
+      fact.set(domain.exceeds_owed(), False),
+    ])
     == policy.Proceed(sample: policy.Never, hold: Some(duration.minutes(10)))
+}
+
+/// A small payout that asks more than the dispute owes does not proceed by
+/// itself, and neither does one for which nothing says whether it does:
+/// finance is asked.
+pub fn a_small_payout_above_what_is_owed_asks_finance_test() {
+  let asks = policy.Ask(policy.SomeoneElseHolding(domain.finance))
+  assert small_won_dispute([
+      fact.set(domain.recent_chargeback(), False),
+      fact.set(domain.exceeds_owed(), True),
+    ])
+    == asks
+  assert small_won_dispute([fact.set(domain.recent_chargeback(), False)])
+    == asks
 }
 
 /// Without the seller's history the policy cannot tell whether risk must be
 /// consulted, so finance is asked instead of the payout proceeding.
 pub fn a_payout_without_the_sellers_history_asks_finance_test() {
-  assert small_won_dispute([])
+  assert small_won_dispute([fact.set(domain.exceeds_owed(), False)])
     == policy.Ask(policy.SomeoneElseHolding(domain.finance))
 }

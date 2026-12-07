@@ -267,10 +267,10 @@ pub fn decide_on(
   )
 }
 
-pub fn corrected(cents: Int) -> fn(Payout) -> vocabulary.Verdict(Payout) {
+pub fn corrected(amount: Int) -> fn(Payout) -> vocabulary.Verdict(Payout) {
   fn(standing: Payout) {
     vocabulary.Correct(
-      domain.Payout(..standing, amount_cents: cents),
+      domain.Payout(..standing, amount_cents: cents(amount)),
       vocabulary.Reason("chargeback_fee", Some("the seller bears the fee")),
     )
   }
@@ -290,7 +290,7 @@ pub fn filed_before(
   by by: Recommender,
 ) -> String {
   let conn = running.db
-  let assert Ok(Nil) = db.put_request(conn, request, world.fiona)
+  let assert Ok(db.Recorded) = db.put_request(conn, request, world.fiona)
   let captured =
     list.map(
       [
@@ -360,4 +360,10 @@ pub fn filed_before(
       |> result.map_error(decisions_postgres.Own)
     })
   known.id
+}
+
+/// `amount` as an amount to pay; it is more than zero.
+pub fn cents(amount: Int) -> domain.Cents {
+  let assert Ok(cents) = domain.cents(amount)
+  cents
 }

@@ -32,7 +32,7 @@ fn admitted_before(running: App, request: domain.Request) -> String {
     domain.Payout(
       seller: request.seller,
       order: request.order,
-      amount_cents: 8000,
+      amount_cents: support.cents(8000),
       reason: "dispute correction",
     ),
     by: payout_agent.recommender_id,

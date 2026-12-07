@@ -90,6 +90,10 @@ pub type Deps {
     /// ended, and before the proposal is admitted; `fn() { Nil }`
     /// otherwise.
     before_admit: fn() -> Nil,
+    /// A fault point after a delivery chose a run that will hand nothing
+    /// over (`prior` and `drive`), and before it records the failed
+    /// attempt; `fn() { Nil }` otherwise.
+    before_failure: fn() -> Nil,
     /// How long a request's payout is expected (`request`).
     expected_for: duration.Duration,
   )
@@ -175,6 +179,44 @@ pub fn request_key(request: String) -> String {
 /// The longest request id `request` accepts, in bytes.
 pub const max_request_id_bytes = 64
 
+/// Why `request` did not answer that it took a request. Each refusal but
+/// `Unsure` recorded, expected and queued nothing.
+pub type NotRequested {
+  /// The request's id is longer than `max_request_id_bytes`.
+  IdTooLong
+  /// The marketplace has no order with the id the request names.
+  UnknownOrder(order: String)
+  /// The order is not the request's seller's: `seller` asked about an
+  /// order another seller sold.
+  OrderOfAnotherSeller(order: String, seller: String)
+  /// A request was already taken under this id for another seller, order,
+  /// text or requester. The request first taken stands.
+  IdOfAnotherRequest(id: String)
+  /// Another request for the order is open or was paid. A dispute owes its
+  /// seller once; a request that ends unpaid frees its order.
+  OrderAlreadyRequested(order: String)
+  /// A store failed, or its answer to the commit was lost: the request
+  /// may or may not be recorded. Nothing says the request is wrong, and
+  /// sending the same request again is safe, since a request is taken
+  /// once per id.
+  Unsure(detail: String)
+}
+
+pub fn describe_not_requested(refusal: NotRequested) -> String {
+  case refusal {
+    IdTooLong -> "a request id is at most 64 bytes"
+    UnknownOrder(order:) -> "there is no order " <> order
+    OrderOfAnotherSeller(order:, seller:) ->
+      "order " <> order <> " is not an order of seller " <> seller
+    OrderAlreadyRequested(order:) ->
+      "order " <> order <> " already has a payout request open or paid"
+    IdOfAnotherRequest(id:) ->
+      "request id " <> id <> " was already taken by another request"
+    Unsure(detail:) ->
+      "the request may or may not be recorded; send it again: " <> detail
+  }
+}
+
 /// Record a request, expect a payout for it until its deadline, and queue
 /// its agent, in one transaction: from then on the record knows the payout
 /// is in flight, and an event that makes it stale supersedes it even before
@@ -182,52 +224,140 @@ pub const max_request_id_bytes = 64
 /// with no payout by then lapses when its wake-up is delivered, and the
 /// settlement follower tells the seller; so every request ends, whatever
 /// became of its agent's runs and of its agent job, which Grind fails for
-/// good once its attempts are spent. A request id over `max_request_id_bytes` is
-/// refused.
+/// good once its attempts are spent.
+///
+/// A request is taken only for an order of its own seller: the order must
+/// exist and its seller be the request's. The check and the writes are one
+/// transaction, so a refusal records, expects and queues nothing. The read
+/// does not lock the order or isolate it from other writers; an order's
+/// seller does not change here, so none is needed. The policy's signals
+/// are read from that order's dispute, so a request that named another
+/// seller's order would be paid on that seller's dispute. A request id over
+/// `max_request_id_bytes` is refused too.
+///
+/// A request costs model runs, not only one. A run that answers without
+/// proposing, or stops, is a failed attempt, and the job's next attempt
+/// drives a fresh run: up to twenty runs of at most six model turns each,
+/// one per attempt of the agent job (`define`), unless the request's
+/// deadline ends it first. The request's text is in the model's prompt, so
+/// whoever writes it can steer the model to answer instead of proposing
+/// and make a request cost that much.
+///
+/// One request holds an order until it ends unpaid, so a dispute is paid
+/// at most once: a request for an order another request holds, open or
+/// paid, is refused, and of two sent at once for one order one is taken
+/// (`db.put_request`). The follower and the report free the order of a
+/// request that ends unpaid (`db.free_order`).
+///
+/// `requested_by` is recorded as given and is whom the desk keeps from
+/// deciding the payout. Nothing here authenticates it, or that the caller
+/// may ask for this seller: the caller of this function does.
 pub fn request(
   deps: Deps,
   request: domain.Request,
   requested_by requested_by: String,
-) -> Result(Nil, String) {
+) -> Result(Nil, NotRequested) {
   use Nil <- result.try(
     case string.byte_size(request.id) <= max_request_id_bytes {
       True -> Ok(Nil)
-      False -> Error("a request id is at most 64 bytes")
+      False -> Error(IdTooLong)
     },
   )
   decisions_postgres.transaction_with(deps.pool, fn(tx) {
-    use Nil <- result.try(
-      db.put_request(decisions_postgres.connection(tx), request, requested_by)
-      |> result.map_error(fn(e) { decisions_postgres.Own(db.describe(e)) }),
+    let conn = decisions_postgres.connection(tx)
+    // A taken id is compared first: a request reusing it is another
+    // request, whatever order it names, and the same request sent again
+    // was taken with its expectation and its job, which stay as they are.
+    use taken <- result.try(
+      taken_as(conn, request, requested_by)
+      |> result.map_error(decisions_postgres.Own),
     )
-    use Nil <- result.try(
-      decisions.expect_until(
-        payouts(deps),
-        tx,
-        key: request_key(request.id),
-        trigger: Trigger("request", request.id),
-        about: Subject("seller", request.seller),
-        valid_until: timestamp.add(timestamp.system_time(), deps.expected_for),
-      )
-      |> decisions_postgres.desk,
-    )
-    submit(
-      deps,
-      decisions_postgres.connection(tx),
-      agent_worker(deps),
-      request.id,
-      request.id,
-      None,
-    )
-    |> result.map_error(decisions_postgres.Own)
+    case taken {
+      True -> Ok(Nil)
+      False -> take(deps, tx, request, requested_by)
+    }
   })
   |> result.map_error(fn(failure) {
     case failure {
       decisions_postgres.LibraryFailed(failure) ->
-        decisions_postgres.describe(failure)
-      decisions_postgres.OwnFailed(detail) -> detail
+        Unsure(decisions_postgres.describe(failure))
+      decisions_postgres.OwnFailed(refusal) -> refusal
     }
   })
+}
+
+/// Whether the request's id is taken by this same request (the same
+/// seller, order, text and requester): `False` when the id is free, and a
+/// refusal when another request holds it.
+fn taken_as(
+  conn: pog.Connection,
+  request: domain.Request,
+  requested_by: String,
+) -> Result(Bool, NotRequested) {
+  case db.request(conn, request.id) {
+    Ok(#(stored, by)) if stored == request && by == requested_by -> Ok(True)
+    Ok(_) -> Error(IdOfAnotherRequest(id: request.id))
+    Error(db.NotFound(_)) -> Ok(False)
+    Error(error) -> Error(Unsure(db.describe(error)))
+  }
+}
+
+/// Take a request whose id was free when `request` looked: check its
+/// order, record it, expect its payout and queue its agent. A request with
+/// the same id recorded meanwhile by another transaction is answered as
+/// `taken_as` would have answered it, and nothing more is written.
+fn take(
+  deps: Deps,
+  tx: decisions_postgres.Tx,
+  request: domain.Request,
+  requested_by: String,
+) -> Result(Nil, decisions_postgres.BodyFailure(NotRequested)) {
+  let conn = decisions_postgres.connection(tx)
+  use Nil <- result.try(
+    own_order(conn, request) |> result.map_error(decisions_postgres.Own),
+  )
+  use stored <- result.try(
+    db.put_request(conn, request, requested_by)
+    |> result.map_error(fn(e) { decisions_postgres.Own(Unsure(db.describe(e))) }),
+  )
+  case stored {
+    db.Recorded -> {
+      use Nil <- result.try(
+        decisions.expect_until(
+          payouts(deps),
+          tx,
+          key: request_key(request.id),
+          trigger: Trigger("request", request.id),
+          about: Subject("seller", request.seller),
+          valid_until: timestamp.add(timestamp.system_time(), deps.expected_for),
+        )
+        |> decisions_postgres.desk,
+      )
+      submit(deps, conn, agent_worker(deps), request.id, request.id, None)
+      |> result.map_error(fn(detail) { decisions_postgres.Own(Unsure(detail)) })
+    }
+    db.AlreadyTaken(request: stored, requested_by: by)
+      if stored == request && by == requested_by
+    -> Ok(Nil)
+    db.AlreadyTaken(..) ->
+      Error(decisions_postgres.Own(IdOfAnotherRequest(id: request.id)))
+    db.OrderHeld ->
+      Error(decisions_postgres.Own(OrderAlreadyRequested(order: request.order)))
+  }
+}
+
+/// The request's order exists and is its seller's.
+fn own_order(
+  conn: pog.Connection,
+  request: domain.Request,
+) -> Result(Nil, NotRequested) {
+  case db.order(conn, request.order) {
+    Ok(order) if order.seller == request.seller -> Ok(Nil)
+    Ok(_) ->
+      Error(OrderOfAnotherSeller(order: request.order, seller: request.seller))
+    Error(db.NotFound(_)) -> Error(UnknownOrder(order: request.order))
+    Error(error) -> Error(Unsure(db.describe(error)))
+  }
 }
 
 // -- payout.agent -------------------------------------------------------------------
@@ -276,7 +406,8 @@ type Prior {
   /// one today.
   Ended(cause: vocabulary.ExpiryCause)
   /// So many of the request's attempts failed before this one: runs that
-  /// stopped, and handed-over calls that could not be filed. The count
+  /// stopped or answered without proposing, and handed-over calls that
+  /// could not be filed. The count
   /// numbers the next run (`payout_agent.run_id`), so an attempt on the
   /// record is a run that is never driven or admitted again.
   Attempts(failed: Int)
@@ -343,42 +474,84 @@ fn drive_and_admit(
         within: duration.seconds(10),
       )
     {
-      // Delivered again after the payout was told: nothing to admit.
-      Ok(payout_agent.Answered(_)) -> worker.Succeeded("answered")
+      // The run ended with an answer and handed no proposal over. A
+      // request with a payout was filed from a run that did, so there is
+      // nothing to admit. One without has nothing to wait for from this
+      // run: it is a failed attempt, and a fresh run follows.
+      Ok(payout_agent.Answered(reply)) ->
+        case db.occurrence_of(conn, request.id) {
+          Ok(Some(_)) -> worker.Succeeded("answered")
+          Ok(None) ->
+            failed_attempt(
+              deps,
+              request,
+              failed,
+              "the run answered without proposing: " <> reply.message,
+            )
+          Error(error) ->
+            worker.Snoozed(duration.milliseconds(200), db.describe(error))
+        }
       Ok(payout_agent.HandedOver(call:, snapshot:)) ->
         admit(deps, request, requested_by, call, snapshot)
       Error(payout_agent.StillWorking) ->
         worker.Snoozed(duration.milliseconds(200), "the run is working")
       Error(payout_agent.RunsUnavailable(detail)) ->
         worker.Snoozed(duration.milliseconds(200), detail)
-      Error(payout_agent.RunStopped(detail)) -> {
-        // The record keeps the failed attempt under the request's key,
-        // beside its expectation. It is what counts the request's
-        // attempts (`prior`), so the job fails only once the attempt is
-        // on it; until then the next delivery finds the same stopped run.
-        case
-          decisions_postgres.transaction(deps.pool, decisions.record_failure(
+      Error(payout_agent.RunStopped(detail)) ->
+        failed_attempt(deps, request, failed, detail)
+    }
+  }
+}
+
+/// Keep a run that will hand nothing over as a failed attempt under the
+/// request's key, beside its expectation, and fail the job. The record is
+/// what counts the request's attempts (`prior`), so the job fails only once
+/// the attempt is on it; until then the next delivery finds the same run.
+///
+/// The run is the one numbered `failed`, the count of attempts the record
+/// held when this delivery read it. The attempt is appended only while the
+/// record still holds that many: the read and the write share the key's
+/// lock, so of deliveries that race to record one run's failure, one
+/// appends it and the others find it there.
+fn failed_attempt(
+  deps: Deps,
+  request: domain.Request,
+  failed: Int,
+  detail: String,
+) -> worker.Response(String, String) {
+  deps.before_failure()
+  let key = request_key(request.id)
+  case
+    decisions_postgres.transaction(deps.pool, fn(tx) {
+      use record <- result.try(decisions.read_record(payouts(deps), tx, key:))
+      let attempts = case record {
+        decisions.NotBegun(pending) -> pending.attempts
+        decisions.Begun(known) -> known.attempts
+      }
+      case list.length(attempts) == failed {
+        False -> Ok(attempts)
+        True ->
+          decisions.record_failure(
             payouts(deps),
-            _,
-            key: request_key(request.id),
+            tx,
+            key:,
             trigger: Trigger("request", request.id),
             about: Subject("seller", request.seller),
             failure: decisions_model.failure(decisions_model.Declined(detail)),
-          ))
-        {
-          Ok(_) -> worker.Failed(detail)
-          Error(error) ->
-            ended_before(error)
-            |> result.lazy_unwrap(fn() {
-              worker.Snoozed(
-                duration.milliseconds(200),
-                "the failed attempt was not recorded: "
-                  <> decisions_postgres.describe(error),
-              )
-            })
-        }
+          )
       }
-    }
+    })
+  {
+    Ok(_) -> worker.Failed(detail)
+    Error(error) ->
+      ended_before(error)
+      |> result.lazy_unwrap(fn() {
+        worker.Snoozed(
+          duration.milliseconds(200),
+          "the failed attempt was not recorded: "
+            <> decisions_postgres.describe(error),
+        )
+      })
   }
 }
 
@@ -462,6 +635,13 @@ fn admit(
     Error(decisions_fabric.ListedTwice(name:)) ->
       worker.Failed("the read " <> name <> " is listed twice")
     Ok(received) -> {
+      // The payout the call asks for, when it is one: the signals compare
+      // its amount with what the dispute owes.
+      let asked = case snapshot.status {
+        run.Finished(ended) ->
+          payout_agent.proposed(request, ended) |> option.from_result
+        _ -> None
+      }
       let admitted =
         decisions_postgres.transaction_with(deps.pool, fn(tx) {
           let conn = decisions_postgres.connection(tx)
@@ -470,7 +650,7 @@ fn admit(
               received,
               output: payout_agent.proposed(request, _),
               by: call.by,
-              signals: domain.signals(_, request),
+              signals: domain.signals(_, request, asked),
               keeping: db.evidence(),
               in: conn,
             )
@@ -676,6 +856,10 @@ fn tell_ended_before(
     db.request(tx, request_id)
     |> result.map_error(fn(e) { failed(db.describe(e)) }),
   )
+  use Nil <- result.try(
+    db.free_order(tx, request_id)
+    |> result.map_error(fn(e) { failed(db.describe(e)) }),
+  )
   use first <- result.map(
     db.tell(
       tx,
@@ -715,9 +899,20 @@ fn follow(
     case known.status {
       occurrence.Released(..) ->
         submit(deps, tx, pay_worker(deps), id, request, None)
-      _ -> submit(deps, tx, tell_worker(deps), id, request, None)
+        |> result.map_error(decisions.ApplicationFailed)
+      // Settled without a release: nothing will be paid, and the order is
+      // free for another request.
+      _ -> {
+        use Nil <- result.try(
+          db.free_order(tx, request)
+          |> result.map_error(fn(e) {
+            decisions.ApplicationFailed(db.describe(e))
+          }),
+        )
+        submit(deps, tx, tell_worker(deps), id, request, None)
+        |> result.map_error(decisions.ApplicationFailed)
+      }
     }
-    |> result.map_error(decisions.ApplicationFailed)
   }
 }
 
@@ -821,6 +1016,8 @@ fn uncertain(
 type ReportError {
   NoRequest(db.DbError)
   NotQueued(reason: String)
+  /// The order of a payout that was not paid was not given up.
+  NotFreed(db.DbError)
 }
 
 /// Report `effect` and queue `next` for the occurrence, in one transaction.
@@ -841,6 +1038,13 @@ fn report_then(
         decisions.report(payouts(deps), tx, occurrence: id, effect:)
         |> decisions_postgres.desk,
       )
+      // A released payout the provider did not pay frees its order.
+      use Nil <- result.try(case effect {
+        NotPerformed(..) ->
+          db.free_order(decisions_postgres.connection(tx), request)
+          |> result.map_error(fn(e) { decisions_postgres.Own(NotFreed(e)) })
+        Performed(..) | Uncertain(..) -> Ok(Nil)
+      })
       use Nil <- result.try(
         submit(
           deps,
@@ -889,6 +1093,8 @@ fn report_then(
       worker.Discarded(db.describe(error))
     Error(decisions_postgres.OwnFailed(NotQueued(reason))) ->
       worker.Snoozed(duration.milliseconds(200), reason)
+    Error(decisions_postgres.OwnFailed(NotFreed(error))) ->
+      worker.Snoozed(duration.milliseconds(200), db.describe(error))
   }
 }
 

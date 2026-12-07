@@ -117,7 +117,7 @@ pub fn a_verdict_on_a_card_shown_before_a_correction_is_refused_test() {
   // Opened again, it shows 600.00, and her approval is the second.
   let assert Ok(known) = support.decide(running, id, "bia", Approve)
   let assert occurrence.Released(final:, ..) = known.status
-  assert final.amount_cents == 60_000
+  assert final.amount_cents == support.cents(60_000)
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.message
     == "Dora, finance reviewed the dispute and paid you 600.00 instead of the 800.00 I proposed (receipt rcpt-1001)."
@@ -302,8 +302,9 @@ pub fn withdraw_during_the_hold_and_after_it_test() {
   }
   // A small payout the policy accepted on its own, held for two seconds.
   let first = support.ask(running, "r-w1", "O-2008", domain.won_by_seller, 4000)
-  let assert occurrence.Held(by: occurrence.ByPolicy(1), ..) =
+  let assert occurrence.Held(by: occurrence.ByPolicy(version), ..) =
     support.read(running, first).status
+  assert version == domain.payout_policy_version
   // Sam is not in finance: he may not take it back.
   let assert Error(decisions_postgres.Refused(decisions.NotTheDecider)) =
     withdraw(first, "sam")
@@ -329,7 +330,7 @@ pub fn a_request_key_stays_within_the_store_bounds_test() {
   let longest = string.repeat("r", jobs.max_request_id_bytes)
   assert string.byte_size("release:" <> jobs.request_key(longest)) <= 255
   use running <- support.with_app("key_bound", fn(s) { s })
-  let assert Error("a request id is at most 64 bytes") =
+  let assert Error(jobs.IdTooLong) =
     app.request(
       running,
       world.request(longest <> "r", "O-2011"),

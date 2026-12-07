@@ -115,7 +115,8 @@ fn lowered(known: Occurrence(Payout)) -> Bool {
   list.any(occurrence.verdicts(known), fn(given) {
     case given.verdict {
       Correct(output:, ..) ->
-        output.amount_cents < known.recommendation.output.amount_cents
+        domain.cents_to_int(output.amount_cents)
+        < domain.cents_to_int(known.recommendation.output.amount_cents)
       _ -> False
     }
   })
@@ -144,21 +145,26 @@ pub fn export(
 }
 
 /// A stricter payout rule: the seller bears the chargeback fee, so it
-/// proposes what the dispute owes less the fee.
+/// proposes what the dispute owes less the fee. When nothing is left to
+/// pay it proposes nothing, and says why.
 pub fn stricter() -> Model(Payout) {
   model.over(domain.read_case(), fn(case_: domain.Case) {
-    Ok(Recommendation(
+    use amount_cents <- result.map(
+      domain.cents(case_.dispute.seller_owed_cents - case_.dispute.fee_cents)
+      |> result.map_error(fn(why) { model.failure(model.Declined(why)) }),
+    )
+    Recommendation(
       output: Payout(
         seller: case_.request.seller,
         order: case_.request.order,
-        amount_cents: case_.dispute.seller_owed_cents - case_.dispute.fee_cents,
+        amount_cents:,
         reason: "dispute correction, less the chargeback fee",
       ),
       by: Rules(name: "seller_bears_fee", version: "1"),
       explanation: RuleFired("owed_less_fee"),
       signals: [],
       reads: vocabulary.no_reads,
-    ))
+    )
   })
 }
 
@@ -188,15 +194,17 @@ pub fn replay(
       let known = learning.known(example)
       Change(
         occurrence: known.id,
-        proposed_cents: known.recommendation.output.amount_cents,
+        proposed_cents: domain.cents_to_int(
+          known.recommendation.output.amount_cents,
+        ),
         decided: occurrence.final(known)
-          |> option.map(fn(p: Payout) { p.amount_cents }),
+          |> option.map(fn(p: Payout) { domain.cents_to_int(p.amount_cents) }),
         candidate_cents: model.run(
           candidate,
           known.context,
           learning.sources(example),
         )
-          |> result.map(fn(r) { r.output.amount_cents }),
+          |> result.map(fn(r) { domain.cents_to_int(r.output.amount_cents) }),
       )
     })
   #(scored, changes)

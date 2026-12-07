@@ -10,7 +10,8 @@
 ////    anything runs.
 //// 2. Migrate every package's tables on a pool of its own, gone before
 ////    Grind starts: a consumer must not poll while a table its handler
-////    needs is missing. Publish the policies.
+////    needs is missing. Publish the policies. Refuse to go on while a
+////    stored amount is zero or less, naming each.
 //// 3. Start Grind (which owns the shared pool) and the leased Fabric store.
 //// 4. Sweep: admit a job for every pending wake-up and undelivered
 ////    settlement notice that has none.
@@ -76,7 +77,8 @@ pub type Settings {
     /// The payment provider. It is outside the application and outlives it.
     provider: Provider,
     /// The undo window of the payouts the policy accepts on its own, as
-    /// policy version 1 publishes it: finance may withdraw them during it.
+    /// the policy published at start-up states it: finance may withdraw them
+    /// during it.
     /// A version already published keeps its own.
     hold: Duration,
     /// How long a payout may wait for its verdicts.
@@ -101,6 +103,9 @@ pub type Settings {
     /// A fault point after the agent's run handed its proposal over and
     /// ended, and before the proposal is admitted.
     before_admit: fn() -> Nil,
+    /// A fault point after an agent job's delivery chose a run that will
+    /// hand nothing over, and before it records the failed attempt.
+    before_failure: fn() -> Nil,
     /// How long a request's payout is expected. The request's record
     /// lapses this long after the request is admitted unless its agent has
     /// proposed by then, whether its agent job is still retried or
@@ -131,6 +136,7 @@ pub fn settings(
     guard_fault: fn() { False },
     model_fault: fn() { False },
     before_admit: fn() { Nil },
+    before_failure: fn() { Nil },
     expected_for: duration.hours(48),
   )
 }
@@ -208,7 +214,10 @@ fn publish(
     db.publish(
       database,
       domain.payout_point(validity: settings.validity),
-      domain.payout_policy(version: 1, hold: settings.hold),
+      domain.payout_policy(
+        version: domain.payout_policy_version,
+        hold: settings.hold,
+      ),
     )
     |> result.map_error(db.describe),
   )
@@ -240,10 +249,27 @@ fn migrate(settings: Settings) -> Result(Nil, String) {
       saga_postgres.migrate(sagas)
       |> result.map_error(saga_postgres.describe_migrate_error),
     )
-    publish(settings, database)
+    use Nil <- result.try(publish(settings, database))
+    amounts_above_zero(database)
   }
   shutdown(started.pid)
   migrated
+}
+
+/// Refuse to start while a stored amount is zero or less
+/// (`db.amounts_at_or_below_zero`), naming each, until a person repairs
+/// them: the desk would fail to list or open such a payout, and a held
+/// reservation of zero or less would stay held.
+fn amounts_above_zero(database: pog.Connection) -> Result(Nil, String) {
+  case db.amounts_at_or_below_zero(database, domain.payout_point_name) {
+    Ok([]) -> Ok(Nil)
+    Ok(found) ->
+      Error(
+        "stored amounts of zero or less; repair them before starting: "
+        <> string.join(found, ", "),
+      )
+    Error(error) -> Error(db.describe(error))
+  }
 }
 
 pub fn start(settings: Settings) -> Result(App, String) {
@@ -294,6 +320,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
       provider_timeout_ms: settings.provider_timeout_ms,
       after_paid: settings.after_paid,
       before_admit: settings.before_admit,
+      before_failure: settings.before_failure,
       expected_for: settings.expected_for,
     )
   let lanes = fn(name) {
@@ -511,7 +538,7 @@ pub fn request(
   app: App,
   request: domain.Request,
   requested_by requested_by: String,
-) -> Result(Nil, String) {
+) -> Result(Nil, jobs.NotRequested) {
   jobs.request(app.deps, request, requested_by:)
 }
 
