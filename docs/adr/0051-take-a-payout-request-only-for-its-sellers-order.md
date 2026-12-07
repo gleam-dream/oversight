@@ -24,7 +24,10 @@ both stand otherwise.
   since a request is taken once per id. `jobs.describe_not_requested` gives
   each a sentence.
 - A request is taken once per id. Sent again with the same seller, order,
-  text and requester, it is taken again and changes nothing. Sent with the
+  text and requester, it is taken again and changes nothing: its
+  expectation, its deadline and its agent job stay as first written, so a
+  node with a shorter `expected_for` cannot bring the deadline forward.
+  Sent with the
   same id and any of them different, it is refused as `IdOfAnotherRequest`,
   whatever order it names: the id is compared before the order is checked.
   The request first taken stands.

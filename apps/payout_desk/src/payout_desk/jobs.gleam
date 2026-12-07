@@ -262,47 +262,16 @@ pub fn request(
   decisions_postgres.transaction_with(deps.pool, fn(tx) {
     let conn = decisions_postgres.connection(tx)
     // A taken id is compared first: a request reusing it is another
-    // request, whatever order it names.
-    use Nil <- result.try(
+    // request, whatever order it names, and the same request sent again
+    // was taken with its expectation and its job, which stay as they are.
+    use taken <- result.try(
       taken_as(conn, request, requested_by)
       |> result.map_error(decisions_postgres.Own),
     )
-    use Nil <- result.try(
-      own_order(conn, request) |> result.map_error(decisions_postgres.Own),
-    )
-    use stored <- result.try(
-      db.put_request(conn, request, requested_by)
-      |> result.map_error(fn(e) {
-        decisions_postgres.Own(Unsure(db.describe(e)))
-      }),
-    )
-    use Nil <- result.try(case stored {
-      db.Recorded -> Ok(Nil)
-      // A request sent again is the one first recorded under its id, or it
-      // is another request reusing that id.
-      db.AlreadyTaken(request: stored, requested_by: by)
-        if stored == request && by == requested_by
-      -> Ok(Nil)
-      db.AlreadyTaken(..) ->
-        Error(decisions_postgres.Own(IdOfAnotherRequest(id: request.id)))
-      db.OrderHeld ->
-        Error(
-          decisions_postgres.Own(OrderAlreadyRequested(order: request.order)),
-        )
-    })
-    use Nil <- result.try(
-      decisions.expect_until(
-        payouts(deps),
-        tx,
-        key: request_key(request.id),
-        trigger: Trigger("request", request.id),
-        about: Subject("seller", request.seller),
-        valid_until: timestamp.add(timestamp.system_time(), deps.expected_for),
-      )
-      |> decisions_postgres.desk,
-    )
-    submit(deps, conn, agent_worker(deps), request.id, request.id, None)
-    |> result.map_error(fn(detail) { decisions_postgres.Own(Unsure(detail)) })
+    case taken {
+      True -> Ok(Nil)
+      False -> take(deps, tx, request, requested_by)
+    }
   })
   |> result.map_error(fn(failure) {
     case failure {
@@ -313,18 +282,63 @@ pub fn request(
   })
 }
 
-/// The request's id is free, or taken by this same request: the same
-/// seller, order, text and requester.
+/// Whether the request's id is taken by this same request (the same
+/// seller, order, text and requester): `False` when the id is free, and a
+/// refusal when another request holds it.
 fn taken_as(
   conn: pog.Connection,
   request: domain.Request,
   requested_by: String,
-) -> Result(Nil, NotRequested) {
+) -> Result(Bool, NotRequested) {
   case db.request(conn, request.id) {
-    Ok(#(stored, by)) if stored == request && by == requested_by -> Ok(Nil)
+    Ok(#(stored, by)) if stored == request && by == requested_by -> Ok(True)
     Ok(_) -> Error(IdOfAnotherRequest(id: request.id))
-    Error(db.NotFound(_)) -> Ok(Nil)
+    Error(db.NotFound(_)) -> Ok(False)
     Error(error) -> Error(Unsure(db.describe(error)))
+  }
+}
+
+/// Take a request whose id was free when `request` looked: check its
+/// order, record it, expect its payout and queue its agent. A request with
+/// the same id recorded meanwhile by another transaction is answered as
+/// `taken_as` would have answered it, and nothing more is written.
+fn take(
+  deps: Deps,
+  tx: decisions_postgres.Tx,
+  request: domain.Request,
+  requested_by: String,
+) -> Result(Nil, decisions_postgres.BodyFailure(NotRequested)) {
+  let conn = decisions_postgres.connection(tx)
+  use Nil <- result.try(
+    own_order(conn, request) |> result.map_error(decisions_postgres.Own),
+  )
+  use stored <- result.try(
+    db.put_request(conn, request, requested_by)
+    |> result.map_error(fn(e) { decisions_postgres.Own(Unsure(db.describe(e))) }),
+  )
+  case stored {
+    db.Recorded -> {
+      use Nil <- result.try(
+        decisions.expect_until(
+          payouts(deps),
+          tx,
+          key: request_key(request.id),
+          trigger: Trigger("request", request.id),
+          about: Subject("seller", request.seller),
+          valid_until: timestamp.add(timestamp.system_time(), deps.expected_for),
+        )
+        |> decisions_postgres.desk,
+      )
+      submit(deps, conn, agent_worker(deps), request.id, request.id, None)
+      |> result.map_error(fn(detail) { decisions_postgres.Own(Unsure(detail)) })
+    }
+    db.AlreadyTaken(request: stored, requested_by: by)
+      if stored == request && by == requested_by
+    -> Ok(Nil)
+    db.AlreadyTaken(..) ->
+      Error(decisions_postgres.Own(IdOfAnotherRequest(id: request.id)))
+    db.OrderHeld ->
+      Error(decisions_postgres.Own(OrderAlreadyRequested(order: request.order)))
   }
 }
 

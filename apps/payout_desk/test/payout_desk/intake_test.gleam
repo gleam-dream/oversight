@@ -313,3 +313,32 @@ pub fn racing_deliveries_record_a_run_that_answered_once_test() {
     ))
   assert list.length(pending.attempts) == 1
 }
+
+/// The request's record, read in a transaction of its own.
+fn pending(running: App, request: String) -> occurrence.Pending {
+  let assert Ok(decisions.NotBegun(pending)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.read_record(
+      app.payout_desk(running),
+      _,
+      key: jobs.request_key(request),
+    ))
+  pending
+}
+
+/// A request sent again as it was, by a node whose `expected_for` is
+/// shorter, is taken and changes nothing: its deadline stays the one it was
+/// first taken with, and no second expectation is written.
+pub fn a_resent_request_keeps_its_deadline_test() {
+  use running <- support.with_app("resent_deadline", fn(s) {
+    app.Settings(..s, consumers: False)
+  })
+  erins_won_order(running, "O-ERIN5")
+  let request =
+    Request(id: "r-i8", seller: "erin", order: "O-ERIN5", text: "pay me")
+  let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
+  let first = pending(running, "r-i8")
+  let assert Some(_) = first.valid_until
+  let sooner = jobs.Deps(..running.deps, expected_for: duration.minutes(1))
+  assert jobs.request(sooner, request, requested_by: world.fiona) == Ok(Nil)
+  assert pending(running, "r-i8").valid_until == first.valid_until
+}
