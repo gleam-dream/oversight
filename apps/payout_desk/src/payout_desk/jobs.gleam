@@ -175,7 +175,8 @@ pub fn request_key(request: String) -> String {
 /// The longest request id `request` accepts, in bytes.
 pub const max_request_id_bytes = 64
 
-/// Why a request was not taken. Nothing was recorded, expected or queued.
+/// Why `request` did not answer that it took a request. Each refusal but
+/// `Unsure` recorded, expected and queued nothing.
 pub type NotRequested {
   /// The request's id is longer than `max_request_id_bytes`.
   IdTooLong
@@ -184,9 +185,11 @@ pub type NotRequested {
   /// The order is not the request's seller's: `seller` asked about an
   /// order another seller sold.
   OrderOfAnotherSeller(order: String, seller: String)
-  /// A store failed before the request was recorded. Nothing says the
-  /// request is wrong: send it again.
-  NotRecorded(detail: String)
+  /// A store failed, or its answer to the commit was lost: the request
+  /// may or may not be recorded. Nothing says the request is wrong, and
+  /// sending the same request again is safe, since a request is taken
+  /// once per id.
+  Unsure(detail: String)
 }
 
 pub fn describe_not_requested(refusal: NotRequested) -> String {
@@ -195,7 +198,8 @@ pub fn describe_not_requested(refusal: NotRequested) -> String {
     UnknownOrder(order:) -> "there is no order " <> order
     OrderOfAnotherSeller(order:, seller:) ->
       "order " <> order <> " is not an order of seller " <> seller
-    NotRecorded(detail:) -> "the request was not recorded: " <> detail
+    Unsure(detail:) ->
+      "the request may or may not be recorded; send it again: " <> detail
   }
 }
 
@@ -236,7 +240,7 @@ pub fn request(
     use Nil <- result.try(
       db.put_request(conn, request, requested_by)
       |> result.map_error(fn(e) {
-        decisions_postgres.Own(NotRecorded(db.describe(e)))
+        decisions_postgres.Own(Unsure(db.describe(e)))
       }),
     )
     use Nil <- result.try(
@@ -251,14 +255,12 @@ pub fn request(
       |> decisions_postgres.desk,
     )
     submit(deps, conn, agent_worker(deps), request.id, request.id, None)
-    |> result.map_error(fn(detail) {
-      decisions_postgres.Own(NotRecorded(detail))
-    })
+    |> result.map_error(fn(detail) { decisions_postgres.Own(Unsure(detail)) })
   })
   |> result.map_error(fn(failure) {
     case failure {
       decisions_postgres.LibraryFailed(failure) ->
-        NotRecorded(decisions_postgres.describe(failure))
+        Unsure(decisions_postgres.describe(failure))
       decisions_postgres.OwnFailed(refusal) -> refusal
     }
   })
@@ -274,7 +276,7 @@ fn own_order(
     Ok(_) ->
       Error(OrderOfAnotherSeller(order: request.order, seller: request.seller))
     Error(db.NotFound(_)) -> Error(UnknownOrder(order: request.order))
-    Error(error) -> Error(NotRecorded(db.describe(error)))
+    Error(error) -> Error(Unsure(db.describe(error)))
   }
 }
 

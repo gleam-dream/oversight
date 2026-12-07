@@ -16,9 +16,11 @@ both stand otherwise.
   request records, expects and queues nothing.
 - `app.request` returns `Result(Nil, jobs.NotRequested)`. The refusals are
   `IdTooLong`, `UnknownOrder(order)`, `OrderOfAnotherSeller(order, seller)`
-  and `NotRecorded(detail)`, the last for a store that failed, which says
-  nothing about the request. `jobs.describe_not_requested` gives each a
-  sentence.
+  and `Unsure(detail)`. `Unsure` is a store that failed, or a commit whose
+  answer was lost, so the request may or may not be recorded; it says
+  nothing about the request, and sending the same request again is safe,
+  since a request is taken once per id. `jobs.describe_not_requested` gives
+  each a sentence.
 - The signal that the seller won the dispute is reported only when the order
   the model read for the request is the request's seller's. A request row
   that names another seller's order, however it came to exist, gets no such
@@ -55,7 +57,7 @@ both stand otherwise.
   afterwards is not followed; the marketplace here never changes one.
 - A typed refusal, where `app.request` returned text before, lets a caller
   tell a request it should not repeat (`UnknownOrder`,
-  `OrderOfAnotherSeller`, `IdTooLong`) from one it should (`NotRecorded`)
+  `OrderOfAnotherSeller`, `IdTooLong`) from one it may (`Unsure`)
   without reading a sentence.
 - A run that answered without proposing used to complete its job: the
   record stayed expected with nothing on it, the review showed a request
