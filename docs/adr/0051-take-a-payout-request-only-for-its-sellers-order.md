@@ -32,7 +32,10 @@ both stand otherwise.
 - A proposing run that ends with an answer and no handed-over proposal, for
   a request with no payout, is a failed attempt with the cause `Declined`
   and the answer's text. The job fails, and its next delivery starts a fresh
-  run, as for a run that stopped.
+  run, as for a run that stopped. Such a run, or one that stopped, is
+  recorded once however many deliveries race to record it: a delivery
+  appends the attempt only while the record holds as many attempts as it
+  read when it chose the run, under the key's lock.
 - The application does not authenticate who asks. `app.request` is an
   in-process function: its caller must authenticate the requester and decide
   that they may ask for that seller. `requested_by` is recorded as given and
@@ -77,6 +80,13 @@ both stand otherwise.
   the deadline still ends a request whose every run answers so. The
   model's answer is not sent to the seller: it claims nothing the record
   holds.
+- Deliveries of one agent job can run at once (a replay after a lost
+  lease, or a caller delivering it by hand). Each read the same count and
+  found the same answered run, and each appended a failure: four racing
+  deliveries took the record from one attempt to five, each attempt
+  numbering a run that was never driven. Comparing the count in the
+  appending transaction is simpler than keying the attempt by run, and as
+  race-free, since the count and the run's number are the same fact.
 - The job treats an answered proposing run as nothing to admit only when
   the request already has its payout, which a run that handed its proposal
   over filed.

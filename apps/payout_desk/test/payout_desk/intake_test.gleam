@@ -259,3 +259,50 @@ pub fn a_resent_id_for_another_request_is_refused_test() {
     == "request id r-i6 was already taken by another request"
   assert db.request(running.db, "r-i6") == Ok(#(first, world.fiona))
 }
+
+/// The request's first run has answered without proposing, and four
+/// deliveries of its agent job race to record that. The record holds one
+/// failed attempt for the run, not one per delivery.
+pub fn racing_deliveries_record_a_run_that_answered_once_test() {
+  use running <- support.with_app("racing_answer", fn(s) {
+    app.Settings(..s, consumers: False, script: payout_agent.Asks(cents: 0))
+  })
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-9802",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let request = world.request("r-i7", "O-9802")
+  let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
+  // The first run ends with its answer before any delivery reads it.
+  let session =
+    Session(request: "r-i7", seller: world.dora, db: running.db, settled: None)
+  let assert Ok(payout_agent.Answered(_)) =
+    payout_agent.drive(
+      running.deps.runs,
+      running.deps.agent,
+      session,
+      id: payout_agent.run_id("r-i7", 0),
+      prompt: payout_agent.prompt(request),
+      within: duration.seconds(10),
+    )
+  let answers =
+    support.race(4, fn(_) { jobs.propose(running.deps, running.db, "r-i7") })
+  assert support.count(answers, fn(answer) {
+      case answer {
+        worker.Failed(_) -> True
+        _ -> False
+      }
+    })
+    == 4
+  let assert Ok(decisions.NotBegun(pending)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.read_record(
+      app.payout_desk(running),
+      _,
+      key: jobs.request_key("r-i7"),
+    ))
+  assert list.length(pending.attempts) == 1
+}

@@ -435,6 +435,7 @@ fn drive_and_admit(
             failed_attempt(
               deps,
               request,
+              failed,
               "the run answered without proposing: " <> reply.message,
             )
           Error(error) ->
@@ -447,7 +448,7 @@ fn drive_and_admit(
       Error(payout_agent.RunsUnavailable(detail)) ->
         worker.Snoozed(duration.milliseconds(200), detail)
       Error(payout_agent.RunStopped(detail)) ->
-        failed_attempt(deps, request, detail)
+        failed_attempt(deps, request, failed, detail)
     }
   }
 }
@@ -456,20 +457,39 @@ fn drive_and_admit(
 /// request's key, beside its expectation, and fail the job. The record is
 /// what counts the request's attempts (`prior`), so the job fails only once
 /// the attempt is on it; until then the next delivery finds the same run.
+///
+/// The run is the one numbered `failed`, the count of attempts the record
+/// held when this delivery read it. The attempt is appended only while the
+/// record still holds that many: the read and the write share the key's
+/// lock, so of deliveries that race to record one run's failure, one
+/// appends it and the others find it there.
 fn failed_attempt(
   deps: Deps,
   request: domain.Request,
+  failed: Int,
   detail: String,
 ) -> worker.Response(String, String) {
+  let key = request_key(request.id)
   case
-    decisions_postgres.transaction(deps.pool, decisions.record_failure(
-      payouts(deps),
-      _,
-      key: request_key(request.id),
-      trigger: Trigger("request", request.id),
-      about: Subject("seller", request.seller),
-      failure: decisions_model.failure(decisions_model.Declined(detail)),
-    ))
+    decisions_postgres.transaction(deps.pool, fn(tx) {
+      use record <- result.try(decisions.read_record(payouts(deps), tx, key:))
+      let attempts = case record {
+        decisions.NotBegun(pending) -> pending.attempts
+        decisions.Begun(known) -> known.attempts
+      }
+      case list.length(attempts) == failed {
+        False -> Ok(attempts)
+        True ->
+          decisions.record_failure(
+            payouts(deps),
+            tx,
+            key:,
+            trigger: Trigger("request", request.id),
+            about: Subject("seller", request.seller),
+            failure: decisions_model.failure(decisions_model.Declined(detail)),
+          )
+      }
+    })
   {
     Ok(_) -> worker.Failed(detail)
     Error(error) ->
