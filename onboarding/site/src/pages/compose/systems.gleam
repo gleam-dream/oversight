@@ -269,7 +269,7 @@ pub fn info(system: System) -> Info {
           ),
           #(
             Uses(Fabric),
-            "Every turn is checkpointed in PostgreSQL, so a restart resumes the run.",
+            "Every turn is checkpointed in PostgreSQL, so a restart resumes the run. The Lua workspace is kept in memory, so after a node restart the next Lua call starts from an empty workspace.",
           ),
           #(
             Uses(Saga),
