@@ -42,7 +42,6 @@ import decisions_otp/isolated
 import decisions_postgres
 import decisions_postgres/trigger.{type Submitted}
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -167,18 +166,7 @@ pub fn admit(env: Env, message: Inbound) -> Result(Admission, String) {
             ),
         )
         |> result.map_error(fn(refusal) {
-          case refusal {
-            trigger.Refused(refusal) -> not_admitted(refusal)
-            trigger.TriesAboveSnoozeLimit(tries:, limit:) ->
-              decisions_postgres.Own(NotAdmitted(
-                int.to_string(tries)
-                <> " tries are more than the register job's snooze limit, "
-                <> int.to_string(limit)
-                <> ", allows",
-              ))
-            trigger.JobRefused(reason) ->
-              decisions_postgres.Own(NotAdmitted(reason))
-          }
+          decisions_postgres.Own(NotAdmitted(trigger.describe_refusal(refusal)))
         }),
       )
       Ok(
@@ -251,6 +239,7 @@ pub fn triggers(env: Env) -> trigger.Triggers {
   |> trigger.with_attempts(refusal_attempts)
   |> trigger.with_snooze_limit(max_tries)
   |> trigger.with_backoff(fn(_failures) { retry_after })
+  |> trigger.with_attempt_backoff(fn(_attempt) { retry_after })
   |> trigger.with_lease_replays(lease_replays)
 }
 
@@ -262,14 +251,12 @@ pub fn triggers(env: Env) -> trigger.Triggers {
 /// /pending` instead of waiting for `recommend_within`. A counted attempt
 /// is retried after `retry_after`.
 pub fn register_worker(env: Env) -> Worker(Submitted, String, String) {
-  let retry_after = env.retry_after
   trigger.worker(
     triggers(env),
     desk: env.desk,
     try: fn(submitted) { try(env, submitted.payload) },
     observe: fn(_context, _submitted, worked) { observe(worked) },
   )
-  |> worker.with_retry_policy(fn(_, _) { worker.RetryAfter(retry_after) })
 }
 
 /// The application's events for what a delivery did: `recommended` from
