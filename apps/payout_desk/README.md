@@ -23,9 +23,13 @@ the release check refuses a payout that is not for its request; the queue and th
 tell finance so, with the reason, so that it is rejected and not approved in vain. The agent's reads are declared with `tool.read`, so one run reads one
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
 content as evidence in the transaction that files the call. A run that fails, or
-whose call cannot be filed, is a failed try on the request's record, and the next
-delivery starts a fresh run, as does a run that answers without proposing. The request's
-expectation allows twenty tries (`Settings.tries`), so a request can cost up to twenty agent
+whose call cannot be filed (its arguments are no proposal, or its reads are not its
+tools' values), is a failed try on the request's record, and the next
+delivery starts a fresh run, as does a run that answers without proposing. A store that
+refuses a write while the call is filed spends no try: the delivery fails, counted by
+Grind, and the next delivery files the same run
+([ADR 0053](../../docs/adr/0053-spend-a-failure-budget-as-the-expectations-tries.md)). The request's
+expectation allows twenty tries by default (`Settings.tries`), so a request can cost up to that many agent
 runs, steerable by its text; the last failure gives the request up, an agent job that
 ends for good abandons it, and a request with no payout at its deadline lapses through
 the record's own wake-up. The seller is told at once that no payout could be proposed,
