@@ -1,9 +1,10 @@
 //// The model runs outside any transaction, with a deadline. A provider
 //// failure, an undecodable answer or a missed deadline is a failed
-//// attempt on the record, and the job tries again; the card shows the
-//// attempts. A worker killed after the model answered and before the
-//// recommendation committed leaves nothing, and the replayed job
-//// recommends once.
+//// attempt on the record, and the job tries again until the message's
+//// tries give up; the card shows the attempts. A message that gave up or
+//// lapsed leaves the operator's pending list. A worker killed after the
+//// model answered and before the recommendation committed leaves nothing,
+//// and the replayed job recommends once.
 
 import clinic_registration/app
 import clinic_registration/domain
@@ -11,12 +12,15 @@ import clinic_registration/evaluation
 import clinic_registration/llm
 import clinic_registration/scripted
 import decisions
+import decisions/ending.{DeadlinePassed, GaveUp}
 import decisions/model
-import decisions/occurrence
+import decisions/occurrence.{type Pending, Pending}
+import decisions_postgres
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http
 import gleam/list
+import gleam/option.{Some}
 import gleam/time/duration
 import support
 
@@ -102,27 +106,47 @@ pub fn a_missed_deadline_is_an_attempt_test() {
   let assert [model.Deadline(_)] = failures(known)
 }
 
-pub fn every_attempt_failing_leaves_the_attempts_on_the_record_test() {
-  use env <- support.with_app(fn(config) {
-    app.Config(..config, max_attempts: 2)
-  })
+/// The record of a message that has not begun.
+fn not_begun(env: support.Env, message_id: String) -> Result(Pending, Nil) {
+  case
+    decisions_postgres.refusing(env.app.pool, decisions.read_record(
+      env.app.desk,
+      _,
+      key: domain.key(message_id),
+    ))
+  {
+    Ok(decisions.NotBegun(pending)) -> Ok(pending)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn every_try_failing_gives_up_with_the_attempts_on_the_record_test() {
+  use env <- support.with_app(fn(config) { app.Config(..config, tries: 2) })
   let phone = support.phone()
   scripted.script(env.services, phone, [scripted.Status(503)])
   let message = support.message(phone, "Ana", support.ana_says)
   let assert Ok(_) = app.admit(env.app, message)
 
+  // The second try was the last: its failure ends the expectation.
   assert support.eventually(8000, fn() {
-    case support.read(env, message.id) {
-      Error(decisions.NotRecommended(attempts:)) -> list.length(attempts) == 2
+    case not_begun(env, message.id) {
+      Ok(Pending(ended: Some(GaveUp(_)), ..)) -> True
       _ -> False
     }
   })
   // No third attempt.
   process.sleep(800)
-  let assert Error(decisions.NotRecommended(attempts:)) =
-    support.read(env, message.id)
-  assert list.length(attempts) == 2
+  let assert Ok(pending) = not_begun(env, message.id)
+  assert list.length(pending.attempts) == 2
+  let assert Some(GaveUp(failure)) = pending.ended
+  let assert model.ProviderFailed(..) = failure.cause
   assert scripted.llm_calls(env.services, phone) == 2
+  let assert Error(decisions.EndedBefore(GaveUp(_))) =
+    support.read(env, message.id)
+  let assert Ok(coverage) = evaluation.coverage(env.app.pool, env.app.desk)
+  assert coverage.gave_up_before == 1
+  // A message that gave up waits for nothing: the operator does not see it.
+  assert listed(env) == []
 }
 
 pub fn a_worker_killed_after_the_model_answered_recommends_once_test() {
@@ -158,8 +182,9 @@ pub fn a_worker_killed_after_the_model_answered_recommends_once_test() {
 }
 
 pub fn an_operator_sees_the_messages_still_waiting_for_a_recommendation_test() {
+  // The first try fails, and the second waits long after the test.
   use env <- support.with_app(fn(config) {
-    app.Config(..config, max_attempts: 1)
+    app.Config(..config, tries: 2, retry_after: duration.minutes(5))
   })
   let phone = support.phone()
   scripted.script(env.services, phone, [scripted.Status(503)])
@@ -172,7 +197,8 @@ pub fn an_operator_sees_the_messages_still_waiting_for_a_recommendation_test() {
     }
   })
 
-  // The model gave up; the message is still expected, since it arrived.
+  // The model failed with a try left: the message is still expected,
+  // since it arrived, until its expectation lapses.
   let pending =
     support.call(env, http.Get, "/pending", support.felipe, "").body
     |> support.field(
@@ -180,12 +206,48 @@ pub fn an_operator_sees_the_messages_still_waiting_for_a_recommendation_test() {
       decode.list({
         use occurrence <- decode.field("occurrence", decode.string)
         use since <- decode.field("since", decode.int)
-        decode.success(#(occurrence, since))
+        use due <- decode.field("due", decode.int)
+        decode.success(#(occurrence, since, due))
       }),
     )
-  let assert [#(occurrence, since)] = pending
-  assert occurrence == domain.key(message.id)
+  let assert [#(occurrence, since, due)] = pending
+  assert occurrence == decisions.key_to_string(domain.key(message.id))
   assert since > 0
+  assert due > since
   let assert Ok(coverage) = evaluation.coverage(env.app.pool, env.app.desk)
   assert coverage.still_expected == 1
+}
+
+/// The messages `GET /pending` lists, by occurrence.
+fn listed(env: support.Env) -> List(String) {
+  support.call(env, http.Get, "/pending", support.felipe, "").body
+  |> support.field(
+    ["pending"],
+    decode.list(decode.field("occurrence", decode.string, decode.success)),
+  )
+}
+
+/// A message whose model failed with a try left, and whose next try waits
+/// past its `recommend_within`, lapses: its wake-up ends the expectation at
+/// the deadline, and the operator no longer sees it waiting.
+pub fn a_message_that_lapses_leaves_the_pending_list_test() {
+  use env <- support.with_app(fn(config) {
+    app.Config(
+      ..config,
+      tries: 2,
+      retry_after: duration.minutes(5),
+      recommend_within: duration.seconds(2),
+    )
+  })
+  let phone = support.phone()
+  scripted.script(env.services, phone, [scripted.Status(503)])
+  let message = support.message(phone, "Ana", support.ana_says)
+  let assert Ok(_) = app.admit(env.app, message)
+  let occurrence = decisions.key_to_string(domain.key(message.id))
+  assert support.eventually(5000, fn() { listed(env) == [occurrence] })
+
+  assert support.eventually(15_000, fn() { listed(env) == [] })
+  let assert Ok(pending) = not_begun(env, message.id)
+  assert pending.ended == Some(DeadlinePassed)
+  assert list.length(pending.attempts) == 1
 }

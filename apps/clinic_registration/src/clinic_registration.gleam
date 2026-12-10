@@ -198,12 +198,14 @@ fn narrate(
     clinic,
     client,
     http.Post,
-    "/cards/" <> waiting.id <> "/open",
+    "/cards/" <> decisions.key_to_string(waiting.id) <> "/open",
     felipe,
     "",
   ))
   io.println(
-    "\nPOST /cards/" <> waiting.id <> "/open: the card as Felipe sees it",
+    "\nPOST /cards/"
+    <> decisions.key_to_string(waiting.id)
+    <> "/open: the card as Felipe sees it",
   )
   io.println(render_card(card))
   let seen =
@@ -246,13 +248,13 @@ fn narrate(
     clinic,
     client,
     http.Post,
-    "/cards/" <> waiting.id <> "/verdict",
+    "/cards/" <> decisions.key_to_string(waiting.id) <> "/verdict",
     felipe,
     verdict,
   ))
   io.println(
     "POST /cards/"
-    <> waiting.id
+    <> decisions.key_to_string(waiting.id)
     <> "/verdict -> "
     <> int.to_string(status)
     <> " "
@@ -305,7 +307,7 @@ fn narrate(
       None -> "nobody"
     },
   )
-  io.println("\nThe record of " <> done.id <> ":")
+  io.println("\nThe record of " <> decisions.key_to_string(done.id) <> ":")
   list.each(done.entries, fn(e) {
     io.println(
       "  "
@@ -362,7 +364,7 @@ fn call(
 /// Wait until the occurrence under `key` satisfies `ready`.
 fn await(
   clinic: App,
-  key: String,
+  key: decisions.Key,
   ready: fn(occurrence.Occurrence(domain.Registration)) -> Bool,
 ) -> Result(occurrence.Occurrence(domain.Registration), String) {
   await_loop(clinic, key, ready, 200)
@@ -370,7 +372,7 @@ fn await(
 
 fn await_loop(
   clinic: App,
-  key: String,
+  key: decisions.Key,
   ready: fn(occurrence.Occurrence(domain.Registration)) -> Bool,
   tries: Int,
 ) -> Result(occurrence.Occurrence(domain.Registration), String) {
@@ -392,7 +394,7 @@ fn await_loop(
 
 fn retry(
   clinic: App,
-  key: String,
+  key: decisions.Key,
   ready: fn(occurrence.Occurrence(domain.Registration)) -> Bool,
   tries: Int,
 ) -> Result(occurrence.Occurrence(domain.Registration), String) {

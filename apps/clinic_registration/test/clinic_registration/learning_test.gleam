@@ -161,10 +161,13 @@ pub fn the_record_teaches_and_gates_version_2_test() {
   let assert Ok(coverage) = evaluation.coverage(env.app.pool, env.app.desk)
   assert coverage
     == learning.Coverage(
-      expected: 7,
+      records: 7,
+      recommended_in_time: 7,
       superseded_before: 0,
       lapsed_before: 0,
       still_expected: 0,
+      abandoned_before: 0,
+      gave_up_before: 0,
     )
 }
 

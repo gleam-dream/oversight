@@ -8,8 +8,8 @@ point with `decisions_postgres`, `decisions_otp`, LLM Wire, Grind, Hellhound,
 Wisp and Sinal on PostgreSQL. A message from a contact on a messaging channel
 is the trigger. The transaction that admits it supersedes what the contact's
 earlier messages started and records that a recommendation is expected for this
-message, so a model call for an older message that finishes later writes
-nothing ([ADR 0037](../../docs/adr/0037-expect-recommendations-at-admission-and-key-payouts-by-request.md)).
+message, by a deadline and within a number of model tries, so a model call for
+an older message that finishes later writes nothing ([ADR 0037](../../docs/adr/0037-expect-recommendations-at-admission-and-key-payouts-by-request.md)).
 The library serialises admissions about one contact; an admission that waits
 too long for another is answered `503 try_again`, and the channel delivers it
 again. A single LLM call with structured output recommends a patient record.
@@ -23,7 +23,7 @@ receptionist approves, rejects or corrects a record through a JSON desk API.
 The gated tool inserts the patient row exactly once, and a Grind job sends the
 contact a confirmation under the release key. The manager reviews the sampled
 registrations that version 2 let proceed. `GET /pending` lists the messages
-still waiting for a recommendation, and since when. The LLM provider and the
+still waiting for a recommendation, since when, and until when. The LLM provider and the
 messaging provider are scripted servers on loopback.
 
 Nothing a request says about its sender is taken as identity

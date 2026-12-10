@@ -46,7 +46,7 @@ pub fn register_patient() -> Gated(Registration, Tx) {
         Some(birth_date) ->
           store.insert_patient(
             decisions_postgres.connection(tx),
-            id: decisions.occurrence_of(released),
+            id: decisions.key_to_string(decisions.occurrence_of(released)),
             registration:,
             birth_date:,
             by: case decisions.decider(released) {
