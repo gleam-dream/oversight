@@ -46,6 +46,7 @@ import decisions_postgres
 import fabric/agent.{type Agent}
 import fabric/run
 import fabric/store.{type Store}
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
@@ -975,11 +976,13 @@ fn ended_truth(cause: ending.ExpiryCause) -> domain.Truth {
 }
 
 /// The request whose payout the record under `key` is (`request_key`).
+/// The prefix is taken off by its bytes: a request id that begins with a
+/// combining mark joins the prefix's last grapheme, so counting graphemes
+/// would take part of the id with it.
 pub fn request_of_key(key: Key) -> Result(String, Nil) {
-  let key = decisions.key_to_string(key)
-  case string.starts_with(key, "payout:") {
-    True -> Ok(string.drop_start(key, 7))
-    False -> Error(Nil)
+  case bit_array.from_string(decisions.key_to_string(key)) {
+    <<"payout:":utf8, request:bytes>> -> bit_array.to_string(request)
+    _ -> Error(Nil)
   }
 }
 

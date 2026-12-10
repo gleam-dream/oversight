@@ -407,3 +407,35 @@ pub fn a_resent_request_keeps_its_deadline_test() {
   assert again.recommend_by == first.recommend_by
   assert again.decide_by == first.decide_by
 }
+
+/// A request id that begins with a combining mark joins the last character
+/// of the key's `payout:` prefix, so the request is read back from its key
+/// by bytes, not characters. Its payout ends given up, and the follower
+/// still finds the request: it frees the order and tells the seller.
+pub fn a_request_id_that_begins_with_a_combining_mark_is_followed_test() {
+  use running <- support.with_app("combining", fn(s) {
+    app.Settings(..s, tries: 1, model_fault: fn() { True })
+  })
+  let id = "\u{0301}r-i9"
+  assert jobs.request_of_key(support.payout_key(id)) == Ok(id)
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-COMB",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let assert Ok(Nil) =
+    app.request(running, world.request(id, "O-COMB"), requested_by: world.fiona)
+  let key = decisions.key_to_string(support.payout_key(id))
+  let assert Some(told) = support.told(running, key, 20_000)
+  assert told.outcome == "not_proposed"
+  // The order is free again.
+  let assert Ok(Nil) =
+    app.request(
+      running,
+      world.request("r-i10", "O-COMB"),
+      requested_by: world.fiona,
+    )
+}
