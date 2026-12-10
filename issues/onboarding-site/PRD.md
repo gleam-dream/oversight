@@ -118,7 +118,7 @@ repositories when porting. Facts that are easy to get wrong:
 - Atlas release labels were checked against each library's latest tag on
   2026-12-05, and Decisions again on 2026-12-10: Sinal 0.3, JSON Blueprint
   3.0, HTTP Gun 0.4, LLM Wire 0.3, Relay 0.3, Hellhound 0.5, Correio 0.3,
-  Grind 0.3, Saga 0.3, Fabric 0.8, Decisions 0.6, Retrace 0.2.
+  Grind 0.3, Saga 0.3, Fabric 0.8, Decisions 0.7, Retrace 0.2.
 - Telemetry names used in the capstone trace are real:
   `grind.job.admitted|claimed|acknowledged`, `grind.diagnostic.renewal`,
   `saga.run.start|stop`, `saga.step.start|stop`, `saga.step.undo.stop`,
