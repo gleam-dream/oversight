@@ -21,6 +21,7 @@ import gleam/erlang/process
 import gleam/http
 import gleam/list
 import gleam/option.{Some}
+import gleam/string
 import gleam/time/duration
 import support
 
@@ -147,6 +148,33 @@ pub fn every_try_failing_gives_up_with_the_attempts_on_the_record_test() {
   assert coverage.gave_up_before == 1
   // A message that gave up waits for nothing: the operator does not see it.
   assert listed(env) == []
+  // Its card is gone, and the desk says how it ended.
+  let opened =
+    support.call(
+      env,
+      http.Post,
+      support.card(domain.key(message.id), "open"),
+      support.felipe,
+      "",
+    )
+  assert opened.status == 410
+  assert support.field(opened.body, ["error"], decode.string) == "given_up"
+}
+
+/// A card route whose id is too long to be a key names no card, for a
+/// signed-in validator too.
+pub fn a_card_id_too_long_for_a_key_is_unknown_test() {
+  use env <- support.with_app(fn(config) { config })
+  let answer =
+    support.call(
+      env,
+      http.Post,
+      "/cards/" <> string.repeat("k", 300) <> "/open",
+      support.felipe,
+      "",
+    )
+  assert answer.status == 404
+  assert support.field(answer.body, ["error"], decode.string) == "unknown_card"
 }
 
 pub fn a_worker_killed_after_the_model_answered_recommends_once_test() {
