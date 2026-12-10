@@ -16,9 +16,9 @@ import decisions/vocabulary.{
 }
 import decisions_otp/backlog.{type Submitted}
 import decisions_otp/isolated
+import decisions_otp/runtime.{type Delivered}
 import decisions_otp/store.{type Store, type Tx}
 import gleam/erlang/process
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -223,93 +223,95 @@ pub type Env {
     /// Who the application is, as its telemetry events say.
     source: String,
     timing: Timing,
-    /// The fault the classifier suffers for a post on an attempt.
+    /// The fault the classifier suffers for a post on a try, numbered
+    /// from 1.
     faults: fn(Post, Int) -> Fault,
   )
 }
 
 /// What asked for the decision about a key: the post revision it names.
-pub fn trigger(key: String) -> Trigger {
-  Trigger(kind: "post", id: key)
+pub fn trigger(key: decisions.Key) -> Trigger {
+  Trigger(kind: "post", id: decisions.key_to_string(key))
 }
 
-/// The payload of a trigger: the post's id and revision.
-pub fn payload(post: Post) -> String {
-  wiring.key(post)
+/// The payload of a trigger: the post's key, which names its revision.
+pub fn payload(key: decisions.Key) -> String {
+  decisions.key_to_string(key)
 }
 
-/// How a trigger becomes a recommendation, for `decisions_otp/runtime`.
-/// A key already recommended is done without running a model. A failed
-/// model is on the record and is the application's failure, so the
-/// runtime counts the attempt, retries after a backoff, and sets the
-/// trigger aside when it keeps failing.
-pub fn work(env: Env) -> fn(Submitted) -> Result(Nil, HandlerFailure) {
+/// What admitting a revision expects: a recommendation for its key while
+/// an occurrence about it could still be decided, within the point's
+/// tries.
+pub fn expectation(key: decisions.Key, post: Post) -> decisions.Expectation {
+  decisions.expectation(
+    trigger: trigger(key),
+    about: wiring.subject(post.id),
+    recommend_by: decisions.Within(duration.minutes(point.valid_minutes)),
+    tries: point.tries(),
+  )
+}
+
+/// How a trigger becomes a recommendation, for `decisions_otp/runtime`:
+/// `decisions.work` takes the key's try, runs the cascade on it and
+/// settles what it answered. A key already recommended or ended is done
+/// without running a model; one superseded by an edit is ended, and the
+/// edit's own trigger decides. A failed model is a failed try on the
+/// record: the runtime delivers the trigger again after a backoff, and
+/// the last of the point's tries gives the key up.
+pub fn work(env: Env) -> fn(Submitted) -> Result(Delivered, HandlerFailure) {
   fn(submitted: Submitted) {
-    case
-      store.transaction(env.store, decisions.read(
+    // The try reports here whether it recommended, so a fresh
+    // recommendation is reported once and a redelivery of a recommended
+    // key is not.
+    let tried = process.new_subject()
+    let worked =
+      decisions.work(
         env.desk,
-        _,
-        occurrence: submitted.key,
-      ))
-    {
-      Ok(_) -> Ok(Nil)
-      Error(decisions.NotRecommended(attempts:)) ->
-        attempt(env, submitted, list.length(attempts) + 1)
-      Error(decisions.UnknownOccurrence) -> attempt(env, submitted, 1)
-      Error(refusal) -> Error(decisions.DeskRefused(refusal))
+        in: store.transaction(env.store, _),
+        key: submitted.key,
+        try: fn(attempt) {
+          let outcome = try(env, submitted, attempt)
+          process.send(tried, outcome)
+          outcome
+        },
+      )
+    case worked, process.receive(tried, 0) {
+      Ok(decisions.Recommended(occurrence)), Ok(decisions.Recommend(_)) ->
+        report(env.source, occurrence)
+      _, _ -> Nil
     }
+    runtime.handled(worked)
   }
 }
 
-fn attempt(
+/// One try of the cascade on the revision the trigger names. The
+/// classifier's fault is chosen by the try's number, so a fault that
+/// strikes once strikes only the first. A payload that names no revision
+/// in the store has nothing to classify: the try abandons the key.
+fn try(
   env: Env,
   submitted: Submitted,
-  number: Int,
-) -> Result(Nil, HandlerFailure) {
-  use post <- result.try(
-    wiring.reading(env.store, post_in(_, submitted.payload))
-    |> result.map_error(decisions.ApplicationFailed),
-  )
-  let request =
-    isolated.Request(
-      source: env.source,
-      key: submitted.key,
-      trigger: trigger(submitted.key),
-      about: wiring.subject(post.id),
-      context: Manifest(
-        refs: [wiring.post_ref(post)],
-        renderer: wiring.renderer,
-      ),
-      sources: sources(env.store),
-    )
-  let model =
-    cascade(
-      wiring.reading(env.store, wiring.classifier_version),
-      env.faults(post, number),
-      env.timing,
-    )
-  case
-    isolated.recommend(
-      env.desk,
-      in: store.transaction(env.store, _),
-      request:,
-      model:,
-    )
-  {
-    Ok(isolated.Recommended(occurrence:)) -> {
-      report(env.source, occurrence)
-      Ok(Nil)
+  attempt: decisions.Attempt,
+) -> decisions.Outcome(Action) {
+  case wiring.reading(env.store, post_in(_, submitted.payload)) {
+    Error(reason) -> decisions.Abandon(reason)
+    Ok(post) -> {
+      let model =
+        cascade(
+          wiring.reading(env.store, wiring.classifier_version),
+          env.faults(post, decisions.attempt_number(attempt)),
+          env.timing,
+        )
+      isolated.try(
+        source: env.source,
+        context: Manifest(
+          refs: [wiring.post_ref(post)],
+          renderer: wiring.renderer,
+        ),
+        sources: sources(env.store),
+        model:,
+      )(attempt)
     }
-    // An edit superseded the expected recommendation: nothing is written,
-    // and the edit's own trigger decides. `recommend` has no precondition,
-    // so it never skips, and no post is expected with a deadline of its own,
-    // so none lapses; those branches are there for the exhaustive match.
-    Ok(isolated.Superseded(_))
-    | Ok(isolated.Skipped(_))
-    | Ok(isolated.Lapsed(_)) -> Ok(Nil)
-    Ok(isolated.Failed(failure:, ..)) ->
-      Error(decisions.ApplicationFailed(model.describe(failure.cause)))
-    Error(refusal) -> Error(decisions.DeskRefused(refusal))
   }
 }
 
@@ -332,7 +334,7 @@ fn report(source: String, occurrence: Occurrence(Action)) -> Nil {
     telemetry.Count(1),
     telemetry.Recommended(
       source:,
-      occurrence: occurrence.id,
+      occurrence: decisions.key_to_string(occurrence.id),
       stage: fact.get(signals, point.stage()) |> result.unwrap("unknown"),
       outcome: case occurrence.status {
         occurrence.Awaiting(_) | occurrence.Recommended(_) -> telemetry.Waiting

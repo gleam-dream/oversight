@@ -50,6 +50,13 @@ pub const escalate_after_minutes = 30
 /// Minutes an occurrence may wait before it expires.
 pub const valid_minutes = 120
 
+/// How many times the models may fail on one revision before its
+/// expectation is given up, with the last failure.
+pub fn tries() -> decisions.Tries {
+  let assert Ok(tries) = decisions.tries(3)
+  tries
+}
+
 /// Minutes during which a senior may take back a hide of spam version 2
 /// let through without a person.
 pub const undo_minutes = 5

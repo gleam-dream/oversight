@@ -71,10 +71,17 @@ pub fn a_card_corrected_by_a_senior_is_refused_as_stale_test() {
   let insult = scripted.post(88)
   assert scripted.kind_of(88) == scripted.Insult
   support.receive_all(a, [insult])
-  let key = wiring.key(insult)
+  let key = support.key(insult)
   let assert True =
     app.wait_until(
-      fn() { support.reading(a, store.get(_, wiring.claims, key)) == Ok("ana") },
+      fn() {
+        support.reading(a, store.get(
+          _,
+          wiring.claims,
+          decisions.key_to_string(key),
+        ))
+        == Ok("ana")
+      },
       within: 5000,
     )
   let correction = domain.Escalate("repeated harassment")
@@ -102,7 +109,12 @@ pub fn a_card_corrected_by_a_senior_is_refused_as_stale_test() {
   assert final == correction
   assert support.visibility(a, insult)
     == Ok(domain.WithSafetyTeam("repeated harassment"))
-  assert support.reading(a, store.get(_, wiring.claims, key)) == Error(Nil)
+  assert support.reading(a, store.get(
+      _,
+      wiring.claims,
+      decisions.key_to_string(key),
+    ))
+    == Error(Nil)
   app.stop(a)
 }
 
@@ -229,7 +241,7 @@ pub fn a_card_shows_drift_when_the_authors_history_changed_test() {
       app.store_of(a),
       app.desk_of(a),
       desk.moderator("bia"),
-      wiring.key(first),
+      support.key(first),
       Approve,
     )
   let assert True =
@@ -242,7 +254,7 @@ pub fn a_card_shows_drift_when_the_authors_history_changed_test() {
       decisions.open(
         app.desk_of(a),
         tx,
-        occurrence: wiring.key(second),
+        occurrence: support.key(second),
         by: desk.moderator("bia"),
         latest: wiring.latest(tx),
       )

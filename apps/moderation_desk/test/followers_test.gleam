@@ -1,10 +1,9 @@
 //// What follows a settlement, time as a fact, edits and appeals.
 
 import decisions
+import decisions/ending.{DeadlinePassed, Superseded}
 import decisions/occurrence
-import decisions/vocabulary.{
-  Approve, Assessment, DeadlinePassed, Reason, Reject, Superseded, Wrong,
-}
+import decisions/vocabulary.{Approve, Assessment, Reason, Reject, Wrong}
 import decisions_otp/runtime
 import decisions_otp/store
 import gleam/erlang/process
@@ -53,14 +52,14 @@ pub fn a_release_publishes_hides_or_escalates_once_test() {
   assert support.reading(a, store.get(_, wiring.safety, threat.id))
     == Ok("threat of violence")
   assert list.sort(support.notified(a), fn(x, y) { compare(x.0, y.0) })
-    == list.sort(list.map(posts, fn(p) { #(wiring.key(p), 1) }), fn(x, y) {
+    == list.sort(list.map(posts, fn(p) { #(support.key(p), 1) }), fn(x, y) {
       compare(x.0, y.0)
     })
   app.stop(a)
 }
 
-fn compare(a: String, b: String) -> order.Order {
-  string.compare(a, b)
+fn compare(a: decisions.Key, b: decisions.Key) -> order.Order {
+  string.compare(decisions.key_to_string(a), decisions.key_to_string(b))
 }
 
 /// Nobody is on duty. After 30 minutes the occurrence waits for seniors;
@@ -156,7 +155,7 @@ pub fn the_escalation_accepts_only_what_the_standing_approvals_meet_test() {
       s,
       app.desk_of(a),
       desk.moderator("bia"),
-      wiring.key(first),
+      support.key(first),
       Approve,
     )
   let assert Ok(_) =
@@ -164,7 +163,7 @@ pub fn the_escalation_accepts_only_what_the_standing_approvals_meet_test() {
       s,
       app.desk_of(a),
       desk.senior("carla"),
-      wiring.key(second),
+      support.key(second),
       Approve,
     )
   assert support.awaiting(a, first) == [point.moderators]
@@ -202,12 +201,12 @@ pub fn an_edit_supersedes_a_waiting_recommendation_test() {
     store.transaction(app.store_of(a), decisions.read(
       app.desk_of(a),
       _,
-      occurrence: wiring.key(insult),
+      occurrence: support.key(insult),
     ))
   assert old.status == occurrence.Expired(Superseded(point.edited))
   assert support.visibility(a, insult) == Ok(domain.Published)
   // One notification, about the new revision.
-  assert support.notified(a) == [#(wiring.key(edited.post), 1)]
+  assert support.notified(a) == [#(support.key(edited.post), 1)]
   support.check(a)
   app.stop(a)
 }
@@ -258,7 +257,7 @@ pub fn a_rejection_hides_the_post_pending_review_test() {
       app.store_of(a),
       app.desk_of(a),
       desk.moderator("bia"),
-      wiring.key(post),
+      support.key(post),
       Reject(Reason("unclear", None)),
     )
   support.settle(a, [post], within: 5000)
@@ -278,7 +277,7 @@ pub fn a_senior_takes_back_a_held_hide_test() {
   support.receive_all(a, [spam])
   let assert True =
     app.wait_until(fn() { app.all_settled_or_held(a, [spam]) }, within: 5000)
-  let key = wiring.key(spam)
+  let key = support.key(spam)
   let assert occurrence.Held(final: domain.Hide(domain.Spam), ..) =
     support.occurrence(a, spam).status
   let assert Error(_) =
@@ -330,13 +329,13 @@ pub fn an_edit_during_the_hold_supersedes_the_held_hide_test() {
     store.transaction(app.store_of(a), decisions.read(
       app.desk_of(a),
       _,
-      occurrence: wiring.key(spam),
+      occurrence: support.key(spam),
     ))
   assert old.status == occurrence.Expired(Superseded(point.edited))
   assert support.visibility(a, spam) == Ok(domain.Published)
   // One release: the new revision's publish.
   assert support.reading(a, store.count(_, wiring.released)) == 1
-  assert support.notified(a) == [#(wiring.key(edited.post), 1)]
+  assert support.notified(a) == [#(support.key(edited.post), 1)]
   support.check(a)
   app.stop(a)
 }
