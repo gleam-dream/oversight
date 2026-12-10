@@ -14,11 +14,11 @@
 ////   Grind issues. The run id derives from the job (`run_id`), so a replayed
 ////   job starts its run idempotently and no row names the run.
 
+import exception
 import fabric
 import fabric/agent.{type Agent}
 import fabric/run
 import fabric/store.{type Store}
-import exception
 import fabric_sandbox.{type Sandbox}
 import gleam/erlang/process
 import gleam/int
