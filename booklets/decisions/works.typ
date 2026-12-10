@@ -69,6 +69,12 @@
   ("a61", "ADR 0061: A client's verdict is read strictly and outputs stay exact", "gleam-dream/decisions", adr("0061-a-clients-verdict-is-read-strictly-and-outputs-stay-exact")),
   ("a77", "ADR 0077: A bundle is one occurrence whose output is an ordered list of named commands", "gleam-dream/decisions", adr("0077-a-bundle-is-one-occurrence-whose-output-is-an-ordered-list-of-named-commands")),
   ("a78", "ADR 0078: A bundle is pre-judged per item and may hand an item to a delegate point", "gleam-dream/decisions", adr("0078-a-bundle-is-pre-judged-per-item-and-may-hand-an-item-to-a-delegate-point")),
+  ("a92", "ADR 0092: An expectation states how it ended", "gleam-dream/decisions", adr("0092-an-expectation-states-how-it-ended")),
+  ("a93", "ADR 0093: An expectation has two deadlines", "gleam-dream/decisions", adr("0093-an-expectation-has-two-deadlines")),
+  ("a98", "ADR 0098: A key has one door, and every record begins with its expectation", "gleam-dream/decisions", adr("0098-a-key-has-one-door")),
+  ("a100", "ADR 0100: An expectation holds its tries, and the last try's failure gives up", "gleam-dream/decisions", adr("0100-an-expectation-holds-its-tries")),
+  ("a101", "ADR 0101: One work per delivery, and abandoning a key is an outcome", "gleam-dream/decisions", adr("0101-one-work-per-delivery-and-abandon-is-an-outcome")),
+  ("a102", "ADR 0102: Work says what its delivery did, and a trigger is named and observed", "gleam-dream/decisions", adr("0102-work-says-whether-it-tried-and-a-trigger-is-observed")),
   ("core", "src/decisions/policy.gleam (rules, outcomes, who may decide)", "gleam-dream/decisions", gh + "src/decisions/policy.gleam"),
   ("pg", "integrations/decisions_postgres/src/decisions_postgres.gleam", "gleam-dream/decisions", gh + "integrations/decisions_postgres/src/decisions_postgres.gleam"),
 )
