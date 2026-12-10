@@ -35,7 +35,6 @@ import decisions/ending
 import decisions/key
 import decisions/model
 import decisions/occurrence
-import decisions/tries
 import decisions/vocabulary.{NotPerformed, Performed, Ref, Uncertain}
 import decisions_otp/isolated
 import decisions_postgres
@@ -360,6 +359,26 @@ pub fn register(
                   policy_version: option.unwrap(known.policy_version, 0),
                 ),
               )
+            // Reported once settled, so whether another try follows is
+            // what the record says, under the tries the message was
+            // admitted with.
+            Ok(standing), decisions.Failed(failure)
+            | Ok(standing), decisions.GaveUp(failure)
+            ->
+              telemetry.emit(
+                telemetry.attempt_failed(),
+                telemetry.AttemptFailed(
+                  occurrence: decisions.key_to_string(decisions.attempt_key(
+                    taken,
+                  )),
+                  failure: model.describe(failure.cause),
+                  attempts: decisions.attempt_number(taken),
+                  retry: case standing {
+                    decisions.Open(_) -> True
+                    decisions.Recommended(_) | decisions.Ended(_) -> False
+                  },
+                ),
+              )
             _, _ -> Nil
           }
           registered(env, settled)
@@ -426,7 +445,7 @@ fn model_heap() -> isolated.HeapLimit {
 /// One try of the model, `isolated.try` with the clinic's model. A
 /// failure gives up at once when another run of the same call could not
 /// answer differently; otherwise it uses one of the message's tries, and
-/// the last ends them.
+/// the last ends them. `register` reports a failure once it is settled.
 fn try(
   env: Env,
   db: pog.Connection,
@@ -448,23 +467,11 @@ fn try(
     )
   fn(attempt) {
     case tried(attempt) {
-      decisions.Failed(failure) -> {
-        let number = decisions.attempt_number(attempt)
-        let may_differ = model.repeat_may_differ(failure.cause)
-        telemetry.emit(
-          telemetry.attempt_failed(),
-          telemetry.AttemptFailed(
-            occurrence: decisions.key_to_string(decisions.attempt_key(attempt)),
-            failure: model.describe(failure.cause),
-            attempts: number,
-            retry: may_differ && number < tries.count(env.tries),
-          ),
-        )
-        case may_differ {
+      decisions.Failed(failure) ->
+        case model.repeat_may_differ(failure.cause) {
           True -> decisions.Failed(failure)
           False -> decisions.GaveUp(failure)
         }
-      }
       outcome -> outcome
     }
   }
