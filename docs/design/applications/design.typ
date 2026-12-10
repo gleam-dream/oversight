@@ -253,7 +253,7 @@
         [Publication carries a step version and a versioned error codec. A checkpoint written under an earlier step version fails closed as incompatible, including a finished failure, because the earlier error lost effect evidence that its text cannot restore. Such records are reconciled from provider evidence before an operational migration; they are neither deleted nor relabeled as retryable.],
       )
       #points(
-        [The sandbox and its in-memory persistence start under the node's supervisor before Grind. The job releases an ended run's sub-agent workspaces, then the run's own. The researcher's status line reports the view's size and the run's tokens with the share read from the provider's cache, without times.],
+        [The sandbox and its in-memory persistence start under the node's supervisor before Grind. The job releases an ended run's sub-agent workspaces, then the run's own; when the run's record cannot be read it releases none and snoozes, and a sandbox that is down holds nothing to release. The researcher's status line reports the view's size and the run's tokens with the share read from the provider's cache, without times.],
       )
       #adr(24) #adr(54)
       Source owners: `apps/research_agent/src/research_agent/jobs.gleam`, `app.gleam`, `publish.gleam`, `researcher.gleam`, `node.gleam`, and `wire.gleam`.

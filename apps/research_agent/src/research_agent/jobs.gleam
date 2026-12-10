@@ -18,6 +18,7 @@ import fabric
 import fabric/agent.{type Agent}
 import fabric/run
 import fabric/store.{type Store}
+import exception
 import fabric_sandbox.{type Sandbox}
 import gleam/erlang/process
 import gleam/int
@@ -332,7 +333,7 @@ fn follow(
     Ok(fabric.Interrupted(Nil)) ->
       case fabric.cancel(handle) {
         Ok(run.Finished(run.Cancelled)) -> {
-          release(deps, handle)
+          use Nil <- result.try(release(deps, handle))
           Error(Cancelled)
         }
         _ -> next(handle)
@@ -356,7 +357,7 @@ fn follow(
         int.to_string(list.length(approvals)) <> " unexpected approvals",
       ))
     Ok(fabric.Reached(run.Finished(outcome))) -> {
-      release(deps, handle)
+      use Nil <- result.try(release(deps, handle))
       case outcome {
         run.Completed(answer) -> Ok(answer)
         run.Cancelled -> Error(Cancelled)
@@ -370,14 +371,31 @@ fn follow(
 /// Drops the Lua workspaces of an ended run: its drafting sub-agents' first,
 /// then its own, which held their final trees for it. The sandbox does not
 /// watch runs. A replayed job releases again, which changes nothing.
-fn release(deps: Deps, handle: fabric.Run(Context, domain.Answer)) -> Nil {
-  let children = case fabric.snapshot(handle) {
-    Ok(snapshot) ->
-      list.filter_map(snapshot.actions, fn(action) {
-        option.to_result(action.child, Nil)
-      })
-    Error(_) -> []
-  }
-  list.each(children, fabric_sandbox.release(deps.sandbox, _))
-  fabric_sandbox.release(deps.sandbox, fabric.id(handle))
+///
+/// The sub-agents come from the run's record. When it cannot be read, no
+/// workspace is released and the job tries again (`Unavailable`): releasing
+/// the run alone would leave its sub-agents' workspaces held for good.
+fn release(
+  deps: Deps,
+  handle: fabric.Run(Context, domain.Answer),
+) -> Result(Nil, Ending) {
+  use snapshot <- result.map(
+    fabric.snapshot(handle)
+    |> result.map_error(fn(e) {
+      Unavailable("release: " <> fabric.describe_error(e))
+    }),
+  )
+  list.each(snapshot.actions, fn(action) {
+    option.map(action.child, release_workspace(deps.sandbox, _))
+  })
+  release_workspace(deps.sandbox, fabric.id(handle))
+}
+
+/// Releases one run's workspace without ever crashing the job.
+/// `fabric_sandbox.release` sends to the sandbox's registered name, which
+/// panics while the sandbox is down or restarting. A sandbox that is down
+/// holds no live workspace, so there is nothing left to release.
+fn release_workspace(sandbox: Sandbox, run: run.RunId) -> Nil {
+  let _ = exception.rescue(fn() { fabric_sandbox.release(sandbox, run) })
+  Nil
 }
