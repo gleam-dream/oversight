@@ -137,6 +137,15 @@ pub type App {
 }
 
 pub fn start(config: Config) -> Result(App, String) {
+  // Checked before anything starts, so a refusal leaves nothing running.
+  use Nil <- result.try(case config.tries > jobs.max_tries {
+    True -> Error("tries must be at most " <> int.to_string(jobs.max_tries))
+    False -> Ok(Nil)
+  })
+  use tries <- result.try(
+    decisions.tries(config.tries)
+    |> result.replace_error("tries must be at least 1"),
+  )
   let pool_name = process.new_name("clinic_pool")
   use pool_config <- result.try(
     pog.url_config(pool_name, config.database_url)
@@ -166,14 +175,6 @@ pub fn start(config: Config) -> Result(App, String) {
       |> http_config.with_label("providers"),
     )
     |> result.map_error(http_gun.describe_start_error),
-  )
-  use Nil <- result.try(case config.tries > jobs.max_tries {
-    True -> Error("tries must be at most " <> int.to_string(jobs.max_tries))
-    False -> Ok(Nil)
-  })
-  use tries <- result.try(
-    decisions.tries(config.tries)
-    |> result.replace_error("tries must be at least 1"),
   )
   let env =
     jobs.Env(
