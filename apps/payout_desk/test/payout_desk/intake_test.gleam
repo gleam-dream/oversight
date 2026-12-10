@@ -6,6 +6,7 @@
 //// no proposal is a failed attempt, followed by a fresh run.
 
 import decisions
+import decisions/ending
 import decisions/fact
 import decisions/model
 import decisions/occurrence
@@ -60,7 +61,7 @@ fn taken(running: App, request: String) -> #(Bool, Bool, Int) {
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
       app.payout_desk(running),
       _,
-      key: jobs.request_key(request),
+      key: support.payout_key(request),
     ))
     |> result.is_ok
   let assert Ok(queued) =
@@ -115,6 +116,40 @@ pub fn a_request_for_an_unknown_order_is_refused_test() {
     == Error(jobs.IdTooLong)
 }
 
+/// A request id that holds U+0000 names no record: the request is refused
+/// before anything is written, so nothing is queued and its order is not
+/// held. The same request under an id that is a key is taken.
+pub fn a_request_id_that_is_no_key_is_refused_test() {
+  use running <- support.with_app("nul_id", fn(s) { s })
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-NUL",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let assert Error(jobs.IdNotAKey(_)) =
+    app.request(
+      running,
+      world.request("r-\u{0000}", "O-NUL"),
+      requested_by: world.fiona,
+    )
+  let assert Ok(queued) =
+    admin.list(
+      running.jobs,
+      admin.query(limit: 100) |> admin.in_queue(jobs.queue),
+    )
+  assert queued == []
+  let assert Ok(Nil) =
+    app.request(
+      running,
+      world.request("r-i6", "O-NUL"),
+      requested_by: world.fiona,
+    )
+  let assert #(True, True, _) = taken(running, "r-i6")
+}
+
 /// A request row that names another seller's order exists all the same,
 /// written straight into the table as nothing in the application writes
 /// it. Its agent reads Erin's order and her won dispute. The
@@ -129,15 +164,20 @@ pub fn a_request_row_for_another_sellers_order_gets_no_won_signal_test() {
   let request =
     Request(id: "r-i4", seller: world.dora, order: "O-ERIN2", text: "pay me")
   let assert Ok(db.Recorded) = db.put_request(running.db, request, world.fiona)
-  let assert Ok(Nil) =
+  let closes = timestamp.add(timestamp.system_time(), duration.hours(1))
+  let assert Ok(decisions.Open(_)) =
     decisions_postgres.transaction(running.deps.pool, fn(tx) {
-      decisions.expect_until(
+      decisions.expect(
         app.payout_desk(running),
         tx,
-        key: jobs.request_key(request.id),
-        trigger: Trigger("request", request.id),
-        about: Subject("seller", request.seller),
-        valid_until: timestamp.add(timestamp.system_time(), duration.hours(1)),
+        key: support.payout_key(request.id),
+        expectation: decisions.expectation(
+          trigger: Trigger("request", request.id),
+          about: Subject("seller", request.seller),
+          recommend_by: decisions.At(closes),
+          tries: running.deps.tries,
+        )
+          |> decisions.decided_by(at: closes),
       )
     })
   let assert worker.Succeeded(id) =
@@ -153,9 +193,9 @@ pub fn a_request_row_for_another_sellers_order_gets_no_won_signal_test() {
 
 /// A model whose proposal Fabric refuses answers the seller without
 /// proposing. Its run ends with that answer and nothing handed over. The
-/// record keeps it as a failed attempt with the answer's text, the job
-/// fails, and the next delivery starts a fresh run; the request ends at its
-/// deadline, with its attempts, and the review shows them.
+/// record keeps it as a failed attempt with the answer's text, the job is
+/// delivered again, and the next delivery starts a fresh run; the request
+/// ends at its deadline, with its attempts, and the review shows them.
 pub fn a_run_that_answers_without_proposing_is_a_failed_attempt_test() {
   use running <- support.with_app("no_proposal", fn(s) {
     app.Settings(
@@ -178,8 +218,9 @@ pub fn a_run_that_answers_without_proposing_is_a_failed_attempt_test() {
       world.request("r-i5", "O-9801"),
       requested_by: world.fiona,
     )
-  let key = jobs.request_key("r-i5")
-  let assert Some(told) = support.told(running, key, 20_000)
+  let key = support.payout_key("r-i5")
+  let assert Some(told) =
+    support.told(running, decisions.key_to_string(key), 20_000)
   assert told.outcome == "expired"
   let assert Ok(decisions.NotBegun(pending)) =
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
@@ -209,7 +250,7 @@ pub fn a_run_that_answers_without_proposing_is_a_failed_attempt_test() {
     review.records(running.deps.pool, app.payout_desk(running))
   let assert [unpaid] = review.summary(records).without_payout
   assert unpaid.attempts == list.length(pending.attempts)
-  assert unpaid.ended == Some(vocabulary.DeadlinePassed)
+  assert unpaid.ended == Some(ending.DeadlinePassed)
   assert db.occurrence_of(running.db, "r-i5") == Ok(None)
 }
 
@@ -269,13 +310,13 @@ pub fn a_resent_id_for_another_request_is_refused_test() {
 }
 
 /// The request's first run has answered without proposing, and four
-/// deliveries of its agent job race to record that. A delivery that reads
-/// the record after another recorded the attempt rightly chooses the next
-/// run, so the race that matters is between deliveries that chose the same
-/// run: the test holds each at `before_failure`, after it read the record
-/// and found the run answered and before it records, and lets the four go
-/// once all are there. The record holds one failed attempt for the run,
-/// not one per delivery.
+/// deliveries of its agent job race to settle that. A delivery that takes
+/// its try after another settled the failure rightly drives the next run,
+/// so the race that matters is between deliveries that hold the same try:
+/// the test holds each at `before_failure`, after it took the try and
+/// found the run answered and before it settles, and lets the four go once
+/// all are there. The record holds one failed attempt for the try, not one
+/// per delivery.
 pub fn racing_deliveries_record_a_run_that_answered_once_test() {
   let held = process.new_subject()
   use running <- support.with_app("racing_answer", fn(s) {
@@ -325,9 +366,10 @@ pub fn racing_deliveries_record_a_run_that_answered_once_test() {
       let assert Ok(response) = process.receive(responses, 20_000)
       response
     })
+  // Each is delivered again, without a counted attempt, for try 2.
   assert support.count(answers, fn(answer) {
       case answer {
-        worker.Failed(_) -> True
+        worker.Snoozed(reason: "the try failed; try 2 is open", ..) -> True
         _ -> False
       }
     })
@@ -341,7 +383,7 @@ fn pending(running: App, request: String) -> occurrence.Pending {
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
       app.payout_desk(running),
       _,
-      key: jobs.request_key(request),
+      key: support.payout_key(request),
     ))
   pending
 }
@@ -358,8 +400,10 @@ pub fn a_resent_request_keeps_its_deadline_test() {
     Request(id: "r-i8", seller: "erin", order: "O-ERIN5", text: "pay me")
   let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
   let first = pending(running, "r-i8")
-  let assert Some(_) = first.valid_until
+  let assert Some(_) = first.decide_by
   let sooner = jobs.Deps(..running.deps, expected_for: duration.minutes(1))
   assert jobs.request(sooner, request, requested_by: world.fiona) == Ok(Nil)
-  assert pending(running, "r-i8").valid_until == first.valid_until
+  let again = pending(running, "r-i8")
+  assert again.recommend_by == first.recommend_by
+  assert again.decide_by == first.decide_by
 }

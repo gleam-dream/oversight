@@ -23,10 +23,13 @@ the release check refuses a payout that is not for its request; the queue and th
 tell finance so, with the reason, so that it is rejected and not approved in vain. The agent's reads are declared with `tool.read`, so one run reads one
 world; `decisions_fabric` derives the reads from the ended run's record and keeps their
 content as evidence in the transaction that files the call. A run that fails, or
-whose call cannot be filed, is a failed attempt on the request's record, and the next
-delivery starts a fresh run, as does a run that answers without proposing, so a request can cost up to twenty agent runs, steerable by its text; a request with no payout at its deadline lapses through
-the record's own wake-up, and the seller is told nothing was paid, also when Grind has
-spent the agent job's attempts and failed it for good long before. A payout carries its request's deadline, so finance
+whose call cannot be filed, is a failed try on the request's record, and the next
+delivery starts a fresh run, as does a run that answers without proposing. The request's
+expectation allows twenty tries (`Settings.tries`), so a request can cost up to twenty agent
+runs, steerable by its text; the last failure gives the request up, an agent job that
+ends for good abandons it, and a request with no payout at its deadline lapses through
+the record's own wake-up. The seller is told at once that no payout could be proposed,
+or, at the deadline, that the request was not decided in time; nothing was paid. A payout carries its request's deadline, so finance
 decides it within the earlier of that and the point's validity, by default the same
 48 hours. A call is filed only when every read it carries is a value its tool returns
 now; a run from before the reads returned plain values is retried in a fresh run. An amount to pay is

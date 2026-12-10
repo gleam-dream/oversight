@@ -135,7 +135,9 @@ pub fn an_unreadable_record_drives_no_run_test() {
     |> pog.execute(running.db)
   let assert Ok(_) =
     pog.query("CREATE TRIGGER garble BEFORE INSERT ON decisions_entries
-       FOR EACH ROW WHEN (NEW.occurrence_id = '" <> jobs.request_key("r-u3") <> "') EXECUTE FUNCTION garble()")
+       FOR EACH ROW WHEN (NEW.occurrence_id = '" <> decisions.key_to_string(
+      support.payout_key("r-u3"),
+    ) <> "') EXECUTE FUNCTION garble()")
     |> pog.execute(running.db)
   let assert Ok(Nil) =
     world.disputed(
@@ -266,7 +268,7 @@ pub fn evidence_not_read_back_keeps_the_agent_job_test() {
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
       app.payout_desk(running),
       _,
-      key: jobs.request_key("r-u5"),
+      key: support.payout_key("r-u5"),
     ))
   assert pending.attempts == []
   assert evidence_rows(running.db) == 0

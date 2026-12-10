@@ -8,6 +8,7 @@
 //// opens and exports, and is released only when it is for its request.
 
 import decisions
+import decisions/ending
 import decisions/model
 import decisions/occurrence
 import decisions/vocabulary.{Agent, Approve}
@@ -25,7 +26,6 @@ import payout_desk/app.{type App}
 import payout_desk/db
 import payout_desk/desk_tools.{OpenRequest, QueueRequest, VerdictRequest}
 import payout_desk/domain.{Payout, Request}
-import payout_desk/jobs
 import payout_desk/review
 import payout_desk/world
 import relay/client as mcp
@@ -173,10 +173,10 @@ fn handed_over_naming(
   let known = support.read(running, id)
   let assert [attempt] = known.attempts
   let assert model.Undecodable(_) = attempt.failure.cause
-  assert string.contains(
-    attempt.trigger.id,
-    run.id_to_string(payout_agent.run_id(request_id, 0)),
-  )
+  // A failed try's trigger is the expectation's, the request; the
+  // record's one attempt is the first try, whose number named its run
+  // (`payout_agent.run_id(request_id, 0)`).
+  assert attempt.trigger == vocabulary.Trigger("request", request_id)
   assert known.recommendation.by == payout_agent.recommender_id
   assert known.recommendation.output
     == Payout(
@@ -267,8 +267,9 @@ pub fn the_deployed_proposal_refuses_a_named_order_and_seller_test() {
       world.request("r-p3", "O-9301"),
       requested_by: world.fiona,
     )
-  let key = jobs.request_key("r-p3")
-  let assert Some(told) = support.told(running, key, 20_000)
+  let key = support.payout_key("r-p3")
+  let assert Some(told) =
+    support.told(running, decisions.key_to_string(key), 20_000)
   assert told.outcome == "expired"
   let assert Ok(decisions.NotBegun(pending)) =
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
@@ -276,7 +277,7 @@ pub fn the_deployed_proposal_refuses_a_named_order_and_seller_test() {
       _,
       key:,
     ))
-  assert pending.ended == Some(vocabulary.DeadlinePassed)
+  assert pending.ended == Some(ending.DeadlinePassed)
   assert db.occurrence_of(running.db, "r-p3") == Ok(None)
   assert db.balance(running.db, "erin") == Ok(#(100_000, 0))
   assert db.balance(running.db, world.dora) == Ok(#(200_000, 0))

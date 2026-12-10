@@ -103,16 +103,20 @@ pub type Settings {
     /// A fault point after the agent's run handed its proposal over and
     /// ended, and before the proposal is admitted.
     before_admit: fn() -> Nil,
-    /// A fault point after an agent job's delivery chose a run that will
-    /// hand nothing over, and before it records the failed attempt.
+    /// A fault point after an agent job's delivery found its try's run will
+    /// hand nothing over, and before it settles the try as failed.
     before_failure: fn() -> Nil,
     /// How long a request's payout is expected. The request's record
     /// lapses this long after the request is admitted unless its agent has
-    /// proposed by then, whether its agent job is still retried or
-    /// failed for good: the seller is told nothing was paid, and no
-    /// further run is driven. The payout carries this deadline too, so it
-    /// waits for finance until the earlier of it and `validity`.
+    /// proposed, or the request ended otherwise, by then: the seller is
+    /// told nothing was paid, and no further run is driven. The payout
+    /// carries this deadline too, so it waits for finance until the
+    /// earlier of it and `validity`.
     expected_for: Duration,
+    /// How many of a request's agent runs may fail, at least one and at
+    /// most one above `jobs.agent_snooze_limit`. The last failure gives the
+    /// request up, and the seller is told no payout could be proposed.
+    tries: Int,
   )
 }
 
@@ -138,6 +142,7 @@ pub fn settings(
     before_admit: fn() { Nil },
     before_failure: fn() { Nil },
     expected_for: duration.hours(48),
+    tries: 20,
   )
 }
 
@@ -302,6 +307,21 @@ pub fn start(settings: Settings) -> Result(App, String) {
     fabric_postgres.store(runs_name, fabric) |> result.map_error(string.inspect),
   )
   use sagas <- result.try(saga_settings(settings, database))
+  // Each failed try but the last delivers the agent job again, so more
+  // would reach its snooze limit and abandon the request before its tries
+  // gave it up.
+  use Nil <- result.try(case settings.tries > jobs.agent_snooze_limit + 1 {
+    True ->
+      Error(
+        "tries must be at most "
+        <> int.to_string(jobs.agent_snooze_limit + 1)
+        <> ", one above the agent job's snooze limit",
+      )
+    False -> Ok(Nil)
+  })
+  use tries <- result.try(
+    decisions.tries(settings.tries) |> result.map_error(string.inspect),
+  )
   use agent <- result.try(payout_agent.build(
     payout_agent.recommender_id,
     settings.script,
@@ -322,6 +342,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
       before_admit: settings.before_admit,
       before_failure: settings.before_failure,
       expected_for: settings.expected_for,
+      tries:,
     )
   let lanes = fn(name) {
     queue.new(name)

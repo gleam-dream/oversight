@@ -8,6 +8,8 @@
 //// database, no provider and no gated tool.
 
 import decisions
+import decisions/ending
+import decisions/key
 import decisions/learning.{type Example, type Replay, type Tally, Archive}
 import decisions/model.{type Model}
 import decisions/occurrence.{type Occurrence}
@@ -33,9 +35,10 @@ pub type Summary {
     /// Payouts where finance lowered the amount. The tally counts the
     /// rejections (`tally.rejected`).
     lowered: Int,
-    /// Requests expected a payout; of those, how many a newer event
-    /// superseded before the agent proposed, how many lapsed at their
-    /// deadline before it did, and how many still wait for one.
+    /// Every request expected a payout; of those, how many the agent
+    /// proposed in time, how many a newer event superseded before it did,
+    /// how many lapsed at their deadline or were given up after their last
+    /// try, and how many still wait for one.
     coverage: learning.Coverage,
     /// The requests with no payout, oldest first: still worked, failing,
     /// or ended before the agent proposed.
@@ -51,10 +54,10 @@ pub type Unpaid {
     attempts: Int,
     /// Why the last of them failed (`decisions/model.describe`).
     last: Option(String),
-    /// What ended the record before the agent proposed: its deadline, or a
-    /// newer event. `None` while a payout is still expected, so a run is
-    /// in flight or the next is due.
-    ended: Option(vocabulary.ExpiryCause),
+    /// What ended the record before the agent proposed: its deadline, a
+    /// newer event, or its last try's failure. `None` while a payout is
+    /// still expected, so a run is in flight or the next is due.
+    ended: Option(ending.ExpiryCause),
   )
 }
 
@@ -69,7 +72,15 @@ pub fn records(
       |> result.map_error(decisions.StoreFailed),
     )
     list.sort(ids, string.compare)
-    |> list.try_map(fn(id) { decisions.read_record(desk, tx, key: id) })
+    |> list.try_map(fn(id) {
+      use key <- result.try(
+        decisions.key(id)
+        |> result.map_error(fn(error) {
+          decisions.Unreadable(id <> " is no key: " <> key.describe(error))
+        }),
+      )
+      decisions.read_record(desk, tx, key:)
+    })
   })
   |> result.map_error(decisions_postgres.describe)
 }
@@ -101,7 +112,8 @@ fn unpaid(record: decisions.Record(Payout)) -> Result(Unpaid, Nil) {
     decisions.Begun(_) -> Error(Nil)
     decisions.NotBegun(pending) ->
       Ok(Unpaid(
-        request: jobs.request_of_key(pending.id) |> result.unwrap(pending.id),
+        request: jobs.request_of_key(pending.id)
+          |> result.unwrap(decisions.key_to_string(pending.id)),
         attempts: list.length(pending.attempts),
         last: list.last(pending.attempts)
           |> result.map(fn(attempt) { model.describe(attempt.failure.cause) })
@@ -138,7 +150,10 @@ pub fn export(
   list.fold(known, #([], []), fn(done, k) {
     case learning.example(k, as_of: now, from: archive) {
       Ok(example) -> #([example, ..done.0], done.1)
-      Error(error) -> #(done.0, [#(k.id, error), ..done.1])
+      Error(error) -> #(done.0, [
+        #(decisions.key_to_string(k.id), error),
+        ..done.1
+      ])
     }
   })
   |> fn(done) { #(list.reverse(done.0), list.reverse(done.1)) }
@@ -193,7 +208,7 @@ pub fn replay(
     list.map(examples, fn(example) {
       let known = learning.known(example)
       Change(
-        occurrence: known.id,
+        occurrence: decisions.key_to_string(known.id),
         proposed_cents: domain.cents_to_int(
           known.recommendation.output.amount_cents,
         ),

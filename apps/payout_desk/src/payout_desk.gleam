@@ -181,7 +181,7 @@ fn say(text: String) -> Nil {
 fn print_card(card: View(domain.Payout)) -> Nil {
   say(
     "   +-- occurrence "
-    <> card.occurrence
+    <> decisions.key_to_string(card.occurrence)
     <> " (seen "
     <> int.to_string(card.seen)
     <> ")",
@@ -227,6 +227,7 @@ fn print_input(item: view.Item) -> Nil {
 }
 
 fn read(running: app.App, id: String) -> occurrence.Occurrence(domain.Payout) {
+  let assert Ok(id) = decisions.key(id)
   let assert Ok(known) =
     decisions_postgres.transaction(running.deps.pool, decisions.read(
       app.payout_desk(running),

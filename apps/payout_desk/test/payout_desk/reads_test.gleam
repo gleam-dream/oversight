@@ -5,10 +5,14 @@
 //// one question twice is answered from its first read. A call that cannot
 //// be filed, because its run holds two contents for one read or its
 //// arguments are not a proposal, is kept on the request's record as a failed
-//// attempt, once; the job fails, and its next delivery starts a fresh run.
-//// A request whose runs keep failing lapses at its deadline.
+//// attempt, once; the job is delivered again, and its next delivery starts
+//// a fresh run.
+//// A request whose runs keep failing lapses at its deadline, or is given
+//// up once its tries are spent; one whose agent job ends for good is
+//// abandoned.
 
 import decisions
+import decisions/ending
 import decisions/fact
 import decisions/model
 import decisions/occurrence
@@ -29,6 +33,7 @@ import gleam/string
 import gleam/time/duration
 import grind/admin
 import grind/job
+import grind/testing
 import grind/worker
 import json/blueprint/codec
 import payout_desk/agent.{type Session, Session} as payout_agent
@@ -54,7 +59,7 @@ fn record(running: App, request: String) -> decisions.Record(domain.Payout) {
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
       app.payout_desk(running),
       _,
-      key: jobs.request_key(request),
+      key: support.payout_key(request),
     ))
   found
 }
@@ -255,9 +260,11 @@ fn changing_turns(
   }
 }
 
+/// Whether the delivery settled its try as failed because its call was
+/// not filed: the job is delivered again, without a counted attempt.
 fn failed(response: worker.Response(String, String)) -> Bool {
   case response {
-    worker.Failed(_) -> True
+    worker.Snoozed(reason:, ..) -> string.starts_with(reason, "not filed: ")
     _ -> False
   }
 }
@@ -266,14 +273,14 @@ fn failed(response: worker.Response(String, String)) -> Bool {
 /// reads the dispute twice while it changes between the model's turns, so
 /// it holds two contents for one read. Its call is not filed: the record
 /// keeps one failed attempt that names the read, also when two deliveries
-/// admit the same ended run at once, and the job fails. The next delivery
-/// counts the attempt, starts a fresh run with the deployed agent, whose
-/// read is declared, and files the payout.
+/// admit the same ended run at once, and the job is delivered again. The
+/// next delivery's try has the next number, so it starts a fresh run with
+/// the deployed agent, whose read is declared, and files the payout.
 ///
-/// A delivery that reads the record after another has recorded the attempt
+/// A delivery that takes its try after another has settled the failure
 /// is such a next delivery: it starts the fresh run and may file. So two
-/// deliveries only both fail on the call when both read the record before
-/// either writes it. The test holds every delivery at `before_admit`,
+/// deliveries only both fail on the call when both take the same try
+/// before either settles it. The test holds every delivery at `before_admit`,
 /// which is after its read of the record and its run and before its
 /// admitting transaction, and lets the two go once both are there.
 pub fn a_contradicted_call_is_a_failed_attempt_and_a_fresh_run_files_test() {
@@ -366,11 +373,10 @@ pub fn a_contradicted_call_is_a_failed_attempt_and_a_fresh_run_files_test() {
     )
   assert attempt.failure.cause == cause
   assert attempt.failure.reads == vocabulary.no_reads
-  assert attempt.trigger.kind == "tool_call"
-  assert string.contains(
-    attempt.trigger.id,
-    run.id_to_string(payout_agent.run_id("r-k2", 0)),
-  )
+  // A failed try's trigger is the expectation's, the request; the
+  // record's one attempt is the first try, whose number named its run
+  // (`payout_agent.run_id("r-k2", 0)`).
+  assert attempt.trigger == vocabulary.Trigger("request", "r-k2")
   assert pending.ended == None
   assert db.occurrence_of(running.db, "r-k2") == Ok(None)
   // The review shows the request as failing, with why.
@@ -387,9 +393,10 @@ pub fn a_contradicted_call_is_a_failed_attempt_and_a_fresh_run_files_test() {
     ]
 
   // The next delivery starts the request's second run, with the deployed
-  // agent, and files what it proposes. One after that finds it filed.
+  // agent, and files what it proposes. One after that finds it filed, and
+  // drives no run: it never reaches the admission.
   let assert [worker.Succeeded(id)] = delivered(1)
-  assert delivered(1) == [worker.Succeeded(id)]
+  assert jobs.propose(running.deps, running.db, "r-k2") == worker.Succeeded(id)
   let known = support.read(running, id)
   assert list.map(known.attempts, fn(a) { a.failure.cause }) == [cause]
   let assert RunAction(run: fresh, ..) = known.recommendation.explanation
@@ -474,11 +481,10 @@ pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_and_a_fresh_run_files_tes
   let known = support.read(running, id)
   let assert [attempt] = known.attempts
   let assert model.Undecodable(_) = attempt.failure.cause
-  assert attempt.trigger.kind == "tool_call"
-  assert string.contains(
-    attempt.trigger.id,
-    run.id_to_string(payout_agent.run_id("r-k4", 0)),
-  )
+  // A failed try's trigger is the expectation's, the request; the
+  // record's one attempt is the first try, whose number named its run
+  // (`payout_agent.run_id("r-k4", 0)`).
+  assert attempt.trigger == vocabulary.Trigger("request", "r-k4")
   let received = vocabulary.received(attempt.failure.reads)
   assert list.map(received, fn(ref) { ref.kind })
     == [domain.read_order, domain.read_dispute, domain.read_history]
@@ -491,16 +497,17 @@ pub fn a_call_that_is_not_a_payout_is_a_failed_attempt_and_a_fresh_run_files_tes
   let assert True = support.eventually(10_000, fn() { finished(running) != [] })
   let assert [agent_job] = finished(running)
   assert agent_job.state == job.Succeeded
-  assert agent_job.attempt == 2
+  // The failed try delivered the job again without a counted attempt.
+  assert agent_job.attempt == 1
 }
 
 /// Every run of a request's agent fails, and the request's payout is
-/// expected for a second and a half, which is before Grind has spent the
-/// job's attempts. Each failed run is an attempt on the record and a
-/// failed delivery; at the deadline the record lapses with its attempts and
-/// the seller is told nothing was paid. The job is still being retried, so
-/// its next delivery finds the record ended and completes it without
-/// another run. The review shows the request as lapsed.
+/// expected for a second and a half, which is before its tries are spent.
+/// Each failed run is an attempt on the record and a delivery again; at
+/// the deadline the record lapses with its attempts and the seller is told
+/// nothing was paid. The job is still being delivered, so its next
+/// delivery finds the record ended and completes it without another run.
+/// The review shows the request as lapsed.
 pub fn a_request_whose_runs_keep_failing_lapses_at_its_deadline_test() {
   use running <- support.with_app("lapses", fn(s) {
     app.Settings(
@@ -510,15 +517,16 @@ pub fn a_request_whose_runs_keep_failing_lapses_at_its_deadline_test() {
     )
   })
   requested(running, "r-k5", "O-7105")
-  let key = jobs.request_key("r-k5")
-  let assert Some(told) = support.told(running, key, 20_000)
+  let key = support.payout_key("r-k5")
+  let assert Some(told) =
+    support.told(running, decisions.key_to_string(key), 20_000)
   assert told.outcome == "expired"
   assert !told.from_agent
   assert told.message
     == "Dora, your request was not decided in time; nothing was paid."
 
   let assert decisions.NotBegun(pending) = record(running, "r-k5")
-  assert pending.ended == Some(vocabulary.DeadlinePassed)
+  assert pending.ended == Some(ending.DeadlinePassed)
   let assert [first, ..] = pending.attempts
   let assert model.Declined(_) = first.failure.cause
   assert db.occurrence_of(running.db, "r-k5") == Ok(None)
@@ -533,7 +541,7 @@ pub fn a_request_whose_runs_keep_failing_lapses_at_its_deadline_test() {
   assert lapsed.request == "r-k5"
   assert lapsed.attempts == list.length(pending.attempts)
   assert lapsed.last == Some(model.describe(first.failure.cause))
-  assert lapsed.ended == Some(vocabulary.DeadlinePassed)
+  assert lapsed.ended == Some(ending.DeadlinePassed)
   assert summary.coverage.lapsed_before == 1
   assert summary.coverage.still_expected == 0
 }
@@ -693,11 +701,10 @@ pub fn a_run_whose_reads_are_envelopes_is_a_failed_attempt_and_a_fresh_run_files
   let assert [attempt] = known.attempts
   let assert model.ReadFailed(read:, ..) = attempt.failure.cause
   assert read == domain.read_order
-  assert attempt.trigger.kind == "tool_call"
-  assert string.contains(
-    attempt.trigger.id,
-    run.id_to_string(payout_agent.run_id("r-k8", 0)),
-  )
+  // A failed try's trigger is the expectation's, the request; the
+  // record's one attempt is the first try, whose number named its run
+  // (`payout_agent.run_id("r-k8", 0)`).
+  assert attempt.trigger == vocabulary.Trigger("request", "r-k8")
   // The failed attempt holds the reads as the run recorded them.
   let before = vocabulary.received(attempt.failure.reads)
   assert list.map(before, fn(ref) { ref.kind })
@@ -720,45 +727,103 @@ pub fn a_run_whose_reads_are_envelopes_is_a_failed_attempt_and_a_fresh_run_files
   let assert True = support.eventually(10_000, fn() { finished(running) != [] })
   let assert [agent_job] = finished(running)
   assert agent_job.state == job.Succeeded
-  assert agent_job.attempt == 2
+  // The failed try delivered the job again without a counted attempt.
+  assert agent_job.attempt == 1
 }
 
-/// Every run of a request's agent fails, and the request's payout is
-/// expected for longer than Grind takes to spend the job's twenty
-/// attempts. The job then fails for good and nothing delivers it again;
-/// the record stays expected with its twenty failed attempts, and the
-/// review shows it failing. At the deadline the record still lapses,
-/// through its own wake-up, and the seller is told nothing was paid. The
-/// job stays failed.
-pub fn a_request_whose_job_is_spent_still_lapses_at_its_deadline_test() {
+/// Every run of a request's agent fails, and the request allows three
+/// tries, spent well before its deadline. Each failed run is an attempt on
+/// the record and a delivery again, which Grind does not count; the third
+/// failure gives the request up, with that failure. The seller is told at
+/// once, not at the deadline, that no payout could be proposed, and the job
+/// is done. The review shows the request as given up.
+pub fn a_request_whose_tries_are_spent_is_given_up_test() {
   use running <- support.with_app("spent", fn(s) {
-    app.Settings(..s, expected_for: duration.seconds(25), model_fault: fn() {
-      True
-    })
+    app.Settings(
+      ..s,
+      expected_for: duration.seconds(60),
+      tries: 3,
+      model_fault: fn() { True },
+    )
   })
   requested(running, "r-k9", "O-7109")
-  let key = jobs.request_key("r-k9")
-  let assert True = support.eventually(20_000, fn() { finished(running) != [] })
-  let assert [agent_job] = finished(running)
-  assert agent_job.state == job.BusinessFailed
-  assert agent_job.attempt == 20
+  let key = support.payout_key("r-k9")
+  let assert Some(told) =
+    support.told(running, decisions.key_to_string(key), 20_000)
+  assert told.outcome == "not_proposed"
+  assert !told.from_agent
+  assert told.message
+    == "Dora, we could not prepare a payout for your request; nothing was paid."
   let assert decisions.NotBegun(pending) = record(running, "r-k9")
-  assert list.length(pending.attempts) == 20
-  assert pending.ended == None
+  let assert [_, _, last] = pending.attempts
+  assert pending.ended == Some(ending.GaveUp(last.failure))
+  assert db.occurrence_of(running.db, "r-k9") == Ok(None)
+  let assert True = support.eventually(10_000, fn() { finished(running) != [] })
+  let assert [agent_job] = finished(running)
+  assert agent_job.state == job.Succeeded
+  assert agent_job.attempt == 1
+
   let assert Ok(records) =
     review.records(running.deps.pool, app.payout_desk(running))
-  let assert [failing] = review.summary(records).without_payout
-  assert failing.attempts == 20
-  assert failing.ended == None
-  assert db.told(running.db, key) == Ok(None)
+  let summary = review.summary(records)
+  let assert [given_up] = summary.without_payout
+  assert given_up.attempts == 3
+  assert given_up.ended == Some(ending.GaveUp(last.failure))
+  assert summary.coverage.gave_up_before == 1
+}
 
-  // The deadline ends it, with no delivery of the agent job.
-  let assert Some(told) = support.told(running, key, 30_000)
-  assert told.outcome == "expired"
-  let assert decisions.NotBegun(pending) = record(running, "r-k9")
-  assert pending.ended == Some(vocabulary.DeadlinePassed)
-  assert list.length(pending.attempts) == 20
-  let assert [agent_job] = finished(running)
-  assert agent_job.state == job.BusinessFailed
-  assert db.occurrence_of(running.db, "r-k9") == Ok(None)
+/// A request's agent job ends for good before its tries are spent: it has
+/// been delivered again as often as its snooze limit allows, and this
+/// delivery's run fails too. The delivery abandons the request's key, with
+/// why the job ended, and the job is discarded; the key does not wait for
+/// its deadline, and the seller is told at once that no payout could be
+/// proposed. The request was expected without a job, so only this delivery
+/// runs.
+pub fn a_request_whose_job_ends_for_good_is_abandoned_test() {
+  use running <- support.with_app("job_ends", fn(s) {
+    app.Settings(..s, model_fault: fn() { True })
+  })
+  let order = "O-7110"
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order:,
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let request = world.request("r-k10", order)
+  let assert Ok(db.Recorded) = db.put_request(running.db, request, world.fiona)
+  let key = support.payout_key(request.id)
+  let assert Ok(decisions.Open(_)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.expect(
+      app.payout_desk(running),
+      _,
+      key:,
+      expectation: decisions.expectation(
+        trigger: vocabulary.Trigger("request", request.id),
+        about: vocabulary.Subject("seller", request.seller),
+        recommend_by: decisions.Within(duration.hours(48)),
+        tries: running.deps.tries,
+      ),
+    ))
+
+  let at_the_limit =
+    testing.context(job_id: 1, attempt: 1)
+    |> testing.with_snooze_count(jobs.agent_snooze_limit)
+    |> testing.with_connection(running.db)
+  let assert Ok(worker.Discarded(reason)) =
+    testing.perform_with(jobs.agent_worker(running.deps), at_the_limit, "r-k10")
+  assert string.starts_with(reason, "delivered again 100 times")
+
+  let assert Some(told) =
+    support.told(running, decisions.key_to_string(key), 20_000)
+  assert told.outcome == "not_proposed"
+  assert told.message
+    == "Dora, we could not prepare a payout for your request; nothing was paid."
+  let assert decisions.NotBegun(pending) = record(running, "r-k10")
+  let assert [_] = pending.attempts
+  let assert Some(ending.Abandoned(why)) = pending.ended
+  assert string.contains(why, "the agent job ended: delivered again")
+  assert db.occurrence_of(running.db, "r-k10") == Ok(None)
 }
