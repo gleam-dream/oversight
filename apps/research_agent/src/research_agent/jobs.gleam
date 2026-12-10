@@ -349,13 +349,7 @@ fn follow(
     // stops.
     Ok(fabric.Interrupted(Nil)) ->
       case fabric.cancel(handle) {
-        Ok(run.Finished(run.Cancelled)) ->
-          Error(
-            Cancelled(fn() {
-              let _ = release(deps, handle)
-              Nil
-            }),
-          )
+        Ok(run.Finished(run.Cancelled)) -> Error(cancelled(deps, handle))
         _ -> next(handle)
       }
     Ok(fabric.Reached(run.Working)) -> next(handle)
@@ -376,16 +370,28 @@ fn follow(
       Error(Stopped(
         int.to_string(list.length(approvals)) <> " unexpected approvals",
       ))
+    // However the job learns that the run was cancelled (the cancel above
+    // may answer before the run has finished), the row records it first.
+    Ok(fabric.Reached(run.Finished(run.Cancelled))) ->
+      Error(cancelled(deps, handle))
     Ok(fabric.Reached(run.Finished(outcome))) -> {
       use Nil <- result.try(release(deps, handle))
       case outcome {
         run.Completed(answer) -> Ok(answer)
-        run.Cancelled -> Error(Cancelled(fn() { Nil }))
         other -> Error(Stopped(run.describe_outcome(other)))
       }
     }
     Error(e) -> Error(Stopped("await: " <> fabric.describe_error(e)))
   }
+}
+
+/// A cancelled run's ending: its release runs once, best-effort, after the
+/// row records the cancellation.
+fn cancelled(deps: Deps, handle: fabric.Run(Context, domain.Answer)) -> Ending {
+  Cancelled(fn() {
+    let _ = release(deps, handle)
+    Nil
+  })
 }
 
 /// Drops the Lua workspaces of an ended run: its drafting sub-agents' first,
