@@ -184,6 +184,7 @@
 #let fig-ledger() = cetz.canvas(length: 1cm, {
   import cetz.draw: *
   let entries = (
+    ("expected", "within 1h, 3 tries"),
     ("recommended", "80.00 by agent v3"),
     ("policy_applied", "v1: Ask finance"),
     ("opened", "by bia, seen 3"),
@@ -191,25 +192,27 @@
     ("released", "key release:…"),
     ("effected", "Performed(receipt)"),
   )
-  let statuses = ("Recommended", "Awaiting", "Awaiting", "Accepted", "Released", "Released")
-  let st-state = ("ok", "sup", "sup", "ghost", "heal", "heal")
+  let statuses = ("Pending", "Recommended", "Awaiting", "Awaiting", "Accepted", "Released", "Released")
+  let st-state = ("ghost", "ok", "sup", "sup", "ghost", "heal", "heal")
+  let dx = 1.57
+  let hw = 0.74
   for (i, (kind, detail)) in entries.enumerate() {
-    let x = 0.95 + i * 1.83
-    rect((x - 0.8, 1.05), (x + 0.8, 1.75), radius: 0.06, fill: paper, stroke: 0.6pt + navy)
-    circle((x - 0.8, 1.75), radius: 0.12, fill: navy, stroke: none)
-    content((x - 0.8, 1.75), tb(str(i + 1), size: 4.8pt, fill: paper))
+    let x = 0.8 + i * dx
+    rect((x - hw, 1.05), (x + hw, 1.75), radius: 0.06, fill: paper, stroke: 0.6pt + navy)
+    circle((x - hw, 1.75), radius: 0.12, fill: navy, stroke: none)
+    content((x - hw, 1.75), tb(str(i + 1), size: 4.8pt, fill: paper))
     content((x, 1.52), tm(kind, size: 4.8pt), anchor: "center")
     content((x, 1.25), ti(detail, size: 4.8pt), anchor: "center")
     // status after this entry
     let s = S(st-state.at(i))
-    rect((x - 0.72, 2.35), (x + 0.72, 2.75), radius: 0.2, fill: s.fill, stroke: stk(st-state.at(i), w: 0.5pt))
+    rect((x - 0.68, 2.35), (x + 0.68, 2.75), radius: 0.2, fill: s.fill, stroke: stk(st-state.at(i), w: 0.5pt))
     content((x, 2.55), tb(statuses.at(i), size: 4.8pt, fill: s.text))
     line((x, 1.78), (x, 2.32), stroke: 0.45pt + slate.lighten(20%), mark: arrow-mark(slate))
   }
   content((0.0, 3.05), tb("status = fold(entries)", size: 5.4pt, fill: navy), anchor: "west")
   content((5.75, 3.05), ti("each arrow is apply(occurrence, entry)", size: 4.8pt), anchor: "west")
   // as-known-at cut
-  let xc = 0.95 + 2.5 * 1.83
+  let xc = 0.8 + 3.5 * dx
   line((xc, 0.55), (xc, 3.2), stroke: (paint: crash, thickness: 0.7pt, dash: "dashed"))
   content((xc, 0.42), tb("as known at T", size: 5pt, fill: crash), anchor: "north")
   rect((0.12, 0.62), (xc - 0.06, 0.92), radius: 0.05, fill: crash-soft.lighten(30%), stroke: none)
@@ -270,8 +273,8 @@
   arr("rec.south", (3.8, 0.57), c: slate)
   arr((4.75, 4.18), (4.35, 0.57), c: slate)
   arr("held.south", "exp.east", c: slate)
-  L((1.95, 1.65), "deadline or", "east", slate)
-  L((1.95, 1.45), "superseding event", "east", slate)
+  L((1.95, 1.65), "deadline, supersession,", "east", slate)
+  L((1.95, 1.45), "abandon or give-up", "east", slate)
 })
 
 // ═════════════════════════════════════════════════════════════
@@ -511,7 +514,7 @@
     content(((x1 + x2) / 2, y), tm(body, size: 4.8pt, fill: s.text))
   }
   // Panel A
-  content((0.0, 4.45), tb("A · Without an expectation", size: 5.6pt, fill: crash), anchor: "west")
+  content((0.0, 4.45), tb("A · No expectation before the model runs", size: 5.6pt, fill: crash), anchor: "west")
   line((0.0, 2.75), (11.0, 2.75), stroke: 0.4pt + slate.lighten(30%), mark: arrow-mark(slate))
   txbar(0.05, 2.35, 4.0, "receive m1 · queue job", "ok")
   rect((2.4, 3.85), (8.0, 4.15), radius: 0.15, fill: mist, stroke: (paint: slate, thickness: 0.5pt, dash: "dashed"))
@@ -531,8 +534,8 @@
   content((5.2, 1.8), ti("the model works on m1 …", size: 4.8pt))
   txbar(3.2, 7.3, 1.2, "happened · supersedes m1 · expect(m2)", "sup")
   padlock((7.15, 0.83), c: navy)
-  txbar(8.1, 10.9, 1.8, "recommend_once(m1)", "heal")
-  content((9.5, 1.35), t("SupersededBefore: nothing written", size: 4.8pt, fill: heal))
+  txbar(8.1, 10.9, 1.8, "work(m1) settles", "heal")
+  content((9.5, 1.35), t("Ended(Superseded): nothing written", size: 4.8pt, fill: heal))
   content((9.5, 1.13), t("m2's draft is the one decided", size: 4.8pt, fill: heal))
   content((10.95, 0.65), t("time", size: 4.8pt, fill: slate), anchor: "east")
   content((5.5, 0.15), ti("the subject lock (a load of an id that holds no entries) orders two admissions about one subject", size: 4.8pt), anchor: "center")
@@ -610,7 +613,7 @@
   rect((0.0, 0.0), (5.2, 4.4), radius: 0.12, fill: navy-soft.lighten(55%), stroke: 0.8pt + navy)
   content((0.15, 4.2), tb("The application", size: 5.6pt, fill: navy), anchor: "west")
   bx("in", (1.35, 2.4), 2.3, 0.6, "Trigger handler", sub: "happened · expect, one tx")
-  bx("model", (3.95, 3.55), 2.0, 0.6, "Model worker", sub: "recommend_once", state: "sup")
+  bx("model", (3.95, 3.55), 2.0, 0.6, "Model worker", sub: "work", state: "sup")
   bx("ui", (1.35, 3.55), 2.3, 0.6, "Desk page / API", sub: "open card · decide")
   bx("fol", (3.95, 2.4), 2.0, 0.6, "Followers", sub: "tell · start next step")
   bx("tool", (2.6, 1.05), 4.6, 0.7, "Gated tools", sub: "guard · check · executor writes an instruction", state: "heal")
