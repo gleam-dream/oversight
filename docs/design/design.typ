@@ -80,7 +80,7 @@
       [Decisions core], [Decision points, occurrence records, desks and verdicts, policy as data, release at most once, card documents and learning], [JSON Blueprint], [Processes, delivery, pools and the LLM Wire and Relay joins],
       [decisions_otp], [In-memory process-safe store, supervised runtime, isolated model calls, parallel replay and hints], [Decisions core, Sinal], [Durable storage and the application's supervision tree],
       [decisions_postgres], [Decision storage over PostgreSQL, wake-up and settlement-notice workers, queue reads], [Decisions core, Grind, Sinal], [Pool ownership, policy storage and gated tools],
-      [decisions_fabric], [The reads a finished Fabric run's model received, their evidence and the recommendation that names the run], [Decisions core, Fabric, JSON Blueprint], [The agent and its read declarations, the admitting transaction, the evidence store and the signals],
+      [decisions_fabric], [The reads a finished Fabric run's model received, their evidence and the outcome of a try whose recommendation names the run], [Decisions core, Fabric, JSON Blueprint], [The agent and its read declarations, the admitting transaction, the evidence store and the signals],
     ))
     #points(
       [Each package repository owns its detailed layer. Oversight references those contracts without duplicating the package's state machines or glossary.],
