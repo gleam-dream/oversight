@@ -63,10 +63,12 @@ recommendation; both stand otherwise.
   tries than a later deployment configures. The payout agent job gets the
   request's tries plus 20 counted attempts (`outage_attempts`), fixed at
   admission: a run still working at the drive's deadline may spend one in
-  each try, and a store or Fabric outage still has twenty. Grind gives a job that fails or is discarded no
-  transaction of its own, so an abandon the desk refuses there is added to
-  the job's reason (and announced by the payout desk as `not_abandoned`),
-  and a key still open lapses at its deadline.
+  each try, and a store or Fabric outage still has twenty. Grind gives a
+  job that fails or is discarded no transaction of its own, so an abandon
+  the desk refuses there is added to the job's reason (and announced by
+  the payout desk as `not_abandoned`), and a key still open lapses at its
+  deadline. A key that was never expected has nothing to end, and its
+  refusal is neither added nor announced.
 - A late recommendation for a superseded key finds the key ended
   (`OnceEnded(Superseded)`) and writes nothing; `EndedBefore(cause)`
   replaces `SupersededBefore` and `DeadlinePassedBefore`.
