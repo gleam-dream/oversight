@@ -152,3 +152,16 @@ pub fn two_edits_at_once_run_one_after_the_other_test() {
   support.check(a)
   app.stop(a)
 }
+
+/// A post whose id holds U+0000 makes no key: intake refuses it, and
+/// nothing is kept, expected or classified for it.
+pub fn a_post_id_that_is_no_key_is_refused_test() {
+  let a = support.start(app.config())
+  let post = domain.Post(..scripted.post(52), id: "p\u{0000}52")
+  let assert Error(reason) = app.receive(a, post)
+  assert reason == "post p\u{0000}52 makes no key"
+  assert support.visibility(a, post) == Error(Nil)
+  assert support.check(a).occurrences == 0
+  assert store.backlog(app.store_of(a)).undelivered(1) == Ok([])
+  app.stop(a)
+}
