@@ -268,8 +268,9 @@ fn time_passes(a: App) -> Nil {
 }
 
 fn awaiting(s: store.Store, post: domain.Post) -> List(String) {
-  store.heads(s)
-  |> list.key_find(wiring.key(post))
+  wiring.key(post)
+  |> result.replace_error(Nil)
+  |> result.try(list.key_find(store.heads(s), _))
   |> result.map(fn(head: port.Head) { head.awaiting })
   |> result.unwrap([])
 }
@@ -314,12 +315,9 @@ fn edits_and_appeals(a: App) -> Nil {
     wiring.reading(s, wiring.visibility(_, appealed))
   let assert Ok(Nil) = intake.appeal(s, app.desk_of(a), appealed, intake.Upheld)
   let assert Ok(post) = wiring.reading(s, wiring.post(_, appealed))
+  let assert Ok(key) = wiring.key(post)
   let assert Ok(known) =
-    store.transaction(s, decisions.read(
-      app.desk_of(a),
-      _,
-      occurrence: wiring.key(post),
-    ))
+    store.transaction(s, decisions.read(app.desk_of(a), _, occurrence: key))
   say(
     "an appeal on "
     <> appealed
@@ -365,12 +363,13 @@ fn undo_window(a: App) -> Nil {
       fn() { app.all_settled_or_held(a, [taken_back, edited]) },
       within: 10_000,
     )
+  let assert Ok(key) = wiring.key(taken_back)
   let assert Ok(_) =
     store.transaction(s, fn(tx) {
       decisions.withdraw_as(
         app.desk_of(a),
         tx,
-        occurrence: wiring.key(taken_back),
+        occurrence: key,
         by: desk.senior("carla"),
       )
     })
@@ -396,10 +395,14 @@ fn undo_window(a: App) -> Nil {
 fn coverage_line(a: App) -> String {
   let c = app.coverage(a)
   "coverage: "
-  <> count(c.expected)
+  <> count(c.records)
   <> " triggers expected, "
+  <> count(c.recommended_in_time)
+  <> " recommended in time, "
   <> count(c.superseded_before)
   <> " superseded before a recommendation, "
+  <> count(c.gave_up_before)
+  <> " given up, "
   <> count(c.still_expected)
   <> " still expected"
 }
@@ -414,11 +417,17 @@ fn stale_card(a: App) -> Nil {
   let before = desk.snapshot(person(a, "ana"))
   let insult = scripted.post(20_490)
   let assert Ok(_) = app.receive(a, insult)
-  let key = wiring.key(insult)
+  let assert Ok(key) = wiring.key(insult)
   let assert True =
     app.wait_until(
       fn() {
-        case wiring.reading(s, store.get(_, wiring.claims, key)) {
+        case
+          wiring.reading(s, store.get(
+            _,
+            wiring.claims,
+            decisions.key_to_string(key),
+          ))
+        {
           Ok("ana") -> True
           _ -> False
         }

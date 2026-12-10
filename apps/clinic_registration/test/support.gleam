@@ -369,11 +369,10 @@ pub fn channel() -> access.ChannelSecret {
 /// Open a card over HTTP and return its ticket's `seen` with the document.
 pub fn open(
   env: Env,
-  occurrence: String,
+  occurrence: decisions.Key,
   as_validator: String,
 ) -> #(Int, String) {
-  let answer =
-    call(env, http.Post, "/cards/" <> occurrence <> "/open", as_validator, "")
+  let answer = call(env, http.Post, card(occurrence, "open"), as_validator, "")
   let assert 200 = answer.status
   let assert Ok(seen) =
     json.parse(answer.body, decode.at(["card", "seen"], decode.int))
@@ -383,7 +382,7 @@ pub fn open(
 /// Give a verdict over HTTP on the card shown at `seen`.
 pub fn verdict(
   env: Env,
-  occurrence: String,
+  occurrence: decisions.Key,
   as_validator: String,
   seen: Int,
   verdict: String,
@@ -391,10 +390,15 @@ pub fn verdict(
   call(
     env,
     http.Post,
-    "/cards/" <> occurrence <> "/verdict",
+    card(occurrence, "verdict"),
     as_validator,
     "{\"seen\":" <> int.to_string(seen) <> ",\"verdict\":" <> verdict <> "}",
   )
+}
+
+/// The path of a card route: `/cards/<occurrence>/<action>`.
+pub fn card(occurrence: decisions.Key, action: String) -> String {
+  "/cards/" <> decisions.key_to_string(occurrence) <> "/" <> action
 }
 
 /// A field of a JSON answer.

@@ -59,7 +59,8 @@ pub type Config {
     workers: Int,
     /// How long an idle runtime process waits before it looks again.
     poll: Duration,
-    /// How many failed attempts set a trigger aside.
+    /// How many crashed or refused deliveries set a trigger aside. A
+    /// failed model is not one: the point's tries end its key.
     attempts: Int,
     timing: models.Timing,
     faults: fn(Post, Int) -> Fault,
@@ -327,7 +328,11 @@ pub fn all_settled_or_held(app: App, posts: List(Post)) -> Bool {
   list.all(posts, fn(post) {
     case wiring.visibility(tx, post.id) {
       Ok(domain.Pending) | Error(Nil) ->
-        case list.key_find(heads, wiring.key(post)) {
+        case
+          wiring.key(post)
+          |> result.replace_error(Nil)
+          |> result.try(list.key_find(heads, _))
+        {
           Ok(head) -> head.status == port.Held
           Error(Nil) -> False
         }
@@ -337,7 +342,8 @@ pub fn all_settled_or_held(app: App, posts: List(Post)) -> Bool {
 }
 
 /// How triggers fared before a recommendation, over every record of the
-/// point: expected, superseded before a recommendation, still expected.
+/// point: recommended in time, superseded, lapsed, abandoned or given up
+/// before a recommendation, still expected.
 pub fn coverage(app: App) -> learning.Coverage {
   let s = store_of(app)
   records(s, None, [])
@@ -351,8 +357,8 @@ pub fn coverage(app: App) -> learning.Coverage {
 fn records(
   s: Store,
   after: option.Option(store.Cursor),
-  so_far: List(String),
-) -> List(String) {
+  so_far: List(decisions.Key),
+) -> List(decisions.Key) {
   let page = store.occurrences_of(s, point.name, after:, limit: 1000)
   let so_far = list.append(so_far, page.ids)
   case page.next {

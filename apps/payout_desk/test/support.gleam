@@ -6,8 +6,9 @@ import decisions
 import decisions/fact
 import decisions/model
 import decisions/occurrence.{type Occurrence}
+import decisions/tries
 import decisions/vocabulary.{
-  type Recommender, Manifest, ParentRun, Recommendation, RunAction, Subject,
+  type Recommender, FromRun, Manifest, Recommendation, RunAction, Subject,
   Trigger,
 }
 import decisions_postgres
@@ -116,9 +117,21 @@ pub fn read(running: App, id: String) -> Occurrence(Payout) {
     decisions_postgres.transaction(running.deps.pool, decisions.read(
       app.payout_desk(running),
       _,
-      occurrence: id,
+      occurrence: key(id),
     ))
   known
+}
+
+/// The record key `id` is: an occurrence id the application gave.
+pub fn key(id: String) -> decisions.Key {
+  let assert Ok(key) = decisions.key(id)
+  key
+}
+
+/// The key of `request`'s payout record (`jobs.request_key`).
+pub fn payout_key(request: String) -> decisions.Key {
+  let assert Ok(key) = jobs.request_key(request)
+  key
 }
 
 /// Wait until the occurrence's status is `name`.
@@ -217,7 +230,7 @@ pub fn decide(
       decisions.open(
         app.payout_desk(running),
         tx,
-        occurrence: id,
+        occurrence: key(id),
         by: validator,
         latest: fn(ref) { ref.revision },
       )
@@ -239,7 +252,7 @@ pub fn open(
       decisions.open(
         app.payout_desk(running),
         _,
-        occurrence: id,
+        occurrence: key(id),
         by: validator,
         latest: fn(ref) { ref.revision },
       ),
@@ -279,8 +292,8 @@ pub fn corrected(amount: Int) -> fn(Payout) -> vocabulary.Verdict(Payout) {
 /// File `output` for `request` as the application did before the reads
 /// were derived from the run, recommended by `by`: each read captured as
 /// evidence under its tool's name and the bare id it was asked about, the
-/// recommendation reporting those references, and the handed-over call as
-/// its trigger and explanation. No agent runs, and `output` is written as
+/// recommendation reporting those references, the request as its trigger
+/// and the handed-over call as its explanation. No agent runs, and `output` is written as
 /// given, as a proposal that named its own seller and order was. Returns
 /// the occurrence.
 pub fn filed_before(
@@ -319,8 +332,6 @@ pub fn filed_before(
   let #(ref, _) = db.request_document(request)
   let proposal =
     decisions.proposal(
-      trigger: Trigger("tool_call", run.action_ref_to_string(action)),
-      about: Subject("seller", request.seller),
       context: Manifest(refs: [ref], renderer: "payout-1"),
       recommending: Recommendation(
         output:,
@@ -337,29 +348,33 @@ pub fn filed_before(
       ),
     )
     |> decisions.asked_by(world.fiona)
-    |> decisions.hanging_from(ParentRun(run.id_to_string(action.run)))
-  let key = jobs.request_key(request.id)
+    |> decisions.hanging_from(FromRun(run.id_to_string(action.run)))
+  let expectation =
+    decisions.expectation(
+      trigger: Trigger("request", request.id),
+      about: Subject("seller", request.seller),
+      recommend_by: decisions.Within(duration.hours(48)),
+      tries: tries.one,
+    )
   let assert Ok(known) =
     decisions_postgres.transaction_with(running.deps.pool, fn(tx) {
-      use Nil <- result.try(
-        decisions.expect(
+      use known <- result.try(
+        decisions.recommend_once(
           app.payout_desk(running),
           tx,
-          key:,
-          trigger: Trigger("request", request.id),
-          about: Subject("seller", request.seller),
+          key: payout_key(request.id),
+          expectation:,
+          proposal:,
         )
+        |> result.try(decisions.once_occurrence)
         |> decisions_postgres.desk,
       )
-      use known <- result.try(
-        decisions.recommend_once(app.payout_desk(running), tx, key:, proposal:)
-        |> decisions_postgres.desk,
-      )
-      db.admitted(decisions_postgres.connection(tx), request.id, known.id)
-      |> result.replace(known)
+      let id = decisions.key_to_string(known.id)
+      db.admitted(decisions_postgres.connection(tx), request.id, id)
+      |> result.replace(id)
       |> result.map_error(decisions_postgres.Own)
     })
-  known.id
+  known
 }
 
 /// `amount` as an amount to pay; it is more than zero.

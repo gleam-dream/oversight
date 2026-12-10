@@ -1,7 +1,8 @@
 //// The trigger is delivered at least once, and admission is by key: a
 //// message delivered twice at once admits one message, one job and one
 //// registration; two deliveries of the registration job make one
-//// occurrence; a newer message from the same contact supersedes the
+//// occurrence, and a redelivery after the recommendation reports it
+//// no second time; a newer message from the same contact supersedes the
 //// waiting recommendation.
 
 import clinic_registration/app
@@ -13,9 +14,11 @@ import clinic_registration/scripted
 import clinic_registration/store
 import clinic_registration/telemetry
 import decisions
+import decisions/ending.{Superseded}
+import decisions/key
 import decisions/learning
 import decisions/occurrence
-import decisions/vocabulary.{ModelCall, Recommendation, RuleFired, Superseded}
+import decisions/vocabulary.{ModelCall, Recommendation, RuleFired}
 import decisions_postgres
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -25,6 +28,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import grind/testing
 import grind/worker
 import support
 
@@ -70,8 +74,16 @@ pub fn two_deliveries_of_the_registration_job_make_one_occurrence_test() {
     scripted.Answer(support.ana_answer(phone)),
   ])
   let message = support.message(phone, "Ana", support.ana_says)
-  // The message is kept without its job, so only these two deliveries run.
+  // The message is kept and expected without its job, so only these two
+  // deliveries run.
   let assert Ok(True) = store.insert_message(env.app.db, message)
+  let assert Ok(decisions.Open(_)) =
+    decisions_postgres.refusing(env.app.pool, decisions.expect(
+      env.app.desk,
+      _,
+      key: domain.key(message.id),
+      expectation: jobs.expectation(env.app.env, message),
+    ))
 
   let outcomes =
     support.race(2, fn(_) { jobs.register(env.app.env, env.app.db, message.id) })
@@ -86,6 +98,58 @@ pub fn two_deliveries_of_the_registration_job_make_one_occurrence_test() {
   assert occurrence.status_name(known.status) == "awaiting"
   // Both deliveries may have asked the model; the record keeps one answer.
   assert scripted.llm_calls(env.services, phone) <= 2
+}
+
+pub fn a_redelivery_after_the_recommendation_reports_nothing_again_test() {
+  use env <- support.with_app(fn(config) { config })
+  let phone = support.phone()
+  scripted.script(env.services, phone, [
+    scripted.Answer(support.ana_answer(phone)),
+  ])
+  let message = support.message(phone, "Ana", support.ana_says)
+  let waiting = support.arrive(env, message)
+  let reported = fn() {
+    telemetry.mentioning(
+      env.app.collector,
+      "recommended " <> decisions.key_to_string(waiting.id),
+    )
+    |> list.length
+  }
+  assert support.eventually(5000, fn() { reported() == 1 })
+
+  // The job delivered again, as after its lease expired: the key is
+  // recommended, so nothing runs and nothing is reported again.
+  assert jobs.register(env.app.env, env.app.db, message.id)
+    == worker.Succeeded("awaiting")
+  process.sleep(100)
+  assert reported() == 1
+  assert scripted.llm_calls(env.services, phone) == 1
+}
+
+/// A register job whose message is not kept is discarded, and the
+/// message's key is abandoned with it: the expectation ends now, rather
+/// than at `recommend_within`.
+pub fn a_discarded_register_job_abandons_its_key_test() {
+  use env <- support.with_app(fn(config) { config })
+  let message = support.message(support.phone(), "Ana", support.ana_says)
+  let assert Ok(decisions.Open(_)) =
+    decisions_postgres.refusing(env.app.pool, decisions.expect(
+      env.app.desk,
+      _,
+      key: domain.key(message.id),
+      expectation: jobs.expectation(env.app.env, message),
+    ))
+
+  let assert Ok(worker.Discarded(_)) =
+    testing.perform_with(
+      jobs.register_worker(env.app.env),
+      testing.context(job_id: 1, attempt: 1)
+        |> testing.with_connection(env.app.db),
+      message.id,
+    )
+  let assert Error(decisions.EndedBefore(ending.Abandoned(why))) =
+    support.read(env, message.id)
+  assert string.contains(why, "the register job ended: no message")
 }
 
 pub fn a_newer_message_supersedes_the_waiting_recommendation_test() {
@@ -129,7 +193,7 @@ pub fn a_message_id_too_long_for_a_key_is_bounded_test() {
       id: long_id,
     )
   let known = support.arrive(env, message)
-  assert string.byte_size(known.id) < 255
+  assert string.byte_size(decisions.key_to_string(known.id)) < 255
   assert known.id == domain.key(long_id)
 }
 
@@ -159,12 +223,13 @@ pub fn an_older_model_call_finishing_late_leaves_no_waiting_card_test() {
   let #(first, second) = overtaken(env)
   let next = support.await_status(env, second.id, "awaiting")
 
-  // The first message's model answers after the second arrived: the
-  // record refuses its recommendation, and only the second card waits.
+  // The first message's model answers after the second arrived: its try
+  // settles on a key that ended superseded, nothing is recommended, and
+  // only the second card waits.
   process.sleep(1800)
   assert telemetry.mentioning(
       env.app.collector,
-      "recommended " <> domain.key(first.id),
+      "recommended " <> decisions.key_to_string(domain.key(first.id)),
     )
     == []
   let assert Ok(decisions.NotBegun(pending)) =
@@ -178,7 +243,7 @@ pub fn an_older_model_call_finishing_late_leaves_no_waiting_card_test() {
     support.call(env, http.Get, "/queue", support.felipe, "").body
     |> support.field(
       ["cards"],
-      decode.list(decode.at(["occurrence"], decode.string)),
+      decode.list(decode.at(["occurrence"], key.decoder())),
     )
   assert cards == [next.id]
   // The operator's coverage: two messages expected, one superseded before
@@ -186,14 +251,17 @@ pub fn an_older_model_call_finishing_late_leaves_no_waiting_card_test() {
   let assert Ok(coverage) = evaluation.coverage(env.app.pool, env.app.desk)
   assert coverage
     == learning.Coverage(
-      expected: 2,
+      records: 2,
+      recommended_in_time: 1,
       superseded_before: 1,
       lapsed_before: 0,
       still_expected: 0,
+      abandoned_before: 0,
+      gave_up_before: 0,
     )
 }
 
-pub fn a_late_recommendation_is_refused_and_writes_nothing_test() {
+pub fn a_late_recommendation_finds_the_key_ended_and_writes_nothing_test() {
   use env <- support.with_app(fn(config) { config })
   let #(first, _) = overtaken(env)
   let key = domain.key(first.id)
@@ -209,9 +277,8 @@ pub fn a_late_recommendation_is_refused_and_writes_nothing_test() {
       env.app.desk,
       _,
       key:,
+      expectation: jobs.expectation(env.app.env, first),
       proposal: decisions.proposal(
-        trigger: domain.trigger(first.id),
-        about: domain.subject(first.contact),
         context: llm.manifest(first),
         recommending: Recommendation(
           output: domain.registration_of(
@@ -225,9 +292,7 @@ pub fn a_late_recommendation_is_refused_and_writes_nothing_test() {
         ),
       ),
     ))
-  let assert Error(decisions_postgres.Refused(decisions.SupersededBefore(
-    event: "newer_message",
-  ))) = late
+  assert late == Ok(decisions.OnceEnded(Superseded(event: "newer_message")))
   let assert Ok(after) =
     decisions_postgres.refusing(env.app.pool, decisions.read_record(
       env.app.desk,
@@ -247,7 +312,8 @@ pub fn a_notice_for_a_record_superseded_before_it_began_ends_delivered_test() {
       follow(tx, domain.key(first.id))
       |> result.map_error(decisions_postgres.Own)
     })
-  let assert decisions.DeskRefused(decisions.SupersededBefore(..)) = failure
+  let assert decisions.DeskRefused(decisions.EndedBefore(Superseded(..))) =
+    failure
   // A dropped notice: delivered, nothing follows.
   assert decisions.handling(failure) == decisions.Drop
 }

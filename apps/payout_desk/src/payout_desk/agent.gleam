@@ -249,7 +249,8 @@ pub fn build(
 
 /// The run of one attempt at a request: a redelivered request finds its
 /// run, and a request whose earlier run failed (`attempt` failed attempts
-/// on its record) starts a fresh one, since a failed run cannot continue.
+/// on its record, so its try is numbered `attempt + 1`) starts a fresh
+/// one, since a failed run cannot continue.
 ///
 /// `run.id_from_parts` joins its parts with `-` and does not keep them
 /// apart, and a request id is free text, so each shape has its own prefix
@@ -465,6 +466,9 @@ fn told(name: String, truth: Truth) -> String {
       name <> ", finance did not approve the payout: " <> reason <> "."
     domain.Expired ->
       name <> ", your request was not decided in time, so nothing was paid."
+    domain.NotProposed ->
+      name
+      <> ", I could not prepare a payout for your request, so nothing was paid."
     domain.Superseded(..) ->
       name
       <> ", your payout was stopped because your account is under review; nothing was paid."

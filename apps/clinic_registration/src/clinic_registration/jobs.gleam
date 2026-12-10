@@ -1,15 +1,19 @@
 //// The work that runs outside a request, as Grind jobs.
 ////
 //// - `admit` keeps an inbound message, supersedes what the contact's earlier
-////   messages started, records that this message expects a registration
-////   (`decisions.expect`), and admits a `clinic.register` job, all in one
-////   transaction. A redelivered message admits nothing.
-//// - `clinic.register` runs the model outside any transaction, with a
-////   deadline, and recommends under the message's key, or records the
-////   failed attempt (pointing at the provider exchange when there was one)
-////   and lets Grind retry (`decisions_otp/isolated.recommend`). A newer
-////   message that superseded the key in between makes the record refuse
-////   both, and the job ends done.
+////   messages started, and admits the message's trigger
+////   (`decisions.admit`): it expects a registration by `recommend_within`
+////   from now, within `tries` model tries, and admits a `clinic.register`
+////   job, all in one transaction. A redelivered message admits nothing.
+//// - `clinic.register` is one delivery (`decisions.work`): the record gives
+////   the next try, the model runs outside any transaction, with a deadline
+////   (`decisions_otp/isolated.try`), and the try is settled: the
+////   recommendation, or the failed attempt (pointing at the provider
+////   exchange when there was one). A failure with tries left snoozes the
+////   job without counting it; the last try, or a failure another run
+////   cannot change, gives up and ends the expectation. A newer message that
+////   superseded the key in between, or the passing of `recommend_within`,
+////   ends the expectation instead, and the job ends done.
 //// - The settlement follower admits a `clinic.confirm` job for a released
 ////   registration, in the transaction that delivers the settlement notice.
 //// - `clinic.confirm` sends Ana her confirmation under the release key and
@@ -24,13 +28,18 @@ import clinic_registration/llm
 import clinic_registration/messaging.{type Messaging}
 import clinic_registration/store
 import clinic_registration/telemetry
-import decisions.{type Desk, type Ordinary, type Refusal}
+import decisions.{
+  type Desk, type Expectation, type Key, type Ordinary, type Refusal, type Tries,
+}
+import decisions/ending
+import decisions/key
 import decisions/model
 import decisions/occurrence
 import decisions/vocabulary.{NotPerformed, Performed, Ref, Uncertain}
 import decisions_otp/isolated
 import decisions_postgres
 import gleam/dynamic/decode
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -38,6 +47,7 @@ import gleam/result
 import gleam/string
 import gleam/time/duration.{type Duration}
 import grind
+import grind/abandoned
 import grind/job
 import grind/worker.{type Worker}
 import http_gun
@@ -59,10 +69,13 @@ pub type Env {
     provider: llm.Provider,
     llm_client: http_gun.Client,
     messaging: Messaging,
-    /// The wait before a failed model attempt is tried again.
+    /// The wait before a failed model try is tried again.
     retry_after: Duration,
-    /// How many model attempts one message gets.
-    max_attempts: Int,
+    /// How many model tries one message gets.
+    tries: Tries,
+    /// How long after its arrival a message may still be registered by the
+    /// model. Past it the expectation lapses, whatever tries are left.
+    recommend_within: Duration,
     /// The wait before an uncertain confirmation is looked up.
     reconcile_after: Duration,
     /// Runs after the model answered and before the recommendation's
@@ -88,7 +101,7 @@ pub type Admission {
   /// released (waiting, held, or still expected) are superseded (their ids
   /// are listed), its own registration is expected, and a registration job
   /// is admitted.
-  Admitted(superseded: List(String))
+  Admitted(superseded: List(Key))
   /// The channel delivered this message before; nothing changed.
   Duplicate
 }
@@ -97,14 +110,14 @@ pub type Admission {
 /// is its key, and the job's id is derived from it.
 ///
 /// One transaction supersedes what the contact's earlier messages started
-/// (`happened`), keeps the message, records that a recommendation is
-/// expected for it (`expect`, after `happened`, so a message does not
-/// supersede its own), and admits the job. A model call for an older
-/// message that finishes later is then refused by the record
-/// (`SupersededBefore`) and writes nothing. The library serialises
-/// admissions about one contact: `happened` takes its lock on the contact
-/// first. Keeping the message after that lock makes the message kept
-/// second the one admitted second, so its conversation holds the first.
+/// (`happened`), keeps the message, and admits its trigger (`admit`, after
+/// `happened`, so a message does not supersede its own): the expectation
+/// and the job. A model call for an older message that finishes later
+/// settles on a key that ended `Superseded`, and nothing is recommended.
+/// The library serialises admissions about one contact: `happened` takes
+/// its lock on the contact first. Keeping the message after that lock
+/// makes the message kept second the one admitted second, so its
+/// conversation holds the first.
 /// A redelivered message rolls the transaction back, supersession
 /// included, and admits nothing.
 pub fn admit(
@@ -136,33 +149,38 @@ pub fn admit(
         True -> Ok(Nil)
         False -> Error(decisions_postgres.Own(Redelivered))
       })
-      use Nil <- result.try(
-        decisions.expect(
+      let key = domain.key(message.id)
+      // The message is new, so is its key: `admit` expects it and admits
+      // the job.
+      use _standing <- result.try(
+        decisions.admit(
           env.desk,
           tx,
-          key: domain.key(message.id),
-          trigger: domain.trigger(message.id),
-          about: domain.subject(message.contact),
-        )
-        |> result.map_error(not_admitted),
-      )
-      use _ <- result.try(
-        grind.submit_in(
-          env.jobs,
-          decisions_postgres.connection(tx),
-          job.new(register, message.id)
-            // Keys built from the channel's id are bounded
-            // (`domain.bounded`): the store refuses an occurrence id over
-            // 255 bytes.
-            |> job.with_id("register:" <> domain.bounded(message.id))
-            |> job.with_correlation(
-              correlation.from_key(domain.key(message.id)),
-            ),
+          key:,
+          expectation: expectation(env, message),
+          enqueue: fn() {
+            grind.submit_in(
+              env.jobs,
+              decisions_postgres.connection(tx),
+              job.new(register, message.id)
+                // Keys built from the channel's id are bounded
+                // (`domain.bounded`), and so is the job's id.
+                |> job.with_id("register:" <> domain.bounded(message.id))
+                |> job.with_correlation(
+                  correlation.from_key(decisions.key_to_string(key)),
+                ),
+            )
+            |> result.replace(Nil)
+          },
         )
         |> result.map_error(fn(error) {
-          decisions_postgres.Own(
-            NotAdmitted(grind.describe_submit_error(error)),
-          )
+          case error {
+            decisions.AdmitRefused(refusal) -> not_admitted(refusal)
+            decisions.EnqueueFailed(error) ->
+              decisions_postgres.Own(
+                NotAdmitted(grind.describe_submit_error(error)),
+              )
+          }
         }),
       )
       Ok(
@@ -193,13 +211,29 @@ pub fn admit(
   })
 }
 
+/// What a message expects: a registration of its contact, by
+/// `recommend_within` from its admission, within the message's tries.
+pub fn expectation(env: Env, message: Inbound) -> Expectation {
+  decisions.expectation(
+    trigger: domain.trigger(message.id),
+    about: domain.subject(message.contact),
+    recommend_by: decisions.Within(env.recommend_within),
+    tries: env.tries,
+  )
+}
+
 // -- Registration ----------------------------------------------------------------
 
 fn text_codec() -> worker.Codec(String) {
   worker.codec(worker.infallible(json.string), decode.string)
 }
 
-/// The registration worker: input is the message id.
+/// The registration worker: input is the message id. The message's key
+/// ends with the job: a delivery that ends the job for good (its last
+/// counted attempt, or discarded) abandons the key with the reason, and so
+/// does Grind's settlement, in its own transaction, of a job whose lease
+/// expiries used its replays up. The expectation ends now, and the message
+/// leaves `GET /pending`, instead of waiting for `recommend_within`.
 pub fn register_worker(env: Env) -> Worker(String, String, String) {
   worker.responding(
     "clinic.register",
@@ -207,52 +241,176 @@ pub fn register_worker(env: Env) -> Worker(String, String, String) {
     output: text_codec(),
     handle: fn(context, message_id) {
       register(env, worker.connection(context), message_id)
+      |> ending_the_key(env, context, message_id, _)
     },
   )
   |> worker.with_queue(queue)
   |> worker.with_error_codec(text_codec())
-  |> worker.with_max_attempts(env.max_attempts)
+  // A failed try snoozes the job; the expectation's tries end the key, so
+  // the job's own attempts count only refusals worth backing off from. The
+  // last try's failure ends the key instead of snoozing, and a message has
+  // at most `max_tries`, so the job never reaches this limit, even for a
+  // message admitted with more tries than are configured now.
+  |> worker.with_max_snoozes(max_tries)
+  |> worker.with_max_attempts(refusal_attempts)
   |> worker.with_retry_policy(fn(_, _) { worker.RetryAfter(env.retry_after) })
   // The handler is idempotent by its key: an attempt cut short is run again.
   |> worker.with_abandonment(worker.ReplayAfterLeaseExpiry(5))
+  |> decisions_postgres.with_settlement(fn(tx, job) {
+    let reason =
+      "abandoned after "
+      <> int.to_string(abandoned.replays(job))
+      <> " replays: each delivery died with its node or outlived its lease"
+    case abandon(env, tx, abandoned.input(job), reason) {
+      Error(decisions.StoreFailed(_) as refusal) ->
+        Error(decisions.describe(refusal))
+      _ -> Ok(worker.ConfirmFailure(reason))
+    }
+  })
 }
 
-/// One delivery of the registration job, outside any transaction until the
-/// model has answered.
+/// The register job's answer, with the message's key abandoned first when
+/// the answer ends the job for good. Grind offers no transaction of its
+/// own for a job that fails or is discarded, so an abandon the desk
+/// refuses is added to the job's reason; a key still open then lapses at
+/// `recommend_within`.
+fn ending_the_key(
+  env: Env,
+  job: worker.Context,
+  message_id: String,
+  response: worker.Response(String, String),
+) -> worker.Response(String, String) {
+  let ended = fn(reason) {
+    case
+      decisions_postgres.refusing(env.pool, abandon(env, _, message_id, reason))
+    {
+      // A key never expected has nothing to end.
+      Ok(Nil) | Error(decisions.NotExpected) -> reason
+      Error(refusal) ->
+        reason <> "; the key was not abandoned: " <> decisions.describe(refusal)
+    }
+  }
+  case response {
+    worker.Failed(reason) ->
+      case worker.attempt(job) >= worker.max_attempts(job) {
+        True -> worker.Failed(ended(reason))
+        False -> response
+      }
+    worker.Discarded(reason) -> worker.Discarded(ended(reason))
+    worker.Cancelled(reason) -> worker.Cancelled(ended(reason))
+    worker.Succeeded(_) | worker.Snoozed(..) | worker.Uncertain(_) -> response
+  }
+}
+
+/// Abandon the message's key, in `tx`, with why its register job ended. A
+/// key no longer open is left as it is.
+fn abandon(
+  env: Env,
+  tx: decisions_postgres.Tx,
+  message_id: String,
+  reason: String,
+) -> Result(Nil, Refusal) {
+  decisions.abandon(
+    env.desk,
+    tx,
+    key: domain.key(message_id),
+    reason: "the register job ended: " <> reason,
+  )
+  |> result.replace(Nil)
+}
+
+/// The most tries a message may have (`app.Config.tries`): the register
+/// job's snooze limit.
+pub const max_tries = 100
+
+/// How many deliveries of the registration job a refusal that may pass
+/// (contention, an unavailable store) gets.
+const refusal_attempts = 5
+
+/// One delivery of the registration job: the record says whether there
+/// is a try to make and which, so a delivery after the recommendation or
+/// after the expectation ended runs nothing; the model runs outside any
+/// transaction, with a deadline. The try is taken and settled apart (what
+/// `decisions.work` does) so that only the delivery whose try recommended
+/// reports the recommendation, and a redelivery of a recommended key does
+/// not report it again.
 pub fn register(
   env: Env,
   db: pog.Connection,
   message_id: String,
 ) -> worker.Response(String, String) {
-  let key = domain.key(message_id)
   case store.message(db, message_id) {
     Error(error) -> worker.Failed(store.describe(error))
     Ok(None) -> worker.Discarded("no message " <> message_id)
-    Ok(Some(message)) ->
-      // A delivery after the recommendation, or after the record ended
-      // before it began, has nothing to do; the record says which.
-      case
-        decisions_postgres.refusing(env.pool, decisions.read_record(
-          env.desk,
-          _,
-          key:,
-        ))
-      {
-        Ok(decisions.Begun(_)) ->
-          worker.Succeeded("recommended by an earlier delivery")
-        Ok(decisions.NotBegun(occurrence.Pending(
-          ended: Some(vocabulary.Superseded(_)),
-          ..,
-        ))) -> worker.Succeeded("a newer message superseded it")
-        // No message is expected with a deadline of its own today.
-        Ok(decisions.NotBegun(occurrence.Pending(
-          ended: Some(vocabulary.DeadlinePassed),
-          ..,
-        ))) -> worker.Succeeded("its deadline passed before a recommendation")
-        Ok(decisions.NotBegun(_)) | Error(decisions.UnknownOccurrence) ->
-          attempt(env, db, message, key)
-        Error(refusal) -> refused(refusal)
+    Ok(Some(message)) -> {
+      let in = fn(body) { decisions_postgres.refusing(env.pool, body) }
+      case in(decisions.attempt(env.desk, _, key: domain.key(message_id))) {
+        Ok(decisions.Open(taken)) -> {
+          let outcome = try(env, db, message)(taken)
+          let settled =
+            in(decisions.settle(env.desk, _, attempt: taken, with: outcome))
+          case settled, outcome {
+            Ok(decisions.Recommended(known)), decisions.Recommend(_) ->
+              telemetry.emit(
+                telemetry.recommended(),
+                telemetry.Recommended(
+                  occurrence: decisions.key_to_string(known.id),
+                  status: occurrence.status_name(known.status),
+                  policy_version: option.unwrap(known.policy_version, 0),
+                ),
+              )
+            // Reported once settled, so whether another try follows is
+            // what the record says, under the tries the message was
+            // admitted with.
+            Ok(standing), decisions.Failed(failure)
+            | Ok(standing), decisions.GaveUp(failure)
+            ->
+              telemetry.emit(
+                telemetry.attempt_failed(),
+                telemetry.AttemptFailed(
+                  occurrence: decisions.key_to_string(decisions.attempt_key(
+                    taken,
+                  )),
+                  failure: model.describe(failure.cause),
+                  attempts: decisions.attempt_number(taken),
+                  retry: case standing {
+                    decisions.Open(_) -> True
+                    decisions.Recommended(_) | decisions.Ended(_) -> False
+                  },
+                ),
+              )
+            _, _ -> Nil
+          }
+          registered(env, settled)
+        }
+        standing -> registered(env, standing)
       }
+    }
+  }
+}
+
+/// Where the key stands after a delivery, as the job's answer.
+fn registered(
+  env: Env,
+  standing: Result(decisions.Standing(Registration), Refusal),
+) -> worker.Response(String, String) {
+  case standing {
+    Ok(decisions.Recommended(known)) ->
+      worker.Succeeded(occurrence.status_name(known.status))
+    // Superseded by a newer message, lapsed, or given up: nothing is
+    // left to try.
+    Ok(decisions.Ended(cause)) ->
+      worker.Succeeded("ended: " <> ending.describe(cause))
+    // The try failed and the record holds its failure; the next is
+    // open. Not counted against the job: the tries end the key.
+    Ok(decisions.Open(next)) ->
+      worker.Snoozed(
+        after: env.retry_after,
+        reason: "try "
+          <> int.to_string(decisions.attempt_number(next))
+          <> " is open",
+      )
+    Error(refusal) -> refused(refusal)
   }
 }
 
@@ -284,12 +442,15 @@ fn model_heap() -> isolated.HeapLimit {
   heap
 }
 
-fn attempt(
+/// One try of the model, `isolated.try` with the clinic's model. A
+/// failure gives up at once when another run of the same call could not
+/// answer differently; otherwise it uses one of the message's tries, and
+/// the last ends them. `register` reports a failure once it is settled.
+fn try(
   env: Env,
   db: pog.Connection,
   message: Inbound,
-  key: String,
-) -> worker.Response(String, String) {
+) -> fn(decisions.Attempt) -> decisions.Outcome(Registration) {
   let chosen =
     llm.live(env.configuration, env.provider, env.llm_client, llm.capture(db))
     |> isolated.model(
@@ -297,61 +458,22 @@ fn attempt(
       heap: model_heap(),
     )
     |> after_answer(env.after_model, message.id)
-  let attempted =
-    isolated.recommend(
-      env.desk,
-      in: decisions_postgres.refusing(env.pool, _),
-      request: isolated.Request(
-        source: "clinic_registration",
-        key:,
-        trigger: domain.trigger(message.id),
-        about: domain.subject(message.contact),
-        context: llm.manifest(message),
-        sources: llm.sources(db),
-      ),
+  let tried =
+    isolated.try(
+      source: "clinic_registration",
+      context: llm.manifest(message),
+      sources: llm.sources(db),
       model: chosen,
     )
-  case attempted {
-    Ok(isolated.Recommended(known)) -> {
-      telemetry.emit(
-        telemetry.recommended(),
-        telemetry.Recommended(
-          occurrence: known.id,
-          status: occurrence.status_name(known.status),
-          policy_version: option.unwrap(known.policy_version, 0),
-        ),
-      )
-      worker.Succeeded(occurrence.status_name(known.status))
+  fn(attempt) {
+    case tried(attempt) {
+      decisions.Failed(failure) ->
+        case model.repeat_may_differ(failure.cause) {
+          True -> decisions.Failed(failure)
+          False -> decisions.GaveUp(failure)
+        }
+      outcome -> outcome
     }
-    // A newer message superseded the key before this answer arrived: the
-    // record refused it and nothing was written.
-    Ok(isolated.Superseded(event:)) ->
-      worker.Succeeded("superseded by " <> event)
-    // Only `recommend_when` skips.
-    Ok(isolated.Skipped(reason)) -> worker.Succeeded(reason)
-    // Only a key expected with `decisions.expect_until` lapses, and no
-    // message is. The record refused the failed attempt and wrote nothing.
-    Ok(isolated.Lapsed(_)) ->
-      worker.Succeeded("its deadline passed before a recommendation")
-    Ok(isolated.Failed(failure:, attempts:)) -> {
-      let retry =
-        model.retryable(failure.cause)
-        && list.length(attempts) < env.max_attempts
-      telemetry.emit(
-        telemetry.attempt_failed(),
-        telemetry.AttemptFailed(
-          occurrence: key,
-          failure: model.describe(failure.cause),
-          attempts: list.length(attempts),
-          retry:,
-        ),
-      )
-      case retry {
-        True -> worker.Failed(model.describe(failure.cause))
-        False -> worker.Discarded(model.describe(failure.cause))
-      }
-    }
-    Error(refusal) -> refused(refusal)
   }
 }
 
@@ -372,21 +494,21 @@ fn after_answer(
 
 /// What the confirmation job sends, and under which key.
 pub type Confirmation {
-  Confirmation(occurrence: String, key: String, phone: String, name: String)
+  Confirmation(occurrence: Key, key: String, phone: String, name: String)
 }
 
 fn confirmation_codec() -> worker.Codec(Confirmation) {
   worker.codec(
     worker.infallible(fn(c: Confirmation) {
       json.object([
-        #("occurrence", json.string(c.occurrence)),
+        #("occurrence", json.string(decisions.key_to_string(c.occurrence))),
         #("key", json.string(c.key)),
         #("phone", json.string(c.phone)),
         #("name", json.string(c.name)),
       ])
     }),
     {
-      use occurrence <- decode.field("occurrence", decode.string)
+      use occurrence <- decode.field("occurrence", key.decoder())
       use key <- decode.field("key", decode.string)
       use phone <- decode.field("phone", decode.string)
       use name <- decode.field("name", decode.string)
@@ -446,7 +568,7 @@ pub fn confirm(
         telemetry.emit(
           telemetry.effect_reported(),
           telemetry.Reported(
-            occurrence: confirmation.occurrence,
+            occurrence: decisions.key_to_string(confirmation.occurrence),
             effect: describe_effect(effect),
           ),
         )
@@ -506,8 +628,8 @@ pub fn follower(
   confirm: Worker(Confirmation, String, String),
 ) -> decisions_postgres.Follower {
   #(domain.point_name, fn(tx, id) {
-    // A notice for a record superseded before it began reads as
-    // `SupersededBefore`; returned as the desk's refusal, the notice ends
+    // A notice for a record that ended before it began reads as
+    // `EndedBefore`; returned as the desk's refusal, the notice ends
     // delivered.
     use known <- result.try(
       decisions.read(env.desk, tx, occurrence: id)
@@ -528,7 +650,9 @@ pub fn follower(
             ),
           )
             |> job.with_id("confirm:" <> key)
-            |> job.with_correlation(correlation.from_key(id)),
+            |> job.with_correlation(
+              correlation.from_key(decisions.key_to_string(id)),
+            ),
         )
         |> result.map_error(fn(error) {
           decisions.ApplicationFailed(grind.describe_submit_error(error))

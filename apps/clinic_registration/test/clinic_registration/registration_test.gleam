@@ -6,6 +6,8 @@
 import clinic_registration/scripted
 import clinic_registration/store
 import clinic_registration/telemetry
+import decisions
+import decisions/key
 import decisions/occurrence
 import decisions/vocabulary.{Performed}
 import gleam/dynamic/decode
@@ -38,7 +40,7 @@ pub fn a_message_becomes_a_patient_and_a_confirmation_test() {
   assert support.field(
       queue.body,
       ["cards"],
-      decode.list(decode.at(["occurrence"], decode.string)),
+      decode.list(decode.at(["occurrence"], key.decoder())),
     )
     |> list.contains(waiting.id)
 
@@ -96,7 +98,7 @@ pub fn a_message_becomes_a_patient_and_a_confirmation_test() {
   let assert Ok([patient]) = store.patients_with_phone(env.app.db, phone)
   assert patient.birth_date == "1990-04-12"
   assert patient.registered_by == "felipe"
-  assert patient.id == waiting.id
+  assert patient.id == decisions.key_to_string(waiting.id)
 
   // The guard's evidence is on the release.
   let known = support.await_status(env, message.id, "released")
@@ -120,7 +122,8 @@ pub fn a_message_becomes_a_patient_and_a_confirmation_test() {
   assert string.contains(sent.text, "Olá Ana")
 
   // The application's own events, in order.
-  let lines = telemetry.mentioning(env.app.collector, waiting.id)
+  let lines =
+    telemetry.mentioning(env.app.collector, decisions.key_to_string(waiting.id))
   assert list.any(lines, string.contains(_, "awaiting under policy v1"))
   assert list.any(lines, string.contains(_, "felipe corrected"))
   assert list.any(lines, string.contains(_, "settlement notice delivered"))

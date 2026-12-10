@@ -18,6 +18,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/duration
+import json/blueprint/codec
 import payout_desk/agent.{Session} as payout_agent
 import payout_desk/app
 import payout_desk/db
@@ -254,4 +255,25 @@ fn collect(seen: process.Subject(String), found: List(String)) -> List(String) {
     Ok(stage) -> collect(seen, [stage, ..found])
     Error(Nil) -> list.reverse(found)
   }
+}
+
+/// Each outcome the follow-on run's prompt can carry reads back as itself,
+/// `not_proposed` and `expired` apart.
+pub fn every_truth_round_trips_through_its_codec_test() {
+  let truths = [
+    domain.Paid(amount_cents: 4000, asked_cents: 5000, receipt: "rcpt-1"),
+    domain.NotPaid(amount_cents: 4000, reason: "declined"),
+    domain.Rejected("the buyer won"),
+    domain.Expired,
+    domain.NotProposed,
+    domain.Superseded("account_suspended"),
+    domain.Withdrawn("bia"),
+    domain.Refused("balance"),
+  ]
+  list.each(truths, fn(truth) {
+    let assert Ok(encoded) = codec.encode_json(domain.truth_codec(), truth)
+    assert codec.decode_json(domain.truth_codec(), encoded) == Ok(truth)
+  })
+  assert domain.outcome_name(domain.NotProposed) == "not_proposed"
+  assert domain.outcome_name(domain.Expired) == "expired"
 }

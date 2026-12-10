@@ -67,13 +67,19 @@ pub fn reading(a: App, read: fn(Tx) -> b) -> b {
   wiring.reading(app.store_of(a), read)
 }
 
+/// The key of the occurrence about a post revision.
+pub fn key(post: Post) -> decisions.Key {
+  let assert Ok(key) = wiring.key(post)
+  key
+}
+
 /// The occurrence about a post's current revision.
 pub fn occurrence(a: App, post: Post) -> Occurrence(Action) {
   let assert Ok(known) =
     store.transaction(app.store_of(a), decisions.read(
       app.desk_of(a),
       _,
-      occurrence: wiring.key(post),
+      occurrence: key(post),
     ))
   known
 }
@@ -81,7 +87,7 @@ pub fn occurrence(a: App, post: Post) -> Occurrence(Action) {
 /// The sets an occurrence about this post waits for.
 pub fn awaiting(a: App, post: Post) -> List(String) {
   store.heads(app.store_of(a))
-  |> list.key_find(wiring.key(post))
+  |> list.key_find(key(post))
   |> result.map(fn(head) { head.awaiting })
   |> result.unwrap([])
 }
@@ -102,10 +108,11 @@ pub fn check(a: App) -> testing.Summary {
 }
 
 /// Notifications per occurrence: `#(occurrence, how many)`.
-pub fn notified(a: App) -> List(#(String, Int)) {
+pub fn notified(a: App) -> List(#(decisions.Key, Int)) {
   reading(a, wiring.notifications)
   |> list.fold([], fn(counts, triple) {
-    let #(_, occurrence, _) = triple
+    let #(_, text, _) = triple
+    let assert Ok(occurrence) = decisions.key(text)
     list.key_set(
       counts,
       occurrence,
@@ -117,7 +124,7 @@ pub fn notified(a: App) -> List(#(String, Int)) {
 /// Hold the lock on an occurrence in a transaction of another process
 /// until the returned function is called. The function waits until that
 /// transaction has ended.
-pub fn hold_occurrence(s: Store, id: String) -> fn() -> Nil {
+pub fn hold_occurrence(s: Store, id: decisions.Key) -> fn() -> Nil {
   hold(s, fn(tx) {
     let _ = decisions.read(wiring.desk(), tx, occurrence: id)
     Nil

@@ -27,7 +27,6 @@ import payout_desk/app.{type App}
 import payout_desk/db
 import payout_desk/desk_tools.{OpenRequest, VerdictRequest}
 import payout_desk/domain
-import payout_desk/jobs
 import payout_desk/provider
 import payout_desk/world
 import pog
@@ -120,8 +119,9 @@ fn a_proposal_of_is_never_filed(name: String, cents: Int) -> Nil {
       world.request("r-a1", "O-9701"),
       requested_by: world.fiona,
     )
-  let key = jobs.request_key("r-a1")
-  let assert Some(told) = support.told(running, key, 20_000)
+  let key = support.payout_key("r-a1")
+  let assert Some(told) =
+    support.told(running, decisions.key_to_string(key), 20_000)
   assert told.outcome == "expired"
   assert told.message
     == "Dora, your request was not decided in time; nothing was paid."

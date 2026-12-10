@@ -50,5 +50,5 @@ A node in the test VM then reruns the job after its lease expires.
 The [composition contract](../../docs/design/design-layer.pdf)
 describes the integrations and evidence. [ADR 0013](../../docs/adr/0013-demonstrate-history-invocation-with-existing-delivery.md),
 [ADR 0024](../../docs/adr/0024-fail-closed-on-earlier-publication-checkpoints.md)
-and [ADR 0053](../../docs/adr/0053-give-the-research-agent-a-lua-sandbox-and-a-drafting-sub-agent.md)
+and [ADR 0054](../../docs/adr/0054-give-the-research-agent-a-lua-sandbox-and-a-drafting-sub-agent.md)
 record the decisions.

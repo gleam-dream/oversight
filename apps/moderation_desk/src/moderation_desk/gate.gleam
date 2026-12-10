@@ -96,7 +96,9 @@ pub fn examples(
   judged(s, desk, None, [])
   |> list.try_map(fn(known) {
     learning.example(known, as_of: now, from: archive)
-    |> result.map_error(fn(error) { known.id <> ": " <> string.inspect(error) })
+    |> result.map_error(fn(error) {
+      decisions.key_to_string(known.id) <> ": " <> string.inspect(error)
+    })
   })
 }
 

@@ -12,6 +12,7 @@
 //// `decisions_fabric.argument` gives its question.
 
 import decisions.{type Ordinary, type Point}
+import decisions/ending
 import decisions/fact
 import decisions/model.{type Reader, type Sources}
 import decisions/occurrence.{type Occurrence}
@@ -729,6 +730,10 @@ pub type Truth {
   Rejected(reason: String)
   /// Nobody decided in time.
   Expired
+  /// No payout could be proposed: the request's runs all failed (given
+  /// up), or its agent job ended for good (abandoned), before a proposal
+  /// was filed. A proposal filed after that begins expired and is not paid.
+  NotProposed
   /// A newer event made the payout stale before it was released.
   Superseded(event: String)
   /// Finance took it back during the undo window the policy gave it.
@@ -745,6 +750,7 @@ pub fn outcome_name(truth: Truth) -> String {
     NotPaid(..) -> "not_paid"
     Rejected(..) -> "rejected"
     Expired -> "expired"
+    NotProposed -> "not_proposed"
     Superseded(..) -> "superseded"
     Withdrawn(..) -> "withdrawn"
     Refused(..) -> "refused"
@@ -802,6 +808,7 @@ pub fn truth_codec() -> Codec(Truth) {
     )
     use rejected <- codec.variant("rejected", codec.string(), Rejected)
     use expired <- codec.unit_variant("expired", Expired)
+    use not_proposed <- codec.unit_variant("not_proposed", NotProposed)
     use superseded <- codec.variant("superseded", codec.string(), Superseded)
     use withdrawn <- codec.variant("withdrawn", codec.string(), Withdrawn)
     use refused <- codec.variant("refused", codec.string(), Refused)
@@ -812,6 +819,7 @@ pub fn truth_codec() -> Codec(Truth) {
         NotPaid(amount_cents:, reason:) -> not_paid(#(amount_cents, reason))
         Rejected(reason) -> rejected(reason)
         Expired -> expired
+        NotProposed -> not_proposed
         Superseded(event) -> superseded(event)
         Withdrawn(by) -> withdrawn(by)
         Refused(reason) -> refused(reason)
@@ -840,15 +848,20 @@ pub fn truth_of(known: Occurrence(Payout)) -> Option(Truth) {
     occurrence.Done(effect: Some(Uncertain(_)), ..) -> None
     occurrence.TurnedDown(reason:, ..) ->
       Some(Rejected(option.unwrap(reason.note, reason.category)))
-    occurrence.Lapsed(vocabulary.Superseded(event:)) -> Some(Superseded(event))
-    occurrence.Lapsed(vocabulary.DeadlinePassed) -> Some(Expired)
+    occurrence.Lapsed(ending.Superseded(event:)) -> Some(Superseded(event))
+    occurrence.Lapsed(ending.DeadlinePassed) -> Some(Expired)
     // Only a bundle recalls, and only an occurrence it handed over, and
     // only a policy that denies turns a payout down by itself. No bundle
     // point hands an item to the payout point and no published version
     // denies, so neither arrives; both branches are here for the exhaustive
     // match, and say what would be true: nothing can be decided, nothing
     // was paid.
-    occurrence.Lapsed(vocabulary.Recalled) -> Some(Expired)
+    occurrence.Lapsed(ending.Recalled) -> Some(Expired)
+    // A proposal filed after the expectation was given up or abandoned
+    // begins expired and is never paid: the request had ended before it
+    // was filed, so the seller hears what the request's own ending says.
+    occurrence.Lapsed(ending.Abandoned(_))
+    | occurrence.Lapsed(ending.GaveUp(_)) -> Some(NotProposed)
     occurrence.Denied(reason:, ..) ->
       Some(Refused(option.unwrap(reason.note, reason.category)))
     occurrence.TakenBack(by:) -> Some(Withdrawn(by))
@@ -907,6 +920,9 @@ pub fn plain_message(seller: String, truth: Truth) -> String {
       name <> ", finance did not approve the payout: " <> reason <> "."
     Expired ->
       name <> ", your request was not decided in time; nothing was paid."
+    NotProposed ->
+      name
+      <> ", we could not prepare a payout for your request; nothing was paid."
     Superseded(..) ->
       name
       <> ", the payout was stopped while your account is under review; nothing was paid."

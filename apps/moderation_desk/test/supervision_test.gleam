@@ -6,12 +6,13 @@
 //// holding.
 
 import decisions
+import decisions/ending.{GaveUp}
 import decisions/occurrence
-import decisions_otp/backlog
 import decisions_otp/runtime.{Dispatcher, Sweeper, Worker}
 import decisions_otp/store
 import gleam/erlang/process
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import gleam/time/duration
 import moderation_desk/app.{type App}
@@ -107,7 +108,7 @@ pub fn a_worker_killed_mid_model_loses_nothing_test() {
   assert list.all(workers(a), fn(pid) { !list.contains(killed, pid) })
   let known = support.occurrence(a, slow)
   assert known.attempts == []
-  assert support.notified(a) == [#(wiring.key(slow), 1)]
+  assert support.notified(a) == [#(support.key(slow), 1)]
   support.check(a)
   app.stop(a)
 }
@@ -126,7 +127,7 @@ pub fn the_sweeper_killed_mid_delivery_loses_nothing_test() {
       fn() { support.awaiting(a, insult) == [point.moderators] },
       within: 5000,
     )
-  let release = support.hold_occurrence(s, wiring.key(insult))
+  let release = support.hold_occurrence(s, support.key(insult))
   store.advance(s, duration.minutes(31))
   // The sweeper takes the wake-up and waits for the lock.
   process.sleep(100)
@@ -162,7 +163,7 @@ pub fn the_dispatcher_killed_mid_handler_loses_nothing_test() {
           store.transaction(s, decisions.read(
             app.desk_of(a),
             _,
-            occurrence: wiring.key(thanks),
+            occurrence: support.key(thanks),
           ))
         {
           Ok(known) -> occurrence.is_settled(known.status)
@@ -178,7 +179,7 @@ pub fn the_dispatcher_killed_mid_handler_loses_nothing_test() {
   support.settle(a, [thanks], within: 5000)
   assert runtime_child(a, Dispatcher) != dispatcher
   assert support.visibility(a, thanks) == Ok(domain.Published)
-  assert support.notified(a) == [#(wiring.key(thanks), 1)]
+  assert support.notified(a) == [#(support.key(thanks), 1)]
   app.stop(a)
 }
 
@@ -199,11 +200,18 @@ pub fn a_moderator_killed_mid_verdict_loses_nothing_test() {
   let a = support.start(support.with_people([ana]))
   let s = app.store_of(a)
   let insult = scripted.post(88)
-  let key = wiring.key(insult)
+  let key = support.key(insult)
   support.receive_all(a, [insult])
   let assert True =
     app.wait_until(
-      fn() { wiring.reading(s, store.get(_, wiring.claims, key)) == Ok("ana") },
+      fn() {
+        wiring.reading(s, store.get(
+          _,
+          wiring.claims,
+          decisions.key_to_string(key),
+        ))
+        == Ok("ana")
+      },
       within: 5000,
     )
   let release = support.hold_occurrence(s, key)
@@ -277,10 +285,9 @@ fn chaos(
 /// desk is killed every 50 ms. Some posts hang their classifier once and
 /// two always raise. At the end every invariant holds, every healthy post
 /// settled exactly once with one notification, and the two broken ones
-/// are set aside after exactly three counted failures. Their records hold
-/// at least three failed attempts: a worker killed after its failed
-/// attempt was recorded and before the runtime counted it leaves one
-/// attempt on the record that the runtime never counted.
+/// are given up after exactly three failed tries: the record numbers each
+/// try and keeps one failure per number, so a worker killed between
+/// settling a try and finishing its job adds none. Nothing is set aside.
 pub fn chaos_while_thousands_of_posts_move_test() {
   let a = support.start(app.config())
   let posts =
@@ -306,32 +313,26 @@ pub fn chaos_while_thousands_of_posts_move_test() {
   process.sleep(200)
   let summary = support.check(a)
   // The checker reads every record, the two broken posts' too: they
-  // were expected and hold only failed attempts.
+  // were expected, failed every try and were given up, which settles
+  // them.
   assert summary.occurrences == list.length(posts)
-  assert summary.settled == list.length(healthy)
+  assert summary.settled == list.length(posts)
   let notified = support.notified(a)
   assert list.length(notified) == list.length(healthy)
   assert list.all(notified, fn(pair) { pair.1 == 1 })
   let s = app.store_of(a)
-  let assert Ok(aside) = store.backlog(s).aside()
-  assert list.all(aside, fn(job) { job.attempts == 3 })
-  let aside_keys = list.map(aside, runtime_key)
-  assert list.sort(aside_keys, string.compare)
-    == list.sort(list.map(broken, wiring.key), string.compare)
+  assert store.backlog(s).aside() == Ok([])
   list.each(broken, fn(post) {
-    let assert Error(decisions.NotRecommended(attempts:)) =
-      store.transaction(s, decisions.read(
+    let assert Ok(decisions.NotBegun(pending)) =
+      store.transaction(s, decisions.read_record(
         app.desk_of(a),
         _,
-        occurrence: wiring.key(post),
+        key: support.key(post),
       ))
-    assert list.length(attempts) >= 3
+    let assert Some(GaveUp(_)) = pending.ended
+    assert list.length(pending.attempts) == 3
   })
   // The tree is whole after all of it.
   assert list.length(workers(a)) == app.config().workers
   app.stop(a)
-}
-
-fn runtime_key(aside: backlog.Aside) -> String {
-  backlog.about(aside.job).1
 }

@@ -1,6 +1,6 @@
 # Give the research agent a Lua sandbox and a drafting sub-agent
 
-<a id="adr-0053"></a>
+<a id="adr-0054"></a>
 
 Recorded on 2026-12-10. Extends the research application's package set
 ([ADR 0013](0013-demonstrate-history-invocation-with-existing-delivery.md#adr-0013))

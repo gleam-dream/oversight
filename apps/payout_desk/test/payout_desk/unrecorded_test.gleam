@@ -1,7 +1,10 @@
 //// A write the record or the seller depends on that fails is not taken for
-//// done: the job waits for the store and writes again.
+//// done: the job waits for the store and writes again. The agent job counts
+//// such a delivery as an attempt, never as one of the request's tries, and
+//// a job that ends for good abandons the request's key.
 
 import decisions
+import decisions/ending
 import decisions/vocabulary
 import decisions_postgres
 import gleam/dynamic/decode
@@ -9,9 +12,14 @@ import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{Some}
+import gleam/string
+import gleam/time/duration
 import grind/admin
 import grind/job
+import grind/testing
+import grind/worker
 import payout_desk/app.{type App}
+import payout_desk/db
 import payout_desk/domain
 import payout_desk/jobs
 import payout_desk/world
@@ -76,9 +84,10 @@ pub fn an_unstored_reply_keeps_the_tell_job_test() {
 }
 
 /// A failed agent run whose failure cannot be recorded does not spend one
-/// of the request's attempts: the record is what counts them, so the job
-/// waits for the store instead of failing.
-pub fn an_unrecorded_run_failure_spends_no_attempt_test() {
+/// of the request's tries: the record is what counts them. The job counts
+/// the delivery as a failed attempt, not a snooze, and tries again after a
+/// backoff.
+pub fn an_unrecorded_run_failure_is_a_counted_attempt_and_no_try_test() {
   let key = "unrecorded-" <> int.to_string(support.unique())
   use running <- support.with_app("unrecorded_failure", fn(s) {
     app.Settings(..s, model_fault: fn() { support.once(key) })
@@ -106,18 +115,19 @@ pub fn an_unrecorded_run_failure_spends_no_attempt_test() {
   let assert True =
     support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
   let assert [agent] = ran(running, "payout.agent")
-  // Grind counts a snoozed delivery as no attempt.
-  assert agent.attempt <= 1
+  assert agent.state != job.Succeeded
+  assert agent.snooze_count == 0
   restore()
 
-  let assert Ok(id) = app.occurrence_of(running, "r-u2", 15_000)
+  let assert Ok(id) = app.occurrence_of(running, "r-u2", 30_000)
   let known = support.read(running, id)
   assert list.length(known.attempts) == 1
 }
 
 /// A record that cannot be read does not count as a record with no failed
 /// attempts: the job would drive the request's first run again, which may
-/// have failed already. It waits for the record instead and calls no model.
+/// have failed already. It fails the delivery, a counted attempt, and calls
+/// no model.
 pub fn an_unreadable_record_drives_no_run_test() {
   let calls = process.new_subject()
   use running <- support.with_app("unreadable_record", fn(s) {
@@ -135,7 +145,9 @@ pub fn an_unreadable_record_drives_no_run_test() {
     |> pog.execute(running.db)
   let assert Ok(_) =
     pog.query("CREATE TRIGGER garble BEFORE INSERT ON decisions_entries
-       FOR EACH ROW WHEN (NEW.occurrence_id = '" <> jobs.request_key("r-u3") <> "') EXECUTE FUNCTION garble()")
+       FOR EACH ROW WHEN (NEW.occurrence_id = '" <> decisions.key_to_string(
+      support.payout_key("r-u3"),
+    ) <> "') EXECUTE FUNCTION garble()")
     |> pog.execute(running.db)
   let assert Ok(Nil) =
     world.disputed(
@@ -155,11 +167,11 @@ pub fn an_unreadable_record_drives_no_run_test() {
     support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
   assert process.receive(calls, 0) == Error(Nil)
   let assert [agent] = ran(running, "payout.agent")
-  assert agent.state == job.Scheduled
+  assert agent.state == job.Retryable || agent.state == job.Executing
 }
 
 /// Evidence that cannot be kept leaves the agent job unfinished: the call
-/// is not filed without what its model read, and no attempt is spent or
+/// is not filed without what its model read, and no try is spent or
 /// recorded. Once the store takes the evidence, the job files the payout
 /// from the same run.
 pub fn unkept_evidence_keeps_the_agent_job_test() {
@@ -183,13 +195,11 @@ pub fn unkept_evidence_keeps_the_agent_job_test() {
     support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
   let assert [agent] = ran(running, "payout.agent")
   assert agent.state != job.Succeeded
-  // Grind counts a snoozed delivery as no attempt.
-  assert agent.attempt <= 1
   assert app.occurrence_of(running, "r-u4", 0)
     == Error("the agent has not proposed yet")
   restore()
 
-  let assert Ok(id) = app.occurrence_of(running, "r-u4", 15_000)
+  let assert Ok(id) = app.occurrence_of(running, "r-u4", 30_000)
   let known = support.read(running, id)
   assert known.attempts == []
   assert list.length(vocabulary.received(known.recommendation.reads)) == 3
@@ -231,7 +241,7 @@ fn evidence_rows(db: pog.Connection) -> Int {
 /// unfinished. The admitting job reads each read's content back to check
 /// it is its tool's value; when that fails, its transaction rolls back
 /// with the evidence it had kept, so no payout and no failed attempt is
-/// recorded, and the job waits without spending an attempt. Once the
+/// recorded, and the job tries again without spending a try. Once the
 /// store reads back what it keeps, the job files the payout from the same
 /// run.
 pub fn evidence_not_read_back_keeps_the_agent_job_test() {
@@ -254,10 +264,9 @@ pub fn evidence_not_read_back_keeps_the_agent_job_test() {
   let assert True =
     support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
   let assert [agent] = ran(running, "payout.agent")
-  // Snoozed, which Grind counts as no attempt, and delivered again.
-  assert agent.state == job.Scheduled || agent.state == job.Executing
-  assert agent.attempt <= 1
-  assert agent.snooze_count > 0
+  // A counted attempt, delivered again after a backoff.
+  assert agent.state == job.Retryable || agent.state == job.Executing
+  assert agent.snooze_count == 0
   // Nothing of the admission was committed: no payout, no failed attempt,
   // and none of the evidence the transaction had kept.
   assert app.occurrence_of(running, "r-u5", 0)
@@ -266,13 +275,13 @@ pub fn evidence_not_read_back_keeps_the_agent_job_test() {
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
       app.payout_desk(running),
       _,
-      key: jobs.request_key("r-u5"),
+      key: support.payout_key("r-u5"),
     ))
   assert pending.attempts == []
   assert evidence_rows(running.db) == 0
   restore()
 
-  let assert Ok(id) = app.occurrence_of(running, "r-u5", 15_000)
+  let assert Ok(id) = app.occurrence_of(running, "r-u5", 30_000)
   let known = support.read(running, id)
   assert known.attempts == []
   // The request's first run, not a retry's.
@@ -280,4 +289,99 @@ pub fn evidence_not_read_back_keeps_the_agent_job_test() {
     known.recommendation.explanation
   assert list.length(vocabulary.received(known.recommendation.reads)) == 3
   assert evidence_rows(running.db) == 3
+}
+
+/// Expect a payout for `request` with no agent job, so only the deliveries
+/// a test makes run.
+fn expected_without_job(running: App, request: domain.Request) -> Nil {
+  let assert Ok(decisions.Open(_)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.expect(
+      app.payout_desk(running),
+      _,
+      key: support.payout_key(request.id),
+      expectation: decisions.expectation(
+        trigger: vocabulary.Trigger("request", request.id),
+        about: vocabulary.Subject("seller", request.seller),
+        recommend_by: decisions.Within(duration.hours(48)),
+        tries: running.deps.tries,
+      ),
+    ))
+  Nil
+}
+
+/// A request's agent job spends its last counted attempt while the store
+/// refuses to record its run's failure. The delivery abandons the
+/// request's key, with why the job ended, and the job fails for good; the
+/// key does not wait for its deadline, and the seller is told at once that
+/// no payout could be proposed. None of the request's tries was spent.
+pub fn a_request_whose_job_ends_for_good_is_abandoned_test() {
+  use running <- support.with_app("job_ends", fn(s) {
+    app.Settings(..s, model_fault: fn() { True })
+  })
+  let restore =
+    refuse_insert(
+      running.db,
+      "decisions_entries",
+      "NEW.kind = 'attempt_failed'",
+    )
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order: "O-7006",
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let request = world.request("r-u6", "O-7006")
+  let assert Ok(db.Recorded) = db.put_request(running.db, request, world.fiona)
+  expected_without_job(running, request)
+
+  let last =
+    testing.context(job_id: 1, attempt: 20)
+    |> testing.with_max_attempts(20)
+    |> testing.with_connection(running.db)
+  let assert Ok(worker.Failed(reason)) =
+    testing.perform_with(jobs.agent_worker(running.deps), last, request.id)
+  assert string.starts_with(reason, "the failed try was not recorded")
+  restore()
+
+  let key = decisions.key_to_string(support.payout_key(request.id))
+  let assert Some(told) = support.told(running, key, 20_000)
+  assert told.outcome == "not_proposed"
+  assert told.message
+    == "Dora, we could not prepare a payout for your request; nothing was paid."
+  let assert Ok(decisions.NotBegun(pending)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.read_record(
+      app.payout_desk(running),
+      _,
+      key: support.payout_key(request.id),
+    ))
+  assert pending.attempts == []
+  let assert Some(ending.Abandoned(why)) = pending.ended
+  assert string.contains(why, "the agent job ended: the failed try")
+}
+
+/// A request that its record expects and whose row is not there is
+/// discarded, and its key is abandoned with it rather than waiting for the
+/// deadline.
+pub fn a_discarded_agent_job_abandons_its_key_test() {
+  use running <- support.with_app("job_discarded", fn(s) { s })
+  let request = world.request("r-u7", "O-7007")
+  expected_without_job(running, request)
+
+  let assert Ok(worker.Discarded(_)) =
+    testing.perform_with(
+      jobs.agent_worker(running.deps),
+      testing.context(job_id: 1, attempt: 1)
+        |> testing.with_connection(running.db),
+      request.id,
+    )
+  let assert Ok(decisions.NotBegun(pending)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.read_record(
+      app.payout_desk(running),
+      _,
+      key: support.payout_key(request.id),
+    ))
+  let assert Some(ending.Abandoned(why)) = pending.ended
+  assert string.contains(why, "the agent job ended: not found")
 }

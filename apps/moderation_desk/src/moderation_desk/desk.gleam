@@ -114,7 +114,7 @@ type State {
     watching: Option(store.Subscription),
     /// The card whose verdict was refused last, while the process still
     /// watches it.
-    refused: Option(String),
+    refused: Option(decisions.Key),
     snapshot: Snapshot,
     polling: Bool,
   )
@@ -321,16 +321,17 @@ fn take(state: State) -> Option(State) {
   })
 }
 
-fn open(state: State, id: String) -> Result(Opened, NotOpened) {
+fn open(state: State, id: decisions.Key) -> Result(Opened, NotOpened) {
   let me = state.person.validator.subject
+  let claim = decisions.key_to_string(id)
   store.transaction(state.store, fn(tx) {
     use Nil <- result.try(
-      store.lock(tx, "claim:" <> id)
+      store.lock(tx, "claim:" <> claim)
       |> result.map_error(fn(error) { Unopened(decisions.StoreFailed(error)) }),
     )
-    use Nil <- result.try(case store.get(tx, wiring.claims, id) {
+    use Nil <- result.try(case store.get(tx, wiring.claims, claim) {
       Ok(holder) if holder != me -> Error(Taken)
-      _ -> Ok(store.put(tx, wiring.claims, id, me))
+      _ -> Ok(store.put(tx, wiring.claims, claim, me))
     })
     use card <- result.try(
       decisions.open(
@@ -398,7 +399,7 @@ fn give(state: State, opened: Opened, tries: Int) -> State {
         Moderating -> decisions.decide(state.desk, tx, card, opened.verdict)
         Reviewing -> decisions.review(state.desk, tx, card, opened.verdict)
       })
-      store.remove(tx, wiring.claims, id)
+      store.remove(tx, wiring.claims, decisions.key_to_string(id))
       Ok(Nil)
     })
   case outcome {
@@ -408,7 +409,7 @@ fn give(state: State, opened: Opened, tries: Int) -> State {
         telemetry.Count(1),
         telemetry.Verdict(
           source: state.source,
-          occurrence: id,
+          occurrence: decisions.key_to_string(id),
           moderator: person.validator.subject,
           given: case person.role, opened.verdict {
             Reviewing, _ -> telemetry.Reviewed
@@ -482,7 +483,7 @@ fn refused(state: State, opened: Opened, refusal: decisions.Refusal) -> State {
     telemetry.Count(1),
     telemetry.Refused(
       source: state.source,
-      occurrence: id,
+      occurrence: decisions.key_to_string(id),
       moderator: me,
       stale:,
       reason: decisions.describe(refusal),
@@ -495,9 +496,10 @@ fn refused(state: State, opened: Opened, refusal: decisions.Refusal) -> State {
 }
 
 /// Remove `me`'s claim on the card, in the caller's transaction.
-fn release_claim(tx: Tx, id: String, me: String) -> Nil {
-  case store.get(tx, wiring.claims, id) {
-    Ok(holder) if holder == me -> store.remove(tx, wiring.claims, id)
+fn release_claim(tx: Tx, id: decisions.Key, me: String) -> Nil {
+  let claim = decisions.key_to_string(id)
+  case store.get(tx, wiring.claims, claim) {
+    Ok(holder) if holder == me -> store.remove(tx, wiring.claims, claim)
     _ -> Nil
   }
 }
@@ -521,7 +523,7 @@ pub fn decide_now(
   s: Store,
   desk: Desk(Action, Ordinary, Tx),
   validator: Validator,
-  id: String,
+  id: decisions.Key,
   verdict: Verdict(Action),
 ) -> Result(occurrence.Occurrence(Action), decisions.Refusal) {
   store.transaction(s, fn(tx) {

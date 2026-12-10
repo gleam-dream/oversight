@@ -39,8 +39,9 @@ one machine, not a guarantee.
 
 The [composition contract](../../docs/design/design-layer.pdf) describes the
 moderation desk. [ADR 0036](../../docs/adr/0036-restart-the-in-memory-decision-store-empty.md)
-records the supervision tree, why a restarted store starts empty and is seeded
-again, and why a trigger is set aside after 3 attempts.
+records the supervision tree and why a restarted store starts empty and is
+seeded again. A post whose models fail three tries is given up on the record;
+the runtime sets a trigger aside only after 3 crashed or refused deliveries.
 [ADR 0037](../../docs/adr/0037-expect-recommendations-at-admission-and-key-payouts-by-request.md)
 records why admission records an expected recommendation.
 [ADR 0040](../../docs/adr/0040-pin-integration-packages-to-their-release-tags.md)

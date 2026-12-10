@@ -99,7 +99,7 @@ pub fn gated() -> decisions.Gated(Action, Tx) {
       store.put(
         tx,
         released,
-        decisions.key(release),
+        decisions.release_key(release),
         domain.to_text(domain.action_codec(), decisions.output(release)),
       )
       Ok(Nil)
@@ -146,8 +146,12 @@ pub fn subject(post_id: String) -> Subject {
 
 /// The key of the occurrence about one revision of a post. Keys are one
 /// namespace across a store's points, so the point's name prefixes it.
-pub fn key(post: Post) -> String {
-  point.name <> ":" <> post.id <> "@" <> int.to_string(post.revision)
+/// A post whose id makes no key (too long, or holding U+0000) has none,
+/// and intake refuses it.
+pub fn key(post: Post) -> Result(decisions.Key, decisions.KeyError) {
+  decisions.key(
+    point.name <> ":" <> post.id <> "@" <> int.to_string(post.revision),
+  )
 }
 
 /// The context reference to one revision of a post.
@@ -335,7 +339,7 @@ pub fn notifications(tx: Tx) -> List(#(String, String, domain.Notification)) {
 pub fn notify(
   tx: Tx,
   post: String,
-  occurrence: String,
+  occurrence: decisions.Key,
   notification: domain.Notification,
 ) -> Nil {
   store.add(
@@ -344,7 +348,7 @@ pub fn notify(
     json.to_string(
       json.object([
         #("post", json.string(post)),
-        #("occurrence", json.string(occurrence)),
+        #("occurrence", json.string(decisions.key_to_string(occurrence))),
         #(
           "notification",
           json.string(domain.to_text(domain.notification_codec(), notification)),
