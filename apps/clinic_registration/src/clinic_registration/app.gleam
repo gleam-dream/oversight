@@ -57,7 +57,8 @@ pub type Config {
     messaging_deadline: Duration,
     /// The wait before a failed model try is tried again.
     retry_after: Duration,
-    /// How many model tries one message gets; at least one.
+    /// How many model tries one message gets; at least one and at most
+    /// `jobs.max_tries`.
     tries: Int,
     /// How long after its arrival a message may still be registered by the
     /// model. Keep it longer than its tries can take.
@@ -166,6 +167,10 @@ pub fn start(config: Config) -> Result(App, String) {
     )
     |> result.map_error(http_gun.describe_start_error),
   )
+  use Nil <- result.try(case config.tries > jobs.max_tries {
+    True -> Error("tries must be at most " <> int.to_string(jobs.max_tries))
+    False -> Ok(Nil)
+  })
   use tries <- result.try(
     decisions.tries(config.tries)
     |> result.replace_error("tries must be at least 1"),

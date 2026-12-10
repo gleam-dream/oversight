@@ -249,9 +249,10 @@ pub fn register_worker(env: Env) -> Worker(String, String, String) {
   |> worker.with_error_codec(text_codec())
   // A failed try snoozes the job; the expectation's tries end the key, so
   // the job's own attempts count only refusals worth backing off from. The
-  // last try's failure ends the key instead of snoozing, so the job never
-  // reaches this limit.
-  |> worker.with_max_snoozes(tries.count(env.tries))
+  // last try's failure ends the key instead of snoozing, and a message has
+  // at most `max_tries`, so the job never reaches this limit, even for a
+  // message admitted with more tries than are configured now.
+  |> worker.with_max_snoozes(max_tries)
   |> worker.with_max_attempts(refusal_attempts)
   |> worker.with_retry_policy(fn(_, _) { worker.RetryAfter(env.retry_after) })
   // The handler is idempotent by its key: an attempt cut short is run again.
@@ -284,7 +285,8 @@ fn ending_the_key(
     case
       decisions_postgres.refusing(env.pool, abandon(env, _, message_id, reason))
     {
-      Ok(Nil) -> reason
+      // A key never expected has nothing to end.
+      Ok(Nil) | Error(decisions.NotExpected) -> reason
       Error(refusal) ->
         reason <> "; the key was not abandoned: " <> decisions.describe(refusal)
     }
@@ -317,6 +319,10 @@ fn abandon(
   )
   |> result.replace(Nil)
 }
+
+/// The most tries a message may have (`app.Config.tries`): the register
+/// job's snooze limit.
+pub const max_tries = 100
 
 /// How many deliveries of the registration job a refusal that may pass
 /// (contention, an unavailable store) gets.
