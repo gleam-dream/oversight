@@ -184,6 +184,7 @@
 #let fig-ledger() = cetz.canvas(length: 1cm, {
   import cetz.draw: *
   let entries = (
+    ("expected", "within 1h, 3 tries"),
     ("recommended", "80.00 by agent v3"),
     ("policy_applied", "v1: Ask finance"),
     ("opened", "by bia, seen 3"),
@@ -191,25 +192,27 @@
     ("released", "key release:…"),
     ("effected", "Performed(receipt)"),
   )
-  let statuses = ("Recommended", "Awaiting", "Awaiting", "Accepted", "Released", "Released")
-  let st-state = ("ok", "sup", "sup", "ghost", "heal", "heal")
+  let statuses = ("Pending", "Recommended", "Awaiting", "Awaiting", "Accepted", "Released", "Released")
+  let st-state = ("ghost", "ok", "sup", "sup", "ghost", "heal", "heal")
+  let dx = 1.57
+  let hw = 0.74
   for (i, (kind, detail)) in entries.enumerate() {
-    let x = 0.95 + i * 1.83
-    rect((x - 0.8, 1.05), (x + 0.8, 1.75), radius: 0.06, fill: paper, stroke: 0.6pt + navy)
-    circle((x - 0.8, 1.75), radius: 0.12, fill: navy, stroke: none)
-    content((x - 0.8, 1.75), tb(str(i + 1), size: 4.8pt, fill: paper))
+    let x = 0.8 + i * dx
+    rect((x - hw, 1.05), (x + hw, 1.75), radius: 0.06, fill: paper, stroke: 0.6pt + navy)
+    circle((x - hw, 1.75), radius: 0.12, fill: navy, stroke: none)
+    content((x - hw, 1.75), tb(str(i + 1), size: 4.8pt, fill: paper))
     content((x, 1.52), tm(kind, size: 4.8pt), anchor: "center")
     content((x, 1.25), ti(detail, size: 4.8pt), anchor: "center")
     // status after this entry
     let s = S(st-state.at(i))
-    rect((x - 0.72, 2.35), (x + 0.72, 2.75), radius: 0.2, fill: s.fill, stroke: stk(st-state.at(i), w: 0.5pt))
+    rect((x - 0.68, 2.35), (x + 0.68, 2.75), radius: 0.2, fill: s.fill, stroke: stk(st-state.at(i), w: 0.5pt))
     content((x, 2.55), tb(statuses.at(i), size: 4.8pt, fill: s.text))
     line((x, 1.78), (x, 2.32), stroke: 0.45pt + slate.lighten(20%), mark: arrow-mark(slate))
   }
   content((0.0, 3.05), tb("status = fold(entries)", size: 5.4pt, fill: navy), anchor: "west")
   content((5.75, 3.05), ti("each arrow is apply(occurrence, entry)", size: 4.8pt), anchor: "west")
   // as-known-at cut
-  let xc = 0.95 + 2.5 * 1.83
+  let xc = 0.8 + 3.5 * dx
   line((xc, 0.55), (xc, 3.2), stroke: (paint: crash, thickness: 0.7pt, dash: "dashed"))
   content((xc, 0.42), tb("as known at T", size: 5pt, fill: crash), anchor: "north")
   rect((0.12, 0.62), (xc - 0.06, 0.92), radius: 0.05, fill: crash-soft.lighten(30%), stroke: none)
@@ -270,8 +273,8 @@
   arr("rec.south", (3.8, 0.57), c: slate)
   arr((4.75, 4.18), (4.35, 0.57), c: slate)
   arr("held.south", "exp.east", c: slate)
-  L((1.95, 1.65), "deadline or", "east", slate)
-  L((1.95, 1.45), "superseding event", "east", slate)
+  L((1.95, 1.65), "deadline, supersession,", "east", slate)
+  L((1.95, 1.45), "abandon or give-up", "east", slate)
 })
 
 // ═════════════════════════════════════════════════════════════
