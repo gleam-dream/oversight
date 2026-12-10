@@ -57,8 +57,13 @@ recommendation; both stand otherwise.
   for its jobs: the clinic's message leaves `GET /pending` at once, and the
   payout's seller is told at once that no payout could be proposed. Only a
   failed try snoozes either job, and the last try's failure ends the key
-  instead, so neither job's snooze limit (the tries) ever ends a key its
-  tries would still try. Grind gives a job that fails or is discarded no
+  instead. Each application refuses to start with more than 100 tries
+  (`max_tries`), and that maximum is each job's snooze limit, so the limit
+  never ends a key its tries would still try, even one admitted with more
+  tries than a later deployment configures. The payout agent job gets the
+  request's tries plus 20 counted attempts (`outage_attempts`), fixed at
+  admission: a run still working at the drive's deadline may spend one in
+  each try, and a store or Fabric outage still has twenty. Grind gives a job that fails or is discarded no
   transaction of its own, so an abandon the desk refuses there is added to
   the job's reason (and announced by the payout desk as `not_abandoned`),
   and a key still open lapses at its deadline.
