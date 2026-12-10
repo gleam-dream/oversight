@@ -48,13 +48,20 @@ key; ADR 0053 stands otherwise.
   - A contended store snoozes the job (the trigger's `Redeliver`, after 2
     seconds) instead of spending a counted attempt; a refusal no delivery
     changes sets the job aside and abandons the key, and one that is done
-    ends the job succeeded.
+    ends the job succeeded. Contention snoozes count against the same
+    snooze limit as failed tries (Grind's ceiling is one above it, 101):
+    a message with 100 tries whose store is contended twice after 99
+    failed tries reaches the limit before its last try, and its key is set
+    aside (abandoned) instead of given up. Failed tries alone never reach
+    it.
+  - The register job completes with the output `recommended` for a
+    recommended message, rather than the occurrence's status.
   - The events are best-effort: the trigger's observer runs after the
     settlement commits, so an event can be lost with its node, and an
     observer that raises never changes the job.
 - **What did not change.** The occurrence keys, admission in one
   transaction with the supersession, `retry_after`, the tries, the snooze
-  limit and the `recommended` event's once-only emission.
+  limit's value and the `recommended` event's once-only emission.
 - The tests hold the evidence:
   `a_redelivery_after_the_recommendation_reports_nothing_again_test`,
   `two_deliveries_of_the_registration_job_make_one_occurrence_test`,

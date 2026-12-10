@@ -226,11 +226,15 @@ const refusal_attempts = 5
 const lease_replays = 5
 
 /// The register job's triggers, with the application's budgets: a failed
-/// try is delivered again after `retry_after`, without counting an
-/// attempt; the job gets `refusal_attempts` counted attempts and
-/// `lease_replays` replays; and its snooze limit is `max_tries`, so the
-/// limit never ends a key its tries would still try, even one admitted
-/// with more tries than are configured now. `admit` and `register_worker`
+/// try is delivered again after `retry_after`, and a contended store after
+/// the library's default 2 seconds (`with_redeliver_after` is not set),
+/// neither counting an attempt; the job gets `refusal_attempts` counted
+/// attempts, each retried after `retry_after`, and `lease_replays`
+/// replays; and its snooze limit is `max_tries`, which failed tries and
+/// contention share. Failed tries alone never reach it, even for a key
+/// admitted with more tries than are configured now, but a store contended
+/// long enough can reach it before the last try, and the key is then set
+/// aside (abandoned) instead of given up. `admit` and `register_worker`
 /// use the same.
 pub fn triggers(env: Env) -> trigger.Triggers {
   let retry_after = env.retry_after
