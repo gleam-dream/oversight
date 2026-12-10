@@ -259,17 +259,19 @@ pub fn register_worker(env: Env) -> Worker(Submitted, String, String) {
     triggers(env),
     desk: env.desk,
     try: fn(submitted) { try(env, submitted.payload) },
-    observe: fn(_context, _submitted, worked) { observe(worked) },
+    observe: fn(context, _submitted, worked) {
+      observe(worked, worker.snooze_count(context))
+    },
   )
 }
 
 /// The application's events for what a delivery did: `recommended` from
 /// the delivery that wrote the recommendation, and `attempt_failed` from
-/// one whose try failed, once settled, so whether another try follows is
-/// what the record says. Best-effort, as the trigger's observer is: an
-/// event may be lost with its node, and a delivery that finds the key
-/// recommended emits nothing.
-fn observe(worked: decisions.Worked(Registration)) -> Nil {
+/// one whose try failed, once settled, with whether another try follows
+/// (`retries`). Best-effort, as the trigger's observer is: an event may be
+/// lost with its node, and a delivery that finds the key recommended emits
+/// nothing.
+fn observe(worked: decisions.Worked(Registration), snoozes: Int) -> Nil {
   case worked {
     decisions.Made(occurrence: known, ..) ->
       telemetry.emit(
@@ -288,13 +290,21 @@ fn observe(worked: decisions.Worked(Registration)) -> Nil {
           occurrence: decisions.key_to_string(decisions.attempt_key(attempt)),
           failure: model.describe(failure.cause),
           attempts: decisions.attempt_number(attempt),
-          retry: case standing {
-            decisions.Open(_) -> True
-            decisions.Recommended(_) | decisions.Ended(_) -> False
-          },
+          retry: retries(standing, snoozes:),
         ),
       )
     _ -> Nil
+  }
+}
+
+/// Whether a delivery whose try failed is followed by another try: the
+/// next try is open and the job, delivered again `snoozes` times so far,
+/// has not reached its snooze limit. At the limit the trigger abandons the
+/// key in this same delivery, so the open try never runs.
+pub fn retries(standing: decisions.Standing(o), snoozes snoozes: Int) -> Bool {
+  case standing {
+    decisions.Open(_) -> snoozes < max_tries
+    decisions.Recommended(_) | decisions.Ended(_) -> False
   }
 }
 

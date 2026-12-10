@@ -444,3 +444,22 @@ pub fn an_admission_that_waits_too_long_for_the_contact_is_delivered_again_test(
 fn int_range(count: Int) -> List(Int) {
   int.range(from: count - 1, to: -1, with: [], run: list.prepend)
 }
+
+/// A failed try's event promises another try only while the job is under
+/// its snooze limit: at the limit the trigger abandons the key in the same
+/// delivery, so the open try never runs.
+pub fn a_failed_try_at_the_snooze_limit_promises_no_retry_test() {
+  use env <- support.with_app(fn(config) { config })
+  let message = support.message(support.phone(), "Ana", support.ana_says)
+  let assert Ok(True) = store.insert_message(env.app.db, message)
+  let assert Ok(decisions.Open(_) as open) =
+    decisions_postgres.refusing(env.app.pool, decisions.expect(
+      env.app.desk,
+      _,
+      key: domain.key(message.id),
+      expectation: jobs.expectation(env.app.env, message),
+    ))
+
+  assert jobs.retries(open, snoozes: jobs.max_tries - 1)
+  assert !jobs.retries(open, snoozes: jobs.max_tries)
+}
