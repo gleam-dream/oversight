@@ -469,7 +469,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Decisions",
         layer: AgentsAndOversight,
-        status: "Hex 0.5 · integrations from Git",
+        status: "Hex 0.6 · integrations from Git",
         tiny: "Decision points with release-once",
         needs: [PersonDecides],
         deps: [JsonBlueprint, Sinal, Grind],
@@ -477,6 +477,7 @@ pub fn info(package: Package) -> Info {
         one: "A decision point: a model recommends, a versioned policy proceeds or asks a person (always a person when a fact it reads is unknown), and the final output reaches a gated tool at most once. Everything is an append-only record.",
         owns: [
           "Occurrences as append-only entries",
+          "Expectations: every trigger awaited, with a deadline and a number of tries",
           "Model runs that read a snapshot, each read once with one content",
           "Policy as versioned data, approvals, holds and undo windows",
           "Release at most once, in the transaction that writes your rows",

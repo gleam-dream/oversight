@@ -7,6 +7,7 @@ import clinic_registration/domain
 import clinic_registration/scripted
 import clinic_registration/store
 import clinic_registration/telemetry
+import decisions
 import decisions/occurrence
 import decisions/policy.{AnyoneHolding, Several}
 import gleam/dynamic/decode
@@ -136,7 +137,7 @@ pub fn a_rejection_needs_a_reason_and_registers_nobody_test() {
   assert support.eventually(5000, fn() {
     telemetry.mentioning(
       env.app.collector,
-      "settlement notice delivered for " <> waiting.id,
+      "settlement notice delivered for " <> decisions.key_to_string(waiting.id),
     )
     != []
   })

@@ -55,8 +55,14 @@ pub type Config {
     /// How long one model call may take, and one messaging request.
     model_deadline: Duration,
     messaging_deadline: Duration,
+    /// The wait before a failed model try is tried again.
     retry_after: Duration,
-    max_attempts: Int,
+    /// How many model tries one message gets; at least one and at most
+    /// `jobs.max_tries`.
+    tries: Int,
+    /// How long after its arrival a message may still be registered by the
+    /// model. Keep it longer than its tries can take.
+    recommend_within: Duration,
     reconcile_after: Duration,
     configuration: llm.Configuration,
     /// Added to the store's clock (`decisions_postgres.with_clock_offset`).
@@ -95,7 +101,8 @@ pub fn default_config(
     model_deadline: duration.seconds(2),
     messaging_deadline: duration.milliseconds(400),
     retry_after: duration.milliseconds(200),
-    max_attempts: 4,
+    tries: 4,
+    recommend_within: duration.minutes(30),
     reconcile_after: duration.milliseconds(300),
     configuration: llm.first(),
     clock_offset: duration.seconds(0),
@@ -130,6 +137,15 @@ pub type App {
 }
 
 pub fn start(config: Config) -> Result(App, String) {
+  // Checked before anything starts, so a refusal leaves nothing running.
+  use Nil <- result.try(case config.tries > jobs.max_tries {
+    True -> Error("tries must be at most " <> int.to_string(jobs.max_tries))
+    False -> Ok(Nil)
+  })
+  use tries <- result.try(
+    decisions.tries(config.tries)
+    |> result.replace_error("tries must be at least 1"),
+  )
   let pool_name = process.new_name("clinic_pool")
   use pool_config <- result.try(
     pog.url_config(pool_name, config.database_url)
@@ -174,7 +190,8 @@ pub fn start(config: Config) -> Result(App, String) {
         deadline: config.messaging_deadline,
       ),
       retry_after: config.retry_after,
-      max_attempts: config.max_attempts,
+      tries:,
+      recommend_within: config.recommend_within,
       reconcile_after: config.reconcile_after,
       after_model: config.after_model,
     )
@@ -316,15 +333,11 @@ fn migrate(url: String) -> Result(Nil, String) {
       pog.start(pog.pool_size(config, 1))
       |> result.replace_error("no database to migrate"),
     )
-    // Every migration of the record's, applied at every start. The third
-    // drops the append function a decisions_postgres 0.4 node calls, so
-    // this application is not upgraded node by node across that release:
-    // every 0.4 node stops before the first 0.5 node starts. A deployment
-    // that replaces nodes one by one migrates in a deploy step instead,
-    // once no 0.4 node is left.
-    // decisions_postgres 0.6 adds no migration, and the same order holds
-    // across it: a node on core 0.5 can record a failure cause a node on
-    // core 0.4 cannot read, so every older node stops first.
+    // The record's schema, applied at every start: decisions_postgres 0.7
+    // is one baseline migration that creates its tables whole and upgrades
+    // no earlier schema (ADR-0097). A deployment on an earlier release
+    // drains it and starts 0.7 on a fresh schema, with every older node
+    // stopped first; nothing an earlier node wrote is read.
     use Nil <- result.try(
       decisions_postgres.migrate(decisions_postgres.pool(config.pool_name))
       |> result.map_error(decisions_postgres.describe_migrate_error),

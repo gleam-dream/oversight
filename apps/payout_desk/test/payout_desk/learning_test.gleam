@@ -35,10 +35,13 @@ pub fn finance_decisions_are_tallied_and_replayed_test() {
   // Every request expected its payout, and each became one.
   assert summary.coverage
     == learning.Coverage(
-      expected: 3,
+      records: 3,
+      recommended_in_time: 3,
       superseded_before: 0,
       lapsed_before: 0,
       still_expected: 0,
+      abandoned_before: 0,
+      gave_up_before: 0,
     )
 
   let #(examples, missing) = review.export(running.db, known)

@@ -35,8 +35,8 @@ import pog
 
 /// Every record of the point, in id order, read page by page from the heads
 /// (`decisions_postgres/queue.occurrences_of`): occurrences, and records
-/// that never began (still expected, or superseded before a
-/// recommendation).
+/// that never began (still expected, or ended before a recommendation:
+/// superseded, lapsed, or given up).
 pub fn records(
   db: decisions_postgres.Pool,
   desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
@@ -47,7 +47,7 @@ pub fn records(
 fn records_after(
   db: decisions_postgres.Pool,
   desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
-  after: Option(String),
+  after: Option(decisions.Key),
   so_far: List(decisions.Record(Registration)),
 ) -> Result(List(decisions.Record(Registration)), String) {
   use page <- result.try(
@@ -86,8 +86,10 @@ pub fn recorded(
   })
 }
 
-/// How many messages expected a registration, how many a newer message
-/// superseded before a recommendation, and how many are still expected.
+/// How many messages expected a registration and how each stands: how many
+/// were recommended in time, how many a newer message superseded, how many
+/// lapsed or gave up before a recommendation, and how many are still
+/// expected.
 pub fn coverage(
   db: decisions_postgres.Pool,
   desk: Desk(Registration, Ordinary, decisions_postgres.Tx),
@@ -132,8 +134,10 @@ fn describe_export_error(error: learning.ExportError) -> String {
       <> ref.id
       <> "): "
       <> model.describe(failure.cause)
-    learning.TwoContents(name:, argument:, ..) ->
-      "two contents for " <> name <> "(" <> argument <> ")"
+    learning.CorruptRecord(name:, argument:, ..) ->
+      "two contents for " <> name <> "(" <> argument <> ") on the record"
+    learning.ArchiveDisagrees(name:, argument:, ..) ->
+      "the archive disagrees on " <> name <> "(" <> argument <> ")"
   }
 }
 
@@ -195,7 +199,7 @@ pub fn rerun(
 /// A read the model received that would answer differently now.
 pub type Drift {
   Drift(
-    occurrence: String,
+    occurrence: decisions.Key,
     read: String,
     argument: String,
     recorded: Ref,

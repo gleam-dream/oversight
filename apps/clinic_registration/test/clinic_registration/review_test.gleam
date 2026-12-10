@@ -7,6 +7,8 @@ import clinic_registration/app
 import clinic_registration/desk
 import clinic_registration/domain
 import clinic_registration/scripted
+import decisions
+import decisions/key
 import decisions/learning
 import decisions/policy
 import gleam/dynamic/decode
@@ -17,7 +19,12 @@ import support
 /// A message whose registration the policy samples.
 fn sampled_message(phone: String) -> domain.Inbound {
   let message = support.message(phone, "Ana", support.ana_says)
-  case policy.is_sampled(policy.PerCent(20), domain.key(message.id)) {
+  case
+    policy.is_sampled(
+      policy.PerCent(20),
+      decisions.key_to_string(domain.key(message.id)),
+    )
+  {
     True -> message
     False -> sampled_message(phone)
   }
@@ -40,7 +47,7 @@ pub fn the_manager_reviews_a_sampled_registration_test() {
 
   let reviews = fn() {
     support.call(env, http.Get, "/reviews", support.marta, "").body
-    |> support.field(["reviews"], decode.list(decode.string))
+    |> support.field(["reviews"], decode.list(key.decoder()))
   }
   assert reviews() == [released.id]
 
@@ -49,7 +56,7 @@ pub fn the_manager_reviews_a_sampled_registration_test() {
     support.call(
       env,
       http.Post,
-      "/cards/" <> released.id <> "/open",
+      support.card(released.id, "open"),
       support.felipe,
       "",
     )
@@ -60,7 +67,7 @@ pub fn the_manager_reviews_a_sampled_registration_test() {
     support.call(
       env,
       http.Post,
-      "/cards/" <> released.id <> "/review",
+      support.card(released.id, "review"),
       support.marta,
       "{\"seen\":" <> support.show(seen) <> ",\"verdict\":{\"t\":\"approve\"}}",
     )

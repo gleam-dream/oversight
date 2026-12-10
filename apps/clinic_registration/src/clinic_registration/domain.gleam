@@ -111,18 +111,24 @@ pub fn trigger(message_id: String) -> Trigger {
 }
 
 /// The occurrence key of a message. One message admits at most one
-/// occurrence; the prefix keeps the key inside this point's namespace. The
-/// store refuses an occurrence id over 255 bytes, and the channel's ids
-/// are its own: an id longer than 200 bytes is replaced by its SHA-256, so
-/// every key fits and stays one per message.
-pub fn key(message_id: String) -> String {
-  "registration:" <> bounded(message_id)
+/// occurrence; the prefix keeps the key inside this point's namespace. A
+/// key holds at most 255 bytes and no U+0000, and the channel's ids are its
+/// own: `bounded` replaces one that could break either rule by its
+/// SHA-256, so every message has a key, and one per message.
+pub fn key(message_id: String) -> decisions.Key {
+  // `bounded` gives at most 200 bytes without U+0000, under a non-empty
+  // prefix: always a key.
+  let assert Ok(key) = decisions.key("registration:" <> bounded(message_id))
+  key
 }
 
-/// A message id short enough to build keys from: itself up to 200 bytes,
-/// otherwise `sha256:` and its digest.
+/// A message id short enough to build keys from, without U+0000: itself
+/// when it is, otherwise `sha256:` and its digest.
 pub fn bounded(message_id: String) -> String {
-  case string.byte_size(message_id) > 200 {
+  case
+    string.byte_size(message_id) > 200
+    || string.contains(message_id, "\u{0000}")
+  {
     False -> message_id
     True ->
       "sha256:"

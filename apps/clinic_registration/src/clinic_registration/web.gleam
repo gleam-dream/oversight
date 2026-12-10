@@ -16,8 +16,9 @@
 ////   changes nothing and counts toward agreement.
 //// - `POST /cards/:occurrence/withdraw` takes back, during its undo window,
 ////   a registration the policy let proceed (reception may).
-//// - `GET /pending` lists the messages still waiting for a recommendation
-////   and since when (`decisions_postgres/queue.pending`), for an operator.
+//// - `GET /pending` lists the messages still waiting for a recommendation,
+////   since when, and until when the model may still register them
+////   (`decisions_postgres/queue.pending`), for an operator.
 //// - `POST /inbound` is the channel's webhook for a new message. Its body
 ////   must carry the channel's signature in `x-channel-signature`
 ////   (`access.sign`); any other delivery is a 401 and admits nothing.
@@ -47,7 +48,9 @@ import clinic_registration/domain.{type Inbound, type Registration}
 import clinic_registration/jobs
 import clinic_registration/llm
 import clinic_registration/telemetry
-import decisions.{type Desk, type Ordinary, type Refusal, Ticket}
+import decisions.{type Desk, type Key, type Ordinary, type Refusal, Ticket}
+import decisions/ending
+import decisions/key
 import decisions/occurrence
 import decisions/vocabulary.{
   type Validator, type Verdict, Approve, Correct, Reject,
@@ -143,17 +146,35 @@ fn staff_routes(req: wisp.Request, routes: Routes) -> wisp.Response {
       use validator <- require_validator(req, routes)
       case method, segments {
         Get, ["queue"] -> show_queue(routes, validator)
-        Post, ["cards", id, "open"] -> open(routes, validator, id)
-        Post, ["cards", id, "verdict"] ->
-          verdict(req, routes, validator, id, Deciding)
+        Post, ["cards", id, "open"] -> {
+          use key <- card_key(id)
+          open(routes, validator, key)
+        }
+        Post, ["cards", id, "verdict"] -> {
+          use key <- card_key(id)
+          verdict(req, routes, validator, key, Deciding)
+        }
         Get, ["reviews"] -> show_reviews(routes)
-        Post, ["cards", id, "withdraw"] -> withdraw(routes, validator, id)
+        Post, ["cards", id, "withdraw"] -> {
+          use key <- card_key(id)
+          withdraw(routes, validator, key)
+        }
         Get, ["pending"] -> show_pending(routes)
-        Post, ["cards", id, "review"] ->
-          verdict(req, routes, validator, id, Reviewing)
+        Post, ["cards", id, "review"] -> {
+          use key <- card_key(id)
+          verdict(req, routes, validator, key, Reviewing)
+        }
         _, _ -> wisp.not_found()
       }
     }
+  }
+}
+
+/// The occurrence a card route names. Text that is no key names no card.
+fn card_key(id: String, next: fn(Key) -> wisp.Response) -> wisp.Response {
+  case decisions.key(id) {
+    Ok(key) -> next(key)
+    Error(error) -> error_response(404, "unknown_card", key.describe(error))
   }
 }
 
@@ -335,7 +356,7 @@ fn show_queue(routes: Routes, validator: Validator) -> wisp.Response {
           "cards",
           json.array(cards, fn(card: queue.Queued) {
             json.object([
-              #("occurrence", json.string(card.occurrence)),
+              #("occurrence", key_json(card.occurrence)),
               #("point", json.string(card.point)),
               #("due", wire.optional(card.due, wire.time)),
               #("arrived", wire.time(card.arrived)),
@@ -352,7 +373,7 @@ fn show_queue(routes: Routes, validator: Validator) -> wisp.Response {
 
 /// Take back a registration the policy let proceed, during its undo
 /// window. The point lets reception do it (`withdrawn_by`).
-fn withdraw(routes: Routes, validator: Validator, id: String) -> wisp.Response {
+fn withdraw(routes: Routes, validator: Validator, id: Key) -> wisp.Response {
   case
     decisions_postgres.transaction(routes.pool, decisions.withdraw_as(
       routes.desk,
@@ -363,7 +384,7 @@ fn withdraw(routes: Routes, validator: Validator, id: String) -> wisp.Response {
   {
     Ok(known) ->
       json.object([
-        #("occurrence", json.string(known.id)),
+        #("occurrence", key_json(known.id)),
         #("status", json.string(occurrence.status_name(known.status))),
       ])
       |> json.to_string
@@ -373,8 +394,9 @@ fn withdraw(routes: Routes, validator: Validator, id: String) -> wisp.Response {
 }
 
 /// The messages still waiting for a recommendation, the oldest first, with
-/// when each was received: their model has not answered yet, or has only
-/// failed.
+/// when each was received and when its expectation lapses (`due`): their
+/// model has not answered yet, or has only failed with tries left. A
+/// message whose tries ran out gave up and is not listed.
 fn show_pending(routes: Routes) -> wisp.Response {
   case
     queue.pending(routes.pool, point: domain.point_name, limit: 50, after: None)
@@ -385,8 +407,9 @@ fn show_pending(routes: Routes) -> wisp.Response {
           "pending",
           json.array(records, fn(record: queue.Summary) {
             json.object([
-              #("occurrence", json.string(record.occurrence)),
+              #("occurrence", key_json(record.occurrence)),
               #("since", wire.time(record.arrived)),
+              #("due", wire.optional(record.due, wire.time)),
             ])
           }),
         ),
@@ -405,7 +428,7 @@ fn show_pending(routes: Routes) -> wisp.Response {
 fn show_reviews(routes: Routes) -> wisp.Response {
   case queue.review_queue(routes.pool, domain.point_name, limit: 50) {
     Ok(ids) ->
-      json.object([#("reviews", json.array(ids, json.string))])
+      json.object([#("reviews", json.array(ids, key_json))])
       |> json.to_string
       |> wisp.json_response(200)
     Error(_) ->
@@ -413,7 +436,7 @@ fn show_reviews(routes: Routes) -> wisp.Response {
   }
 }
 
-fn open(routes: Routes, validator: Validator, id: String) -> wisp.Response {
+fn open(routes: Routes, validator: Validator, id: Key) -> wisp.Response {
   let opened =
     decisions_postgres.transaction(routes.pool, decisions.open(
       routes.desk,
@@ -439,7 +462,7 @@ fn verdict(
   req: wisp.Request,
   routes: Routes,
   validator: Validator,
-  id: String,
+  id: Key,
   giving: Giving,
 ) -> wisp.Response {
   use body <- wisp.require_string_body(req)
@@ -491,7 +514,7 @@ fn verdict(
       telemetry.emit(
         telemetry.verdict_given(),
         telemetry.Verdict(
-          occurrence: id,
+          occurrence: decisions.key_to_string(id),
           validator: validator.subject,
           verdict: case giving {
             Deciding -> verdict_name(verdict)
@@ -503,7 +526,7 @@ fn verdict(
       case decided {
         Ok(known) ->
           json.object([
-            #("occurrence", json.string(known.id)),
+            #("occurrence", key_json(known.id)),
             #("status", json.string(occurrence.status_name(known.status))),
           ])
           |> json.to_string
@@ -595,9 +618,8 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
     decisions.AlreadyDecided(..) ->
       error_response(409, "already_decided", detail)
     decisions.NotAwaiting -> error_response(410, "not_awaiting", detail)
-    decisions.SupersededBefore(..) -> error_response(410, "superseded", detail)
-    decisions.DeadlinePassedBefore(..) ->
-      error_response(410, "deadline_passed", detail)
+    decisions.EndedBefore(cause:) ->
+      error_response(410, ended_code(cause), detail)
     decisions.NotEligible | decisions.NeverShown | decisions.NotTheDecider ->
       error_response(403, "not_yours", detail)
     decisions.VerdictNotAllowed
@@ -632,8 +654,12 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
     | decisions.NothingLeft
     | decisions.ItemHandedOver(..)
     | decisions.NotHandedOver(..)
-    | decisions.ReservedParent(..) ->
-      error_response(409, "not_possible", detail)
+    | decisions.ReservedParent(..)
+    | // Only the registration job expects, tries and settles; no card
+      // verb does.
+      decisions.NotExpected
+    | decisions.ExpectedOtherwise(..)
+    | decisions.BadDeadline -> error_response(409, "not_possible", detail)
     // The policy in force denies what this verdict would leave. Nothing
     // was released; the staff member rejects the registration or corrects
     // it to something the policy allows.
@@ -655,6 +681,21 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
       error_response(503, "unavailable", "the desk cannot do this now")
     }
   }
+}
+
+/// How a record that never began ended, as the code of its 410.
+fn ended_code(cause: ending.ExpiryCause) -> String {
+  case cause {
+    ending.Superseded(..) -> "superseded"
+    ending.DeadlinePassed -> "deadline_passed"
+    ending.GaveUp(..) -> "given_up"
+    ending.Abandoned(..) -> "abandoned"
+    ending.Recalled -> "recalled"
+  }
+}
+
+fn key_json(key: Key) -> json.Json {
+  json.string(decisions.key_to_string(key))
 }
 
 fn error_response(status: Int, code: String, detail: String) -> wisp.Response {

@@ -13,12 +13,12 @@ import clinic_registration/scripted
 import clinic_registration/store
 import clinic_registration/telemetry
 import decisions
+import decisions/ending.{DeadlinePassed, Superseded}
 import decisions/fact
+import decisions/key
 import decisions/occurrence
 import decisions/policy.{AnyoneHolding, Ask, Never, Proceed, When}
-import decisions/vocabulary.{
-  DeadlinePassed, Flag, ModelCall, Performed, Superseded,
-}
+import decisions/vocabulary.{Flag, ModelCall, Performed}
 import decisions_postgres
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -178,7 +178,7 @@ pub fn reception_takes_back_a_registration_during_its_undo_window_test() {
     support.call(
       env,
       http.Post,
-      "/cards/" <> held.id <> "/withdraw",
+      support.card(held.id, "withdraw"),
       support.marta,
       "",
     )
@@ -187,7 +187,7 @@ pub fn reception_takes_back_a_registration_during_its_undo_window_test() {
     support.call(
       env,
       http.Post,
-      "/cards/" <> held.id <> "/withdraw",
+      support.card(held.id, "withdraw"),
       support.felipe,
       "",
     )
@@ -270,7 +270,7 @@ pub fn a_possible_duplicate_asks_the_manager_test() {
     support.call(env, http.Get, "/queue", validator, "").body
     |> support.field(
       ["cards"],
-      decode.list(decode.at(["occurrence"], decode.string)),
+      decode.list(decode.at(["occurrence"], key.decoder())),
     )
   }
   assert !list.contains(queued(support.felipe), waiting.id)
@@ -279,7 +279,7 @@ pub fn a_possible_duplicate_asks_the_manager_test() {
     support.call(
       env,
       http.Post,
-      "/cards/" <> waiting.id <> "/open",
+      support.card(waiting.id, "open"),
       support.felipe,
       "",
     )
@@ -334,7 +334,7 @@ pub fn an_escalation_pending_across_a_restart_is_delivered_test() {
     support.call(second, http.Get, "/queue", support.marta, "").body
     |> support.field(
       ["cards"],
-      decode.list(decode.at(["occurrence"], decode.string)),
+      decode.list(decode.at(["occurrence"], key.decoder())),
     )
   assert list.contains(marta_sees, waiting.id)
   app.stop(second.app)
@@ -377,7 +377,7 @@ pub fn a_wake_up_whose_job_was_lost_is_swept_and_delivered_test() {
   })
   assert telemetry.mentioning(
       second.app.collector,
-      "wake-up delivered for " <> waiting.id,
+      "wake-up delivered for " <> decisions.key_to_string(waiting.id),
     )
     != []
   app.stop(second.app)
@@ -413,7 +413,7 @@ pub fn a_verdict_after_the_validity_passed_is_refused_test() {
     support.call(
       later,
       http.Post,
-      "/cards/" <> waiting.id <> "/open",
+      support.card(waiting.id, "open"),
       support.felipe,
       "",
     )

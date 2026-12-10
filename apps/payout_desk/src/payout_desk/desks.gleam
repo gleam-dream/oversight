@@ -12,12 +12,14 @@
 ////   recommends, its policy lets the answer through, and its gated tool
 ////   informs the payout that consulted it, in the same transaction.
 
-import decisions.{type Desk, type Gated, type Ordinary, Gated}
+import decisions.{type Desk, type Gated, type Key, type Ordinary, Gated}
 import decisions/fact
+import decisions/key
 import decisions/store.{type Port}
+import decisions/tries
 import decisions/vocabulary.{
-  type Manifest, type Ref, Manifest, ParentOccurrence, Recommendation, Ref,
-  RuleFired, Rules, Subject, Trigger,
+  type Manifest, type Ref, FromOccurrence, Manifest, ParentOccurrence,
+  Recommendation, Ref, RuleFired, Rules, Subject, Trigger,
 }
 import decisions_postgres.{type Tx}
 import gleam/int
@@ -189,8 +191,8 @@ fn write_instruction(desks: Desks) -> Gated(Payout, Tx) {
       db.write_instruction(
         decisions_postgres.connection(tx),
         db.Instruction(
-          release_key: decisions.key(released),
-          occurrence: decisions.occurrence_of(released),
+          release_key: decisions.release_key(released),
+          occurrence: decisions.key_to_string(decisions.occurrence_of(released)),
           seller: payout.seller,
           order: payout.order,
           amount_cents: domain.cents_to_int(payout.amount_cents),
@@ -202,24 +204,37 @@ fn write_instruction(desks: Desks) -> Gated(Payout, Tx) {
 }
 
 /// The consult handler: the risk rule recommends about the seller, once
-/// per consulting payout.
+/// per consulting payout. The rule answers in the consulting transaction,
+/// so its expectation is written with the recommendation and allows that
+/// one try; a recommendation written with its expectation is never late,
+/// so `recommend_by` bounds nothing here.
 fn assess(
   desks: Desks,
   tx: Tx,
-  payout: String,
+  payout: Key,
   seller: String,
 ) -> Result(Nil, String) {
   use chargebacks <- result.try(
     db.chargebacks_90_days(decisions_postgres.connection(tx), seller)
     |> result.map_error(db.describe),
   )
+  let payout_id = decisions.key_to_string(payout)
+  // A payout key is at most 71 bytes (`jobs.request_key`), so this one fits.
+  use risk_key <- result.try(
+    decisions.key("risk:" <> payout_id) |> result.map_error(key.describe),
+  )
   decisions.recommend_once(
     risk(desks),
     tx,
-    key: "risk:" <> payout,
-    proposal: decisions.proposal(
-      trigger: Trigger(kind: "consultation", id: payout),
+    key: risk_key,
+    expectation: decisions.expectation(
+      trigger: Trigger(kind: "consultation", id: payout_id),
       about: Subject(kind: "seller", id: seller),
+      // Bounds nothing: the recommendation is written with its expectation.
+      recommend_by: decisions.Within(duration.minutes(1)),
+      tries: tries.one,
+    ),
+    proposal: decisions.proposal(
       context: Manifest(
         refs: [Ref("chargebacks_90_days", seller, int.to_string(chargebacks))],
         renderer: "risk-1",
@@ -232,7 +247,7 @@ fn assess(
         reads: vocabulary.no_reads,
       ),
     )
-      |> decisions.hanging_from(ParentOccurrence(payout)),
+      |> decisions.hanging_from(FromOccurrence(payout)),
   )
   |> result.replace(Nil)
   |> result.map_error(decisions.describe)

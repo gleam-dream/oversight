@@ -1,9 +1,13 @@
 //// What follows a settlement, time as a fact, edits and appeals.
 
 import decisions
+import decisions/ending.{Abandoned, DeadlinePassed, GaveUp, Superseded}
+import decisions/fact
+import decisions/model
 import decisions/occurrence
 import decisions/vocabulary.{
-  Approve, Assessment, DeadlinePassed, Reason, Reject, Superseded, Wrong,
+  Approve, Assessment, Manifest, Reason, Recommendation, Reject, RuleFired,
+  Rules, Wrong,
 }
 import decisions_otp/runtime
 import decisions_otp/store
@@ -16,7 +20,9 @@ import gleam/time/duration
 import moderation_desk/app
 import moderation_desk/desk.{Moderating, Person}
 import moderation_desk/domain
+import moderation_desk/followers
 import moderation_desk/intake
+import moderation_desk/models
 import moderation_desk/point
 import moderation_desk/scripted
 import moderation_desk/wiring
@@ -53,14 +59,14 @@ pub fn a_release_publishes_hides_or_escalates_once_test() {
   assert support.reading(a, store.get(_, wiring.safety, threat.id))
     == Ok("threat of violence")
   assert list.sort(support.notified(a), fn(x, y) { compare(x.0, y.0) })
-    == list.sort(list.map(posts, fn(p) { #(wiring.key(p), 1) }), fn(x, y) {
+    == list.sort(list.map(posts, fn(p) { #(support.key(p), 1) }), fn(x, y) {
       compare(x.0, y.0)
     })
   app.stop(a)
 }
 
-fn compare(a: String, b: String) -> order.Order {
-  string.compare(a, b)
+fn compare(a: decisions.Key, b: decisions.Key) -> order.Order {
+  string.compare(decisions.key_to_string(a), decisions.key_to_string(b))
 }
 
 /// Nobody is on duty. After 30 minutes the occurrence waits for seniors;
@@ -156,7 +162,7 @@ pub fn the_escalation_accepts_only_what_the_standing_approvals_meet_test() {
       s,
       app.desk_of(a),
       desk.moderator("bia"),
-      wiring.key(first),
+      support.key(first),
       Approve,
     )
   let assert Ok(_) =
@@ -164,7 +170,7 @@ pub fn the_escalation_accepts_only_what_the_standing_approvals_meet_test() {
       s,
       app.desk_of(a),
       desk.senior("carla"),
-      wiring.key(second),
+      support.key(second),
       Approve,
     )
   assert support.awaiting(a, first) == [point.moderators]
@@ -202,12 +208,12 @@ pub fn an_edit_supersedes_a_waiting_recommendation_test() {
     store.transaction(app.store_of(a), decisions.read(
       app.desk_of(a),
       _,
-      occurrence: wiring.key(insult),
+      occurrence: support.key(insult),
     ))
   assert old.status == occurrence.Expired(Superseded(point.edited))
   assert support.visibility(a, insult) == Ok(domain.Published)
   // One notification, about the new revision.
-  assert support.notified(a) == [#(wiring.key(edited.post), 1)]
+  assert support.notified(a) == [#(support.key(edited.post), 1)]
   support.check(a)
   app.stop(a)
 }
@@ -258,7 +264,7 @@ pub fn a_rejection_hides_the_post_pending_review_test() {
       app.store_of(a),
       app.desk_of(a),
       desk.moderator("bia"),
-      wiring.key(post),
+      support.key(post),
       Reject(Reason("unclear", None)),
     )
   support.settle(a, [post], within: 5000)
@@ -278,7 +284,7 @@ pub fn a_senior_takes_back_a_held_hide_test() {
   support.receive_all(a, [spam])
   let assert True =
     app.wait_until(fn() { app.all_settled_or_held(a, [spam]) }, within: 5000)
-  let key = wiring.key(spam)
+  let key = support.key(spam)
   let assert occurrence.Held(final: domain.Hide(domain.Spam), ..) =
     support.occurrence(a, spam).status
   let assert Error(_) =
@@ -330,13 +336,112 @@ pub fn an_edit_during_the_hold_supersedes_the_held_hide_test() {
     store.transaction(app.store_of(a), decisions.read(
       app.desk_of(a),
       _,
-      occurrence: wiring.key(spam),
+      occurrence: support.key(spam),
     ))
   assert old.status == occurrence.Expired(Superseded(point.edited))
   assert support.visibility(a, spam) == Ok(domain.Published)
   // One release: the new revision's publish.
   assert support.reading(a, store.count(_, wiring.released)) == 1
-  assert support.notified(a) == [#(wiring.key(edited.post), 1)]
+  assert support.notified(a) == [#(support.key(edited.post), 1)]
   support.check(a)
+  app.stop(a)
+}
+
+/// Record a recommendation for `post` after its expectation was ended by
+/// `end`, and read back the occurrence it began.
+fn recommended_late(
+  a: app.App,
+  post: domain.Post,
+  within: duration.Duration,
+  end: fn(decisions.Key, decisions.Attempt) -> Nil,
+) -> occurrence.Occurrence(domain.Action) {
+  let key = support.key(post)
+  let assert Ok(decisions.Open(attempt)) =
+    store.transaction(app.store_of(a), decisions.expect(
+      app.desk_of(a),
+      _,
+      key:,
+      expectation: decisions.expectation(
+        trigger: models.trigger(key),
+        about: wiring.subject(post.id),
+        recommend_by: decisions.Within(within),
+        tries: point.tries(),
+      ),
+    ))
+  end(key, attempt)
+  let proposal =
+    decisions.proposal(
+      context: Manifest(
+        refs: [wiring.post_ref(post)],
+        renderer: wiring.renderer,
+      ),
+      recommending: Recommendation(
+        output: domain.Publish,
+        by: Rules(name: "moderation-rules", version: "1"),
+        explanation: RuleFired("short-thanks"),
+        signals: [
+          fact.set(point.stage(), "rules"),
+          fact.set(point.category(), "clean"),
+          fact.set(point.confidence(), 1.0),
+        ],
+        reads: vocabulary.no_reads,
+      ),
+    )
+  let assert Ok(decisions.Recommended(known)) =
+    store.transaction(app.store_of(a), decisions.settle(
+      app.desk_of(a),
+      _,
+      attempt:,
+      with: decisions.Recommend(proposal),
+    ))
+  known
+}
+
+/// A recommendation recorded after its expectation was abandoned, given up
+/// or lapsed begins expired with that ending, and nobody is asked about
+/// it. The platform reads each as superseded: the post waits for its next
+/// revision, as it does after a give-up before any recommendation.
+pub fn a_recommendation_after_its_expectation_ended_is_superseded_test() {
+  let a = support.start(nobody())
+  let in_an_hour = duration.minutes(60)
+
+  let abandoned =
+    recommended_late(a, scripted.post(9001), in_an_hour, fn(key, _) {
+      let assert Ok(_) =
+        store.transaction(app.store_of(a), decisions.abandon(
+          app.desk_of(a),
+          _,
+          key:,
+          reason: "the revision is gone",
+        ))
+      Nil
+    })
+  let assert occurrence.Expired(cause: Abandoned(_)) = abandoned.status
+  assert followers.settlement(abandoned) == Ok(domain.Superseded)
+
+  let given_up =
+    recommended_late(a, scripted.post(9002), in_an_hour, fn(_, attempt) {
+      let assert Ok(_) =
+        store.transaction(app.store_of(a), decisions.settle(
+          app.desk_of(a),
+          _,
+          attempt:,
+          with: decisions.GaveUp(model.failure(model.Declined("broken"))),
+        ))
+      Nil
+    })
+  let assert occurrence.Expired(cause: GaveUp(_)) = given_up.status
+  assert followers.settlement(given_up) == Ok(domain.Superseded)
+
+  let lapsed =
+    recommended_late(
+      a,
+      scripted.post(9003),
+      duration.milliseconds(50),
+      fn(_, _) { process.sleep(200) },
+    )
+  assert lapsed.status == occurrence.Expired(cause: DeadlinePassed)
+  assert occurrence.ended_before(lapsed) != None
+  assert followers.settlement(lapsed) == Ok(domain.Superseded)
   app.stop(a)
 }

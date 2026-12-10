@@ -6,9 +6,10 @@
 //// it crashes, its supervisor starts it again, and the new process opens
 //// the card again and records the refusal of that showing.
 
+import decisions
+import decisions/ending.{Superseded}
 import decisions/occurrence
 import decisions/store as port
-import decisions/vocabulary.{Superseded}
 import decisions_otp/store.{type Tx}
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -60,7 +61,7 @@ fn failing_refusals(faults: Subject(Fault)) -> port.Port(Tx) {
   })
 }
 
-fn refusals(a: App, id: String) -> Int {
+fn refusals(a: App, id: decisions.Key) -> Int {
   store.entries(app.store_of(a), id)
   |> list.count(fn(entry: port.Stored) { entry.kind == "verdict_refused" })
 }
@@ -89,11 +90,18 @@ pub fn a_failed_refusal_write_restarts_the_moderator_test() {
   let name = support.person(a, "ana")
   let assert Ok(first) = process.named(name)
   let post = scripted.post(50)
-  let key = wiring.key(post)
+  let key = support.key(post)
   support.receive_all(a, [post])
   let assert True =
     app.wait_until(
-      fn() { support.reading(a, store.get(_, wiring.claims, key)) == Ok("ana") },
+      fn() {
+        support.reading(a, store.get(
+          _,
+          wiring.claims,
+          decisions.key_to_string(key),
+        ))
+        == Ok("ana")
+      },
       within: 5000,
     )
   let assert Ok(Nil) =
@@ -135,11 +143,18 @@ pub fn a_refused_verdict_takes_the_card_off_every_queue_test() {
       support.with_people([moderator("ana", True), moderator("bea", False)]),
     )
   let post = scripted.post(50)
-  let key = wiring.key(post)
+  let key = support.key(post)
   support.receive_all(a, [post])
   let assert True =
     app.wait_until(
-      fn() { support.reading(a, store.get(_, wiring.claims, key)) == Ok("ana") },
+      fn() {
+        support.reading(a, store.get(
+          _,
+          wiring.claims,
+          decisions.key_to_string(key),
+        ))
+        == Ok("ana")
+      },
       within: 5000,
     )
   let assert Ok(Nil) =
@@ -164,6 +179,11 @@ pub fn a_refused_verdict_takes_the_card_off_every_queue_test() {
     fn() { store.backlog(app.store_of(a)).undelivered(1) == Ok([]) },
     within: 5000,
   )
-  assert support.reading(a, store.get(_, wiring.claims, key)) == Error(Nil)
+  assert support.reading(a, store.get(
+      _,
+      wiring.claims,
+      decisions.key_to_string(key),
+    ))
+    == Error(Nil)
   app.stop(a)
 }

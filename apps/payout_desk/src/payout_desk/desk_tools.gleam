@@ -16,7 +16,8 @@
 //// The caller is the person the bearer token names (`auth`); the decision
 //// sets they hold are the application's (`db.validator`).
 
-import decisions.{type Desk, type Ordinary, Ticket}
+import decisions.{type Desk, type Key, type Ordinary, Ticket}
+import decisions/key
 import decisions/occurrence.{type Occurrence}
 import decisions/policy
 import decisions/view.{type View}
@@ -306,7 +307,7 @@ pub fn payout_queue(
       let #(waiting_for, need) = waiting(known)
       use not_for_request <- result.map(not_for_request(deps, known))
       Queued(
-        occurrence: known.id,
+        occurrence: decisions.key_to_string(known.id),
         seller: standing.seller,
         order: standing.order,
         amount_cents: domain.cents_to_int(standing.amount_cents),
@@ -320,13 +321,21 @@ pub fn payout_queue(
   QueueReply(payouts:)
 }
 
-fn read(deps: Deps, id: String) -> Result(Occurrence(Payout), String) {
+fn read(deps: Deps, id: Key) -> Result(Occurrence(Payout), String) {
   decisions_postgres.transaction(deps.pool, decisions.read(
     deps.desk(),
     _,
     occurrence: id,
   ))
   |> result.map_error(decisions_postgres.describe)
+}
+
+/// The occurrence a caller names by its id.
+fn occurrence_key(id: String) -> Result(Key, String) {
+  decisions.key(id)
+  |> result.map_error(fn(error) {
+    "no occurrence " <> id <> ": " <> key.describe(error)
+  })
 }
 
 fn waiting(known: Occurrence(Payout)) -> #(List(String), Int) {
@@ -347,12 +356,13 @@ pub fn open(
   id: String,
 ) -> Result(View(Payout), String) {
   use validator <- result.try(validator(deps, principal))
+  use occurrence <- result.try(occurrence_key(id))
   use card <- result.map(
     decisions_postgres.transaction(deps.pool, fn(tx) {
       decisions.open(
         deps.desk(),
         tx,
-        occurrence: id,
+        occurrence:,
         by: validator,
         latest: reads.latest(deps.db),
       )
@@ -381,7 +391,8 @@ fn opened(
   id: String,
 ) -> Result(tool.Reply(View(Payout)), String) {
   use card <- result.try(open(deps, principal, id))
-  use known <- result.try(read(deps, id))
+  use occurrence <- result.try(occurrence_key(id))
+  use known <- result.try(read(deps, occurrence))
   use mismatch <- result.try(not_for_request(deps, known))
   case mismatch {
     None -> Ok(tool.complete(card))
@@ -422,7 +433,8 @@ pub fn decide(
   request: VerdictRequest,
 ) -> Result(Decided, String) {
   use validator <- result.try(validator(deps, principal))
-  use known <- result.try(read(deps, request.occurrence))
+  use occurrence <- result.try(occurrence_key(request.occurrence))
+  use known <- result.try(read(deps, occurrence))
   let #(standing, _) = occurrence.standing(known)
   let reason = fn() {
     Reason(category: option.unwrap(request.reason, ""), note: request.note)
@@ -439,7 +451,7 @@ pub fn decide(
     "correct", None -> Error("a correction needs amount_cents")
     other, _ -> Error("no verdict named " <> other)
   })
-  let ticket = Ticket(occurrence: request.occurrence, seen: request.seen)
+  let ticket = Ticket(occurrence:, seen: request.seen)
   use decided <- result.map(
     decisions_postgres.decide(
       deps.pool,

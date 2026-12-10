@@ -7,6 +7,7 @@ import decisions.{type Desk, type Ordinary}
 import decisions/occurrence
 import decisions/store as port
 import decisions/vocabulary.{Assessment, Ref, Right, Wrong}
+import decisions_otp/runtime
 import decisions_otp/store.{type Store, type Tx}
 import gleam/bool
 import gleam/list
@@ -42,27 +43,30 @@ pub type Receipt {
 }
 
 /// A post revision arrives. Admission is by key under a lock, so two
-/// deliveries of one revision, at once or apart, admit it once.
+/// deliveries of one revision, at once or apart, admit it once. A post
+/// whose id makes no key is refused.
 pub fn receive(
   s: Store,
   post: Post,
   source source: String,
 ) -> Result(Receipt, String) {
-  let key = wiring.key(post)
-  let outcome =
+  let outcome = {
+    use key <- result.try(key_of(post))
+    let text = decisions.key_to_string(key)
     store.transaction(s, fn(tx) {
       use Nil <- result.try(
-        store.lock(tx, "intake:" <> key) |> result.map_error(store_text),
+        store.lock(tx, "intake:" <> text) |> result.map_error(store_text),
       )
-      case store.get(tx, wiring.intake, key) {
+      case store.get(tx, wiring.intake, text) {
         Ok(_) -> Ok(Duplicate)
         Error(Nil) -> {
           wiring.put_post(tx, post)
           wiring.set_visibility(tx, post.id, domain.Pending)
-          admit(s, tx, post) |> result.replace(Admitted)
+          admit(s, tx, key, post) |> result.replace(Admitted)
         }
       }
     })
+  }
   case outcome {
     Ok(receipt) ->
       sinal.emit(
@@ -79,24 +83,32 @@ pub fn receive(
   outcome
 }
 
-/// Admit a revision: its trigger in the backlog, and on the record that a
-/// recommendation is expected for its key, so that an edit committed
-/// before the worker answers supersedes it (`decisions.expect`).
-fn admit(s: Store, tx: Tx, post: Post) -> Result(Nil, String) {
-  let key = wiring.key(post)
-  store.put(tx, wiring.intake, key, "admitted")
-  use Nil <- result.try(
-    store.backlog(s).submit(tx, key, models.payload(post))
-    |> result.map_error(store_text),
-  )
-  decisions.expect(
-    wiring.desk(),
+/// Admit a revision: on the record that a recommendation is expected for
+/// its key, so that an edit committed before the worker answers
+/// supersedes it, and its trigger in the backlog, in this transaction
+/// (`decisions_otp/runtime.submit`).
+fn admit(
+  s: Store,
+  tx: Tx,
+  key: decisions.Key,
+  post: Post,
+) -> Result(Nil, String) {
+  store.put(tx, wiring.intake, decisions.key_to_string(key), "admitted")
+  runtime.submit(
+    store.backlog(s),
     tx,
+    wiring.desk(),
     key:,
-    trigger: models.trigger(key),
-    about: wiring.subject(post.id),
+    expectation: models.expectation(key, post),
+    payload: models.payload(key),
   )
+  |> result.replace(Nil)
   |> result.map_error(decisions.describe)
+}
+
+fn key_of(post: Post) -> Result(decisions.Key, String) {
+  wiring.key(post)
+  |> result.replace_error("post " <> post.id <> " makes no key")
 }
 
 fn store_text(error: port.StoreError) -> String {
@@ -111,7 +123,8 @@ pub type Edited {
 /// The author edits a post. The new revision is admitted, and every
 /// waiting recommendation about the post expires as superseded in the
 /// same transaction: those still expected, waiting or held. A worker
-/// still classifying the old revision is then refused and writes nothing.
+/// still classifying the old revision then finds its key ended when it
+/// settles its try, and writes nothing.
 /// The new revision is expected after the supersession, so the edit does
 /// not supersede its own trigger.
 pub fn edit(
@@ -136,9 +149,10 @@ pub fn edit(
       wiring.post(tx, post_id) |> result.replace_error("no post " <> post_id),
     )
     let next = Post(..current, text:, revision: current.revision + 1)
+    use key <- result.try(key_of(next))
     wiring.put_post(tx, next)
     wiring.set_visibility(tx, post_id, domain.Pending)
-    use Nil <- result.map(admit(s, tx, next))
+    use Nil <- result.map(admit(s, tx, key, next))
     Edited(post: next, superseded: list.length(done.expired))
   })
 }
@@ -167,7 +181,7 @@ pub fn appeal(
     use post <- result.try(
       wiring.post(tx, post_id) |> result.replace_error("no post " <> post_id),
     )
-    let key = wiring.key(post)
+    use key <- result.try(key_of(post))
     use known <- result.try(
       decisions.read(desk, tx, occurrence: key)
       |> result.map_error(decisions.describe),

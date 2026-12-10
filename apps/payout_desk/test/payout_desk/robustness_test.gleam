@@ -296,7 +296,7 @@ pub fn withdraw_during_the_hold_and_after_it_test() {
     decisions_postgres.transaction(running.deps.pool, decisions.withdraw_as(
       desk,
       _,
-      occurrence: id,
+      occurrence: support.key(id),
       by: validator,
     ))
   }
@@ -328,7 +328,8 @@ pub fn withdraw_during_the_hold_and_after_it_test() {
 
 pub fn a_request_key_stays_within_the_store_bounds_test() {
   let longest = string.repeat("r", jobs.max_request_id_bytes)
-  assert string.byte_size("release:" <> jobs.request_key(longest)) <= 255
+  let assert Ok(key) = jobs.request_key(longest)
+  assert string.byte_size("release:" <> decisions.key_to_string(key)) <= 255
   use running <- support.with_app("key_bound", fn(s) { s })
   let assert Error(jobs.IdTooLong) =
     app.request(
@@ -388,7 +389,7 @@ pub fn a_settlement_notice_delivered_twice_tells_once_test() {
   let #(_, follow) = jobs.follower(running.deps)
   let assert Ok(Nil) =
     decisions_postgres.transaction_with(running.deps.pool, fn(tx) {
-      follow(tx, id) |> result.map_error(decisions_postgres.Own)
+      follow(tx, support.key(id)) |> result.map_error(decisions_postgres.Own)
     })
   // The telling runs twice more at once, as a replayed job would: each
   // finds the follow-on run by the request and reads its answer.
@@ -436,7 +437,7 @@ pub fn a_job_killed_between_the_handover_and_the_filing_files_once_test() {
   // Grind delivers the job again; it finds the ended run and files its
   // call.
   let assert Ok(id) = app.occurrence_of(running, "r-filing", 40_000)
-  assert id == jobs.request_key("r-filing")
+  assert support.key(id) == support.payout_key("r-filing")
   // The handed-over run was read again, not run again: two model turns,
   // the proposal handed over once.
   let handed = run_of(running, "r-filing", payout_agent.run_id("r-filing", 0))

@@ -2,12 +2,13 @@
 //// and what a failed attempt leaves on the record.
 
 import decisions
+import decisions/ending.{GaveUp}
 import decisions/model
 import decisions/occurrence
 import decisions/vocabulary.{Classifier, Rules}
-import decisions_otp/backlog
 import decisions_otp/store
 import gleam/list
+import gleam/option.{Some}
 import gleam/time/duration
 import moderation_desk/app
 import moderation_desk/domain
@@ -69,53 +70,57 @@ pub fn a_hanging_classifier_is_killed_and_retried_test() {
   support.settle(a, [post], within: 5000)
   let known = support.occurrence(a, post)
   let assert [
-    occurrence.Attempt(failure: model.Failure(cause: model.Deadline(_), ..), ..),
+    occurrence.FailedAttempt(
+      failure: model.Failure(cause: model.Deadline(_), ..),
+      ..,
+    ),
   ] = known.attempts
   assert app.numbers(a).deadlines == 1
   assert support.visibility(a, post) == Ok(domain.Published)
   app.stop(a)
 }
 
-/// A classifier that raises takes nothing down. Each failed attempt is
-/// on the record; after three the trigger is set aside, and the posts
-/// behind it are moderated.
-pub fn a_raising_classifier_is_set_aside_after_three_attempts_test() {
+/// A classifier that raises takes nothing down. Each failed try is on
+/// the record; the third is the point's last, and gives the post's
+/// expectation up with its failure. The trigger is done, not set aside,
+/// and the posts behind it are moderated.
+pub fn a_raising_classifier_is_given_up_after_three_tries_test() {
   let a = support.start(quick_deadlines())
   let s = app.store_of(a)
   let broken = scripted.faulty(scripted.post(52), "[raise]")
   let fine = scripted.post(53)
   support.receive_all(a, [broken, fine])
+  let read = fn() {
+    store.transaction(s, decisions.read_record(
+      app.desk_of(a),
+      _,
+      key: support.key(broken),
+    ))
+  }
   let assert True =
     app.wait_until(
       fn() {
-        case store.backlog(s).aside() {
-          Ok([_]) -> True
+        case read() {
+          Ok(decisions.NotBegun(occurrence.Pending(ended: Some(_), ..))) -> True
           _ -> False
         }
       },
       within: 5000,
     )
-  let assert Ok([
-    backlog.Aside(job: backlog.TriggerJob(submitted), attempts:, ..),
-  ]) = store.backlog(s).aside()
-  assert submitted.key == wiring.key(broken)
-  assert attempts == 3
-  let assert Error(decisions.NotRecommended(attempts:)) =
-    store.transaction(s, decisions.read(
-      app.desk_of(a),
-      _,
-      occurrence: wiring.key(broken),
-    ))
-  assert list.length(attempts) == 3
-  assert list.all(attempts, fn(attempt) {
+  let assert Ok(decisions.NotBegun(pending)) = read()
+  let assert Some(GaveUp(model.Failure(cause: model.Raised(_), ..))) =
+    pending.ended
+  assert list.length(pending.attempts) == 3
+  assert list.all(pending.attempts, fn(attempt) {
     case attempt.failure.cause {
       model.Raised(_) -> True
       _ -> False
     }
   })
   support.settle(a, [fine], within: 5000)
+  assert store.backlog(s).aside() == Ok([])
   assert support.visibility(a, broken) == Ok(domain.Pending)
   let numbers = app.numbers(a)
-  assert numbers.raised == 3 && numbers.set_aside == 1
+  assert numbers.raised == 3 && numbers.set_aside == 0
   app.stop(a)
 }

@@ -5,8 +5,8 @@
 //// or not at all.
 
 import decisions.{type HandlerFailure}
+import decisions/ending.{Abandoned, DeadlinePassed, GaveUp, Recalled, Superseded}
 import decisions/occurrence.{type Occurrence}
-import decisions/vocabulary.{DeadlinePassed, Recalled, Superseded}
 import decisions_otp/store.{type Tx}
 import gleam/int
 import gleam/list
@@ -32,8 +32,18 @@ pub fn settlement(known: Occurrence(Action)) -> Result(Settlement, Nil) {
     // recall would end the occurrence as a supersession does, with nothing
     // for the platform to do.
     occurrence.Expired(cause: Recalled) -> Ok(domain.Superseded)
+    // A recommendation that came after its expectation ended begins
+    // expired with that ending, and nobody was asked about it. One
+    // abandoned (a payload that named no revision in the store), given up
+    // or lapsed has the post wait for its next revision, as a give-up
+    // before any recommendation does.
+    occurrence.Expired(cause: Abandoned(_))
+    | occurrence.Expired(cause: GaveUp(_)) -> Ok(domain.Superseded)
     occurrence.Expired(cause: DeadlinePassed) ->
-      Ok(domain.Unreleased(domain.NobodyDecided))
+      case occurrence.ended_before(known) {
+        Some(_) -> Ok(domain.Superseded)
+        None -> Ok(domain.Unreleased(domain.NobodyDecided))
+      }
     occurrence.Rejected(..) -> Ok(domain.Unreleased(domain.ModeratorRejected))
     occurrence.Withdrawn(_) -> Ok(domain.TakenBack)
     occurrence.Refused(_) -> Ok(domain.Unreleased(domain.ReleaseRefused))
@@ -60,7 +70,9 @@ pub fn revision_of(known: Occurrence(Action)) -> Result(Int, Nil) {
 /// no longer exists changes nothing.
 ///
 /// A record that ended before it began recommended nothing, so nothing
-/// follows it: an edit superseded it, and the edit's own decision will.
+/// follows it and the post stays pending: an edit superseded it, and the
+/// edit's own decision will; or its tries were given up, or it lapsed,
+/// and the post waits for an operator or its next revision.
 pub fn settled(
   tx: Tx,
   record: decisions.Record(Action),
@@ -78,7 +90,9 @@ fn occurrence_settled(
   use found <- result.try(
     settlement(known)
     |> result.replace_error(decisions.ApplicationFailed(
-      "the occurrence " <> known.id <> " has not settled",
+      "the occurrence "
+      <> decisions.key_to_string(known.id)
+      <> " has not settled",
     )),
   )
   let post_id = known.subject.id
