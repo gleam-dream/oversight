@@ -113,7 +113,8 @@ pub type Settings {
     /// carries this deadline too, so it waits for finance until the
     /// earlier of it and `validity`.
     expected_for: Duration,
-    /// How many of a request's agent runs may fail, at least one. The last
+    /// How many of a request's agent runs may fail, at least one and at
+    /// most `jobs.max_tries`. The last
     /// failure gives the request up, and the seller is told no payout could
     /// be proposed.
     tries: Int,
@@ -307,6 +308,10 @@ pub fn start(settings: Settings) -> Result(App, String) {
     fabric_postgres.store(runs_name, fabric) |> result.map_error(string.inspect),
   )
   use sagas <- result.try(saga_settings(settings, database))
+  use Nil <- result.try(case settings.tries > jobs.max_tries {
+    True -> Error("tries must be at most " <> int.to_string(jobs.max_tries))
+    False -> Ok(Nil)
+  })
   use tries <- result.try(
     decisions.tries(settings.tries) |> result.map_error(string.inspect),
   )

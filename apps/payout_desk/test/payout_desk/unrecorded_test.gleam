@@ -85,8 +85,9 @@ pub fn an_unstored_reply_keeps_the_tell_job_test() {
 
 /// A failed agent run whose failure cannot be recorded does not spend one
 /// of the request's tries: the record is what counts them. The job counts
-/// the delivery as a failed attempt and tries again after a backoff.
-pub fn an_unrecorded_run_failure_spends_no_attempt_test() {
+/// the delivery as a failed attempt, not a snooze, and tries again after a
+/// backoff.
+pub fn an_unrecorded_run_failure_is_a_counted_attempt_and_no_try_test() {
   let key = "unrecorded-" <> int.to_string(support.unique())
   use running <- support.with_app("unrecorded_failure", fn(s) {
     app.Settings(..s, model_fault: fn() { support.once(key) })
@@ -115,6 +116,7 @@ pub fn an_unrecorded_run_failure_spends_no_attempt_test() {
     support.eventually(10_000, fn() { ran(running, "payout.agent") != [] })
   let assert [agent] = ran(running, "payout.agent")
   assert agent.state != job.Succeeded
+  assert agent.snooze_count == 0
   restore()
 
   let assert Ok(id) = app.occurrence_of(running, "r-u2", 30_000)
@@ -361,8 +363,7 @@ pub fn a_request_whose_job_ends_for_good_is_abandoned_test() {
 
 /// A request that its record expects and whose row is not there is
 /// discarded, and its key is abandoned with it rather than waiting for the
-/// deadline. A store that fails to read the row is a counted attempt
-/// instead, which abandons nothing.
+/// deadline.
 pub fn a_discarded_agent_job_abandons_its_key_test() {
   use running <- support.with_app("job_discarded", fn(s) { s })
   let request = world.request("r-u7", "O-7007")

@@ -151,17 +151,22 @@ fn defined(
 ///
 /// Only a failed try with tries left delivers the job again uncounted (a
 /// snooze), and the last try's failure ends the key instead, so the job
-/// snoozes fewer times than the request has tries and its snooze limit
-/// never ends a request. Everything else that keeps a delivery from an
-/// outcome (a store or Fabric that fails, a run still working at the
-/// deadline) is a counted attempt, retried after `backoff`, so the twenty
-/// attempts outlast about a quarter of an hour of trouble.
+/// snoozes fewer times than the request has tries, which are at most
+/// `max_tries`: its snooze limit, `max_tries`, never ends a request, even
+/// one admitted with more tries than the application is configured with
+/// now. Everything else that keeps a delivery from an outcome (a store or
+/// Fabric that fails, a run still working at the drive's deadline) is a
+/// counted attempt, retried after `backoff`. A job gets its request's
+/// tries plus `outage_attempts` counted attempts, fixed when it is
+/// admitted: a slow run may spend one attempt in each try, and trouble
+/// still has twenty, about a quarter of an hour.
 pub fn agent_worker(deps: Deps) -> Worker(String, String, String) {
   defined("payout.agent", fn(job, request_id) {
     propose(deps, worker.connection(job), request_id)
     |> ending_the_key(deps, job, request_id, _)
   })
-  |> worker.with_max_snoozes(tries.count(deps.tries))
+  |> worker.with_max_snoozes(max_tries)
+  |> worker.with_max_attempts(tries.count(deps.tries) + outage_attempts)
   |> worker.with_retry_policy(fn(_, attempt) {
     worker.RetryAfter(backoff(attempt))
   })
@@ -177,6 +182,14 @@ pub fn agent_worker(deps: Deps) -> Worker(String, String, String) {
     }
   })
 }
+
+/// The most tries a request may have (`app.Settings.tries`): the agent
+/// job's snooze limit.
+pub const max_tries = 100
+
+/// The agent job's counted attempts beyond one per try: what a store or
+/// Fabric that fails may spend.
+pub const outage_attempts = 20
 
 /// How long the agent job waits after its `n`th failed try or counted
 /// attempt: one second, doubled after each, at most 64.
@@ -222,7 +235,8 @@ fn ended(deps: Deps, request_id: String, reason: String) -> String {
   case
     decisions_postgres.refusing(deps.pool, abandon(deps, _, request_id, reason))
   {
-    Ok(Nil) -> reason
+    // A key never expected has nothing to end.
+    Ok(Nil) | Error(decisions.NotExpected) -> reason
     Error(refusal) -> {
       let reason =
         reason <> "; the key was not abandoned: " <> decisions.describe(refusal)
