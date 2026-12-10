@@ -730,8 +730,9 @@ pub type Truth {
   Rejected(reason: String)
   /// Nobody decided in time.
   Expired
-  /// No payout could be proposed: the request's runs all failed, or its
-  /// agent job ended for good, before its agent proposed one.
+  /// No payout could be proposed: the request's runs all failed (given
+  /// up), or its agent job ended for good (abandoned), before a proposal
+  /// was filed. A proposal filed after that begins expired and is not paid.
   NotProposed
   /// A newer event made the payout stale before it was released.
   Superseded(event: String)
@@ -856,9 +857,9 @@ pub fn truth_of(known: Occurrence(Payout)) -> Option(Truth) {
     // match, and say what would be true: nothing can be decided, nothing
     // was paid.
     occurrence.Lapsed(ending.Recalled) -> Some(Expired)
-    // A recommendation that came after the expectation was abandoned or
-    // given up starts expired: the request had already ended without a
-    // payout proposed, and this one is not paid.
+    // A proposal filed after the expectation was given up or abandoned
+    // begins expired and is never paid: the request had ended before it
+    // was filed, so the seller hears what the request's own ending says.
     occurrence.Lapsed(ending.Abandoned(_))
     | occurrence.Lapsed(ending.GaveUp(_)) -> Some(NotProposed)
     occurrence.Denied(reason:, ..) ->
