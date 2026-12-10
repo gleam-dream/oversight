@@ -471,7 +471,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Decisions",
         layer: AgentsAndOversight,
-        status: "Hex 0.6 · integrations from Git",
+        status: "Hex 0.7 · integrations from Git",
         tiny: "Decision points with release-once",
         needs: [PersonDecides],
         deps: [JsonBlueprint, Sinal, Grind],
