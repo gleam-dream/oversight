@@ -13,7 +13,7 @@ packages = [
   { name = "exception", version = "2.1.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "exception", source = "hex", outer_checksum = "6BDEA95248093599391C3B5DF1835C5C6A86C353C2F99CE539B450E3432FE117" },
   { name = "fabric", version = "0.9.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "llm_wire", "sinal"], otp_app = "fabric", source = "hex", outer_checksum = "6D57BEE4B1EF4D1AD0D488FEF517C4FE12D44838693AA8E42A698159D1B707E0" },
   { name = "fabric_postgres", version = "0.8.0", build_tools = ["gleam"], requirements = ["fabric", "gleam_erlang", "gleam_json", "gleam_stdlib", "gleam_time", "pgo", "pog"], source = "git", repo = "https://github.com/gleam-dream/fabric.git", commit = "a278b2231bd4b4c89f5cf15d1cb7c258f25179e8", path = "integrations/fabric_postgres" },
-  { name = "fabric_sandbox", version = "0.1.0", build_tools = ["gleam"], requirements = ["fabric", "gleam_crypto", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "json_blueprint", "luerl"], source = "git", repo = "https://github.com/gleam-dream/fabric.git", commit = "4153456d6dcb85c411a940ff7471477da43ac58e", path = "integrations/fabric_sandbox" },
+  { name = "fabric_sandbox", version = "0.1.1", build_tools = ["gleam"], requirements = ["fabric", "gleam_crypto", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "json_blueprint", "luerl"], source = "git", repo = "https://github.com/gleam-dream/fabric.git", commit = "62dd4761e6b6be9119629c3b1b987668b758b9dd", path = "integrations/fabric_sandbox" },
   { name = "file_streams", version = "1.7.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "file_streams", source = "hex", outer_checksum = "62757932B5FAC14FC9D0EE69BC4694DC6EA9F0FE6E198F695711C4FCAC1F7A26" },
   { name = "filepath", version = "1.1.2", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "filepath", source = "hex", outer_checksum = "B06A9AF0BF10E51401D64B98E4B627F1D2E48C154967DA7AF4D0914780A6D40A" },
   { name = "gleam_crypto", version = "1.6.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleam_crypto", source = "hex", outer_checksum = "2DE9E4EF53CF6FEE049D4F765731F7178F7A11AEFAE00EEE63BF7536B354AD3F" },
@@ -50,10 +50,9 @@ packages = [
 
 [requirements]
 envoy = { version = ">= 1.0.0 and < 2.0.0" }
-exception = { version = ">= 2.1.1 and < 3.0.0" }
 fabric = { version = ">= 0.9.0 and < 0.10.0" }
 fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_postgres-v0.8.0", path = "integrations/fabric_postgres" }
-fabric_sandbox = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_sandbox-v0.1.0", path = "integrations/fabric_sandbox" }
+fabric_sandbox = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_sandbox-v0.1.1", path = "integrations/fabric_sandbox" }
 gleam_erlang = { version = ">= 1.3.0 and < 2.0.0" }
 gleam_http = { version = ">= 4.4.0 and < 5.0.0" }
 gleam_json = { version = ">= 3.1.0 and < 4.0.0" }

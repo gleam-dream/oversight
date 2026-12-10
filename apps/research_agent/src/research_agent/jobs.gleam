@@ -14,7 +14,6 @@
 ////   Grind issues. The run id derives from the job (`run_id`), so a replayed
 ////   job starts its run idempotently and no row names the run.
 
-import exception
 import fabric
 import fabric/agent.{type Agent}
 import fabric/run
@@ -414,16 +413,7 @@ fn release(
     }),
   )
   list.each(snapshot.actions, fn(action) {
-    option.map(action.child, release_workspace(deps.sandbox, _))
+    option.map(action.child, fabric_sandbox.release(deps.sandbox, _))
   })
-  release_workspace(deps.sandbox, fabric.id(handle))
-}
-
-/// Releases one run's workspace without ever crashing the job.
-/// `fabric_sandbox.release` sends to the sandbox's registered name, which
-/// panics while the sandbox is down or restarting. A sandbox that is down
-/// holds no live workspace, so there is nothing left to release.
-fn release_workspace(sandbox: Sandbox, run: run.RunId) -> Nil {
-  let _ = exception.rescue(fn() { fabric_sandbox.release(sandbox, run) })
-  Nil
+  fabric_sandbox.release(deps.sandbox, fabric.id(handle))
 }

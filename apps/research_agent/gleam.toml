@@ -14,10 +14,9 @@ gleam_time = ">= 1.11.0 and < 2.0.0"
 pog = ">= 4.1.0 and < 4.2.0"
 mist = ">= 6.0.2 and < 7.0.0"
 envoy = ">= 1.0.0 and < 2.0.0"
-exception = ">= 2.1.1 and < 3.0.0"
 fabric = ">= 0.9.0 and < 0.10.0"
 fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_postgres-v0.8.0", path = "integrations/fabric_postgres" }
-fabric_sandbox = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_sandbox-v0.1.0", path = "integrations/fabric_sandbox" }
+fabric_sandbox = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_sandbox-v0.1.1", path = "integrations/fabric_sandbox" }
 grind = ">= 0.3.0 and < 0.4.0"
 saga = ">= 0.3.0 and < 0.4.0"
 saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.1", path = "integrations/saga_postgres" }
