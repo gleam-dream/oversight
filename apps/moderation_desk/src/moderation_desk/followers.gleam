@@ -33,9 +33,10 @@ pub fn settlement(known: Occurrence(Action)) -> Result(Settlement, Nil) {
     // for the platform to do.
     occurrence.Expired(cause: Recalled) -> Ok(domain.Superseded)
     // A recommendation that came after its expectation ended begins
-    // expired with that ending, and nobody was asked about it. Moderation
-    // abandons no expectation; one given up or lapsed has the post wait
-    // for its next revision, as a give-up before any recommendation does.
+    // expired with that ending, and nobody was asked about it. One
+    // abandoned (a payload that named no revision in the store), given up
+    // or lapsed has the post wait for its next revision, as a give-up
+    // before any recommendation does.
     occurrence.Expired(cause: Abandoned(_))
     | occurrence.Expired(cause: GaveUp(_)) -> Ok(domain.Superseded)
     occurrence.Expired(cause: DeadlinePassed) ->
