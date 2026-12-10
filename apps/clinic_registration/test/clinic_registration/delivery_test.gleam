@@ -28,6 +28,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import grind/testing
 import grind/worker
 import support
 
@@ -123,6 +124,32 @@ pub fn a_redelivery_after_the_recommendation_reports_nothing_again_test() {
   process.sleep(100)
   assert reported() == 1
   assert scripted.llm_calls(env.services, phone) == 1
+}
+
+/// A register job whose message is not kept is discarded, and the
+/// message's key is abandoned with it: the expectation ends now, rather
+/// than at `recommend_within`.
+pub fn a_discarded_register_job_abandons_its_key_test() {
+  use env <- support.with_app(fn(config) { config })
+  let message = support.message(support.phone(), "Ana", support.ana_says)
+  let assert Ok(decisions.Open(_)) =
+    decisions_postgres.refusing(env.app.pool, decisions.expect(
+      env.app.desk,
+      _,
+      key: domain.key(message.id),
+      expectation: jobs.expectation(env.app.env, message),
+    ))
+
+  let assert Ok(worker.Discarded(_)) =
+    testing.perform_with(
+      jobs.register_worker(env.app.env),
+      testing.context(job_id: 1, attempt: 1)
+        |> testing.with_connection(env.app.db),
+      message.id,
+    )
+  let assert Error(decisions.EndedBefore(ending.Abandoned(why))) =
+    support.read(env, message.id)
+  assert string.contains(why, "the register job ended: no message")
 }
 
 pub fn a_newer_message_supersedes_the_waiting_recommendation_test() {

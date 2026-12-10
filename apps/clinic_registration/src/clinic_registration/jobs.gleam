@@ -48,6 +48,7 @@ import gleam/result
 import gleam/string
 import gleam/time/duration.{type Duration}
 import grind
+import grind/abandoned
 import grind/job
 import grind/worker.{type Worker}
 import http_gun
@@ -228,7 +229,12 @@ fn text_codec() -> worker.Codec(String) {
   worker.codec(worker.infallible(json.string), decode.string)
 }
 
-/// The registration worker: input is the message id.
+/// The registration worker: input is the message id. The message's key
+/// ends with the job: a delivery that ends the job for good (its last
+/// counted attempt, or discarded) abandons the key with the reason, and so
+/// does Grind's settlement, in its own transaction, of a job whose lease
+/// expiries used its replays up. The expectation ends now, and the message
+/// leaves `GET /pending`, instead of waiting for `recommend_within`.
 pub fn register_worker(env: Env) -> Worker(String, String, String) {
   worker.responding(
     "clinic.register",
@@ -236,17 +242,80 @@ pub fn register_worker(env: Env) -> Worker(String, String, String) {
     output: text_codec(),
     handle: fn(context, message_id) {
       register(env, worker.connection(context), message_id)
+      |> ending_the_key(env, context, message_id, _)
     },
   )
   |> worker.with_queue(queue)
   |> worker.with_error_codec(text_codec())
   // A failed try snoozes the job; the expectation's tries end the key, so
-  // the job's own attempts count only refusals worth backing off from.
+  // the job's own attempts count only refusals worth backing off from. The
+  // last try's failure ends the key instead of snoozing, so the job never
+  // reaches this limit.
   |> worker.with_max_snoozes(tries.count(env.tries))
   |> worker.with_max_attempts(refusal_attempts)
   |> worker.with_retry_policy(fn(_, _) { worker.RetryAfter(env.retry_after) })
   // The handler is idempotent by its key: an attempt cut short is run again.
   |> worker.with_abandonment(worker.ReplayAfterLeaseExpiry(5))
+  |> decisions_postgres.with_settlement(fn(tx, job) {
+    let reason =
+      "abandoned after "
+      <> int.to_string(abandoned.replays(job))
+      <> " replays: each delivery died with its node or outlived its lease"
+    case abandon(env, tx, abandoned.input(job), reason) {
+      Error(decisions.StoreFailed(_) as refusal) ->
+        Error(decisions.describe(refusal))
+      _ -> Ok(worker.ConfirmFailure(reason))
+    }
+  })
+}
+
+/// The register job's answer, with the message's key abandoned first when
+/// the answer ends the job for good. Grind offers no transaction of its
+/// own for a job that fails or is discarded, so an abandon the desk
+/// refuses is added to the job's reason; a key still open then lapses at
+/// `recommend_within`.
+fn ending_the_key(
+  env: Env,
+  job: worker.Context,
+  message_id: String,
+  response: worker.Response(String, String),
+) -> worker.Response(String, String) {
+  let ended = fn(reason) {
+    case
+      decisions_postgres.refusing(env.pool, abandon(env, _, message_id, reason))
+    {
+      Ok(Nil) -> reason
+      Error(refusal) ->
+        reason <> "; the key was not abandoned: " <> decisions.describe(refusal)
+    }
+  }
+  case response {
+    worker.Failed(reason) ->
+      case worker.attempt(job) >= worker.max_attempts(job) {
+        True -> worker.Failed(ended(reason))
+        False -> response
+      }
+    worker.Discarded(reason) -> worker.Discarded(ended(reason))
+    worker.Cancelled(reason) -> worker.Cancelled(ended(reason))
+    worker.Succeeded(_) | worker.Snoozed(..) | worker.Uncertain(_) -> response
+  }
+}
+
+/// Abandon the message's key, in `tx`, with why its register job ended. A
+/// key no longer open is left as it is.
+fn abandon(
+  env: Env,
+  tx: decisions_postgres.Tx,
+  message_id: String,
+  reason: String,
+) -> Result(Nil, Refusal) {
+  decisions.abandon(
+    env.desk,
+    tx,
+    key: domain.key(message_id),
+    reason: "the register job ended: " <> reason,
+  )
+  |> result.replace(Nil)
 }
 
 /// How many deliveries of the registration job a refusal that may pass
