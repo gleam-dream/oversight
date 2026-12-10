@@ -1,4 +1,5 @@
 import envoy
+import fabric
 import fabric/run
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -10,9 +11,12 @@ import gleeunit
 import grind
 import grind/admin
 import grind/job
+import grind/testing
+import grind/worker
 import legacy_publication
 import pog
 import research_agent/app.{type App}
+import research_agent/db
 import research_agent/domain
 import research_agent/events
 import research_agent/jobs
@@ -492,6 +496,48 @@ pub fn cancelling_the_job_reaches_the_run_and_closes_the_llm_stream_test() {
   let assert 0 = services.counts(f.world).drafts_created
   // Grind keeps the caller's reason, not the handler's `Cancelled` reason.
   let assert "cancelled by caller" = reason
+  Nil
+}
+
+/// A cancelled run whose record cannot be read for its sub-agents still
+/// ends its row `cancelled`: Grind ends a job under a pending cancellation
+/// whatever it answers, so the row records the cancellation before the
+/// best-effort release, which cannot be retried.
+pub fn a_cancelled_run_whose_snapshot_fails_still_ends_its_row_cancelled_test() {
+  use f <- with_node("t_cancel_snapshot")
+  services.script(f.world, "erlang", [
+    services.CallSearch("erlang"),
+    services.Stall,
+  ])
+  // A job outside the node's Grind: its id names no Grind job.
+  let job_id = 900_001
+  let id = "cancel-snapshot"
+  let assert Ok(Nil) = db.insert(f.node.db, id, "erlang", job_id)
+  let deps =
+    jobs.Deps(..f.node.deps, snapshot: fn(_) {
+      Error(fabric.StoreUnavailable("scripted"))
+    })
+  let context =
+    testing.context(job_id:, attempt: 1)
+    |> testing.with_connection(f.node.db)
+    |> testing.cancelled
+  let assert Ok(worker.Cancelled(_)) =
+    testing.perform_with(
+      jobs.worker(deps),
+      context,
+      domain.Research(id, "erlang"),
+    )
+  let assert Ok(row) = app.row(f.node, id)
+  let assert "cancelled" = row.state
+  let assert Ok(fabric_run) =
+    fabric.open(
+      f.node.runs,
+      f.node.deps.agent,
+      f.node.deps.context,
+      jobs.run_id(job_id, 1),
+    )
+  let assert Ok(snapshot) = fabric.snapshot(fabric_run)
+  let assert run.Finished(run.Cancelled) = snapshot.status
   Nil
 }
 

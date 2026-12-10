@@ -56,6 +56,10 @@ pub type Deps {
     endpoints: Endpoints,
     /// Holds each run's Lua workspace until `release`.
     sandbox: Sandbox,
+    /// Reads an ended run's record to find its sub-agents before their
+    /// workspaces are released: `fabric.snapshot`.
+    snapshot: fn(fabric.Run(Context, domain.Answer)) ->
+      Result(run.Snapshot(domain.Answer), fabric.Error),
     publisher: String,
     telemetry: Option(Telemetry),
   )
@@ -177,9 +181,15 @@ pub fn handle(
     }
     Error(Unavailable(reason)) ->
       worker.Snoozed(after: duration.seconds(1), reason:)
-    Error(Cancelled) -> {
-      use <- record(conn, research.id, events.Cancelled, "")
-      worker.Cancelled("research cancelled")
+    // The row records the cancellation before any cleanup, so the row and
+    // the job agree whatever the cleanup does.
+    Error(Cancelled(cleanup)) -> {
+      let response =
+        record(conn, research.id, events.Cancelled, "", fn() {
+          worker.Cancelled("research cancelled")
+        })
+      cleanup()
+      response
     }
     Error(Stopped(reason)) -> {
       use <- record(conn, research.id, events.Failed, reason)
@@ -229,7 +239,9 @@ type Ending {
   /// Fabric's store or the research row could not be read or written:
   /// the job tries again.
   Unavailable(reason: String)
-  Cancelled
+  /// The run was cancelled. `cleanup` releases what the run still holds,
+  /// best-effort, once the row records the cancellation.
+  Cancelled(cleanup: fn() -> Nil)
   Stopped(reason: String)
 }
 
@@ -329,13 +341,21 @@ fn follow(
     fabric.await_with(handle, within: duration.seconds(5), or: cancellation)
   {
     // Grind committed a cancellation of this job: cancel the run, which
-    // kills its model call and closes the LLM stream.
+    // kills its model call and closes the LLM stream. Grind ends a job
+    // that answers anything under a pending cancellation as cancelled,
+    // without delivering it again, so the release here cannot be retried:
+    // it runs once, after the row records the cancellation, and a run
+    // whose record cannot be read keeps its workspaces until the node
+    // stops.
     Ok(fabric.Interrupted(Nil)) ->
       case fabric.cancel(handle) {
-        Ok(run.Finished(run.Cancelled)) -> {
-          use Nil <- result.try(release(deps, handle))
-          Error(Cancelled)
-        }
+        Ok(run.Finished(run.Cancelled)) ->
+          Error(
+            Cancelled(fn() {
+              let _ = release(deps, handle)
+              Nil
+            }),
+          )
         _ -> next(handle)
       }
     Ok(fabric.Reached(run.Working)) -> next(handle)
@@ -360,7 +380,7 @@ fn follow(
       use Nil <- result.try(release(deps, handle))
       case outcome {
         run.Completed(answer) -> Ok(answer)
-        run.Cancelled -> Error(Cancelled)
+        run.Cancelled -> Error(Cancelled(fn() { Nil }))
         other -> Error(Stopped(run.describe_outcome(other)))
       }
     }
@@ -373,14 +393,16 @@ fn follow(
 /// watch runs. A replayed job releases again, which changes nothing.
 ///
 /// The sub-agents come from the run's record. When it cannot be read, no
-/// workspace is released and the job tries again (`Unavailable`): releasing
-/// the run alone would leave its sub-agents' workspaces held for good.
+/// workspace is released and the answer is `Unavailable`: releasing the run
+/// alone would leave its sub-agents' workspaces held for good. A finished
+/// run's job then tries again; a cancelled job is not delivered again, so
+/// its release (in `follow`) is best-effort.
 fn release(
   deps: Deps,
   handle: fabric.Run(Context, domain.Answer),
 ) -> Result(Nil, Ending) {
   use snapshot <- result.map(
-    fabric.snapshot(handle)
+    deps.snapshot(handle)
     |> result.map_error(fn(e) {
       Unavailable("release: " <> fabric.describe_error(e))
     }),

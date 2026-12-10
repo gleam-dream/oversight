@@ -204,6 +204,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
       sagas: saga_postgres.storage(saga_settings),
       endpoints:,
       sandbox:,
+      snapshot: fabric.snapshot,
       publisher: settings.services,
       telemetry: settings.telemetry,
     )
