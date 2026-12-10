@@ -80,14 +80,16 @@ repositories when porting. Facts that are easy to get wrong:
   `RequireApproval(requirement)` and `HandOver(reason)`. HandOver ends an
   agent run as `HandedOver` and withdraws calls of the same model reply that
   had not started. A graph run takes no handover; it waits for a signal.
-- Decisions: the core is on Hex (0.5); `decisions_otp`, `decisions_postgres`
+- Decisions: the core is on Hex (0.6); `decisions_otp`, `decisions_postgres`
   and `decisions_fabric` are separate packages installed from Git release
   tags. `decisions_fabric` derives the reads of a finished Fabric agent run
   from its record, as the payout desk does. The core is pure and
   builds for Erlang and JavaScript. A policy's default asks a person, and a
   condition over an unknown fact stops the reading and asks that default. A
   verb runs only inside the store's own transaction, which the application's
-  rows share.
+  rows share. Every record begins with its expectation, which carries the
+  deadline by which a recommendation is due and the number of tries; it
+  ends recommended, lapsed, superseded, abandoned or given up.
   The policy ladder used in examples (1 in 10 sampled, undo windows, two from
   finance from 500.00) comes from the payout desk and clinic examples.
 - Saga 0.3: a step that crashes or times out holds the run `Unresolved` by
@@ -114,9 +116,9 @@ repositories when porting. Facts that are easy to get wrong:
 - Fabric 0.8: `tool.read` binds a read-only tool; a repeated call with the
   same arguments in one run gets the recorded result.
 - Atlas release labels were checked against each library's latest tag on
-  2026-12-05: Sinal 0.3, JSON Blueprint 3.0, HTTP Gun 0.4, LLM Wire 0.3,
-  Relay 0.3, Hellhound 0.5, Correio 0.3, Grind 0.3, Saga 0.3, Fabric 0.8,
-  Decisions 0.5, Retrace 0.2.
+  2026-12-05, and Decisions again on 2026-12-10: Sinal 0.3, JSON Blueprint
+  3.0, HTTP Gun 0.4, LLM Wire 0.3, Relay 0.3, Hellhound 0.5, Correio 0.3,
+  Grind 0.3, Saga 0.3, Fabric 0.8, Decisions 0.6, Retrace 0.2.
 - Telemetry names used in the capstone trace are real:
   `grind.job.admitted|claimed|acknowledged`, `grind.diagnostic.renewal`,
   `saga.run.start|stop`, `saga.step.start|stop`, `saga.step.undo.stop`,
