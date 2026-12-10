@@ -88,8 +88,8 @@ repositories when porting. Facts that are easy to get wrong:
   condition over an unknown fact stops the reading and asks that default. A
   verb runs only inside the store's own transaction, which the application's
   rows share. Every record begins with its expectation, which carries the
-  deadline by which a recommendation is due and the number of tries; it
-  ends recommended, lapsed, superseded, abandoned or given up.
+  deadline by which a recommendation is due and the number of tries; the
+  expectation ends recommended, lapsed, superseded, abandoned or given up.
   The policy ladder used in examples (1 in 10 sampled, undo windows, two from
   finance from 500.00) comes from the payout desk and clinic examples.
 - Saga 0.3: a step that crashes or times out holds the run `Unresolved` by

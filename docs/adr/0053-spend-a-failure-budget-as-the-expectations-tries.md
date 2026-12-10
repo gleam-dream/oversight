@@ -69,6 +69,13 @@ recommendation; both stand otherwise.
   the payout desk as `not_abandoned`), and a key still open lapses at its
   deadline. A key that was never expected has nothing to end, and its
   refusal is neither added nor announced.
+- The settings these relations bound, which the design does not repeat:
+  `max_tries` is 100 in both applications; the clinic's register job gets 5
+  counted attempts for refusals (`refusal_attempts`); the payout agent job
+  drives a run for at most 10 seconds per delivery, waits 1 second doubled
+  per failure up to 64, gets 20 `outage_attempts` beyond one per try
+  (about a quarter of an hour of trouble), and both jobs are replayed 5
+  times after lease expiry.
 - A late recommendation for a superseded key finds the key ended
   (`OnceEnded(Superseded)`) and writes nothing; `EndedBefore(cause)`
   replaces `SupersededBefore` and `DeadlinePassedBefore`.
