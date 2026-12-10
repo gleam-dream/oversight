@@ -113,9 +113,9 @@ pub type Settings {
     /// carries this deadline too, so it waits for finance until the
     /// earlier of it and `validity`.
     expected_for: Duration,
-    /// How many of a request's agent runs may fail, at least one and at
-    /// most one above `jobs.agent_snooze_limit`. The last failure gives the
-    /// request up, and the seller is told no payout could be proposed.
+    /// How many of a request's agent runs may fail, at least one. The last
+    /// failure gives the request up, and the seller is told no payout could
+    /// be proposed.
     tries: Int,
   )
 }
@@ -307,18 +307,6 @@ pub fn start(settings: Settings) -> Result(App, String) {
     fabric_postgres.store(runs_name, fabric) |> result.map_error(string.inspect),
   )
   use sagas <- result.try(saga_settings(settings, database))
-  // Each failed try but the last delivers the agent job again, so more
-  // would reach its snooze limit and abandon the request before its tries
-  // gave it up.
-  use Nil <- result.try(case settings.tries > jobs.agent_snooze_limit + 1 {
-    True ->
-      Error(
-        "tries must be at most "
-        <> int.to_string(jobs.agent_snooze_limit + 1)
-        <> ", one above the agent job's snooze limit",
-      )
-    False -> Ok(Nil)
-  })
   use tries <- result.try(
     decisions.tries(settings.tries) |> result.map_error(string.inspect),
   )

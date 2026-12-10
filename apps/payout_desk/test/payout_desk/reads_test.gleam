@@ -8,8 +8,7 @@
 //// attempt, once; the job is delivered again, and its next delivery starts
 //// a fresh run.
 //// A request whose runs keep failing lapses at its deadline, or is given
-//// up once its tries are spent; one whose agent job ends for good is
-//// abandoned.
+//// up once its tries are spent.
 
 import decisions
 import decisions/ending
@@ -33,7 +32,6 @@ import gleam/string
 import gleam/time/duration
 import grind/admin
 import grind/job
-import grind/testing
 import grind/worker
 import json/blueprint/codec
 import payout_desk/agent.{type Session, Session} as payout_agent
@@ -770,60 +768,4 @@ pub fn a_request_whose_tries_are_spent_is_given_up_test() {
   assert given_up.attempts == 3
   assert given_up.ended == Some(ending.GaveUp(last.failure))
   assert summary.coverage.gave_up_before == 1
-}
-
-/// A request's agent job ends for good before its tries are spent: it has
-/// been delivered again as often as its snooze limit allows, and this
-/// delivery's run fails too. The delivery abandons the request's key, with
-/// why the job ended, and the job is discarded; the key does not wait for
-/// its deadline, and the seller is told at once that no payout could be
-/// proposed. The request was expected without a job, so only this delivery
-/// runs.
-pub fn a_request_whose_job_ends_for_good_is_abandoned_test() {
-  use running <- support.with_app("job_ends", fn(s) {
-    app.Settings(..s, model_fault: fn() { True })
-  })
-  let order = "O-7110"
-  let assert Ok(Nil) =
-    world.disputed(
-      running.db,
-      order:,
-      status: "partial",
-      owed_cents: 8000,
-      fee_cents: 2000,
-    )
-  let request = world.request("r-k10", order)
-  let assert Ok(db.Recorded) = db.put_request(running.db, request, world.fiona)
-  let key = support.payout_key(request.id)
-  let assert Ok(decisions.Open(_)) =
-    decisions_postgres.transaction(running.deps.pool, decisions.expect(
-      app.payout_desk(running),
-      _,
-      key:,
-      expectation: decisions.expectation(
-        trigger: vocabulary.Trigger("request", request.id),
-        about: vocabulary.Subject("seller", request.seller),
-        recommend_by: decisions.Within(duration.hours(48)),
-        tries: running.deps.tries,
-      ),
-    ))
-
-  let at_the_limit =
-    testing.context(job_id: 1, attempt: 1)
-    |> testing.with_snooze_count(jobs.agent_snooze_limit)
-    |> testing.with_connection(running.db)
-  let assert Ok(worker.Discarded(reason)) =
-    testing.perform_with(jobs.agent_worker(running.deps), at_the_limit, "r-k10")
-  assert string.starts_with(reason, "delivered again 100 times")
-
-  let assert Some(told) =
-    support.told(running, decisions.key_to_string(key), 20_000)
-  assert told.outcome == "not_proposed"
-  assert told.message
-    == "Dora, we could not prepare a payout for your request; nothing was paid."
-  let assert decisions.NotBegun(pending) = record(running, "r-k10")
-  let assert [_] = pending.attempts
-  let assert Some(ending.Abandoned(why)) = pending.ended
-  assert string.contains(why, "the agent job ended: delivered again")
-  assert db.occurrence_of(running.db, "r-k10") == Ok(None)
 }

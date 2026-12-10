@@ -36,6 +36,7 @@ import decisions/ending
 import decisions/key
 import decisions/model as decisions_model
 import decisions/occurrence.{type Occurrence}
+import decisions/tries
 import decisions/vocabulary.{
   type Effect, FromRun, Manifest, NotPerformed, Performed, Subject, Trigger,
   Uncertain,
@@ -143,18 +144,27 @@ fn defined(
 /// job for good abandons the request's key (`decisions.abandon`), with the
 /// reason, so the expectation ends now and the settlement follower tells
 /// the seller, instead of the key waiting for its deadline. A job ends for
-/// good on its last counted attempt, when it is set aside (a refusal no
-/// delivery changes), at `agent_snooze_limit` deliveries again without an
-/// outcome, and when its lease expiries use its replays up: Grind settles
-/// it, and the abandon commits in Grind's own transaction.
+/// good on its last counted attempt, when a delivery discards it (a refusal
+/// no delivery changes, or a request that is not there), and when its
+/// lease expiries use its replays up: Grind settles it, and the abandon
+/// commits in Grind's own transaction.
+///
+/// Only a failed try with tries left delivers the job again uncounted (a
+/// snooze), and the last try's failure ends the key instead, so the job
+/// snoozes fewer times than the request has tries and its snooze limit
+/// never ends a request. Everything else that keeps a delivery from an
+/// outcome (a store or Fabric that fails, a run still working at the
+/// deadline) is a counted attempt, retried after `backoff`, so the twenty
+/// attempts outlast about a quarter of an hour of trouble.
 pub fn agent_worker(deps: Deps) -> Worker(String, String, String) {
   defined("payout.agent", fn(job, request_id) {
     propose(deps, worker.connection(job), request_id)
     |> ending_the_key(deps, job, request_id, _)
   })
-  // One snooze more than the limit, so the handler abandons the key at the
-  // limit before Grind would end the job with the key still open.
-  |> worker.with_max_snoozes(agent_snooze_limit + 1)
+  |> worker.with_max_snoozes(tries.count(deps.tries))
+  |> worker.with_retry_policy(fn(_, attempt) {
+    worker.RetryAfter(backoff(attempt))
+  })
   |> decisions_postgres.with_settlement(fn(tx, job) {
     let reason =
       "abandoned after "
@@ -168,60 +178,57 @@ pub fn agent_worker(deps: Deps) -> Worker(String, String, String) {
   })
 }
 
-/// How many times the agent job may be delivered again without an outcome
-/// (a failed try with tries left, a run still working, a store that stays
-/// unavailable) before it is set aside and its key abandoned. Each failed
-/// try is one, so it is above the application's twenty tries.
-pub const agent_snooze_limit = 100
+/// How long the agent job waits after its `n`th failed try or counted
+/// attempt: one second, doubled after each, at most 64.
+fn backoff(n: Int) -> duration.Duration {
+  duration.seconds(power_of_two(int.clamp(n - 1, min: 0, max: 6)))
+}
+
+fn power_of_two(n: Int) -> Int {
+  case n {
+    0 -> 1
+    _ -> 2 * power_of_two(n - 1)
+  }
+}
 
 /// The agent job's answer, with the request's key abandoned first when the
-/// answer ends the job for good. A key no longer open is left as it is. An
-/// abandon the store refuses at the snooze limit is a counted failure, so
-/// a later delivery tries it again; on the last counted attempt the key is
-/// left to lapse at its deadline.
+/// answer ends the job for good.
 fn ending_the_key(
   deps: Deps,
   job: worker.Context,
   request_id: String,
   response: worker.Response(String, String),
 ) -> worker.Response(String, String) {
-  let abandon = fn(reason) {
-    decisions_postgres.refusing(deps.pool, abandon(deps, _, request_id, reason))
-  }
   case response {
-    worker.Snoozed(reason:, ..) ->
-      case worker.snooze_count(job) >= agent_snooze_limit {
-        False -> response
-        True -> {
-          let reason =
-            "delivered again "
-            <> int.to_string(agent_snooze_limit)
-            <> " times without an outcome; the last: "
-            <> reason
-          case abandon(reason) {
-            Error(decisions.StoreFailed(_) as refusal) ->
-              worker.Failed(
-                reason
-                <> "; abandoning the key failed: "
-                <> decisions.describe(refusal),
-              )
-            _ -> worker.Discarded(reason)
-          }
-        }
-      }
     worker.Failed(reason) ->
       case worker.attempt(job) >= worker.max_attempts(job) {
-        True -> {
-          let _ = abandon(reason)
-          response
-        }
+        True -> worker.Failed(ended(deps, request_id, reason))
         False -> response
       }
-    worker.Discarded(reason) | worker.Cancelled(reason) -> {
-      let _ = abandon(reason)
-      response
+    worker.Discarded(reason) ->
+      worker.Discarded(ended(deps, request_id, reason))
+    worker.Cancelled(reason) ->
+      worker.Cancelled(ended(deps, request_id, reason))
+    worker.Succeeded(_) | worker.Snoozed(..) | worker.Uncertain(_) -> response
+  }
+}
+
+/// Abandon the request's key in a transaction of its own, and give the
+/// job's reason. Grind offers no transaction of its own for a job that
+/// fails or is discarded, so an abandon the desk refuses cannot roll the
+/// job's end back: it is added to the reason and announced
+/// (`events.NotAbandoned`), and a key still open lapses at its deadline.
+fn ended(deps: Deps, request_id: String, reason: String) -> String {
+  case
+    decisions_postgres.refusing(deps.pool, abandon(deps, _, request_id, reason))
+  {
+    Ok(Nil) -> reason
+    Error(refusal) -> {
+      let reason =
+        reason <> "; the key was not abandoned: " <> decisions.describe(refusal)
+      events.announce(request_id, events.NotAbandoned, reason)
+      reason
     }
-    worker.Succeeded(_) | worker.Uncertain(_) -> response
   }
 }
 
@@ -536,7 +543,8 @@ pub fn propose(
   request_id: String,
 ) -> worker.Response(String, String) {
   case db.request(conn, request_id) {
-    Error(error) -> worker.Discarded(db.describe(error))
+    Error(db.NotFound(_) as error) -> worker.Discarded(db.describe(error))
+    Error(error) -> worker.Failed(db.describe(error))
     Ok(#(request, requested_by)) ->
       case request_key(request.id) {
         Error(error) -> worker.Discarded(key.describe(error))
@@ -554,10 +562,9 @@ pub fn propose(
             // Without the record the job cannot tell which run is this
             // try's: driving the first one again could repeat a failure.
             Error(error) ->
-              worker.Snoozed(
-                duration.milliseconds(200),
+              worker.Failed(
                 "the request's record was not read: "
-                  <> decisions_postgres.describe(error),
+                <> decisions_postgres.describe(error),
               )
           }
       }
@@ -565,8 +572,9 @@ pub fn propose(
 }
 
 /// What the job answers once its try is settled, or found settled: done
-/// for a payout recommended or ended, and delivered again, without a
-/// counted attempt, while a try is open. The settlement follower tells the
+/// for a payout recommended or ended, and delivered again after `backoff`,
+/// without a counted attempt, while a try is open: the try before it
+/// failed. The settlement follower tells the
 /// seller how a payout ended.
 fn stood(
   standing: decisions.Standing(Payout),
@@ -577,7 +585,7 @@ fn stood(
     decisions.Ended(cause) -> worker.Succeeded(ended_before(cause))
     decisions.Open(next) ->
       worker.Snoozed(
-        duration.milliseconds(200),
+        backoff(decisions.attempt_number(next) - 1),
         "the try failed; try "
           <> int.to_string(decisions.attempt_number(next))
           <> " is open",
@@ -638,10 +646,11 @@ fn drive_and_admit(
       )
     Ok(payout_agent.HandedOver(call:, snapshot:)) ->
       admit(deps, request, requested_by, attempt, call, snapshot)
+    // Another delivery, or a node that died, still holds the run: a
+    // counted attempt, so a run that never rests ends the job.
     Error(payout_agent.StillWorking) ->
-      worker.Snoozed(duration.milliseconds(200), "the run is working")
-    Error(payout_agent.RunsUnavailable(detail)) ->
-      worker.Snoozed(duration.milliseconds(200), detail)
+      worker.Failed("the run is still working")
+    Error(payout_agent.RunsUnavailable(detail)) -> worker.Failed(detail)
     Error(payout_agent.RunStopped(detail)) -> failed(deps, attempt, detail)
   }
 }
@@ -669,16 +678,16 @@ fn failed(
   {
     Ok(standing) -> stood(standing)
     Error(error) ->
-      worker.Snoozed(
-        duration.milliseconds(200),
+      worker.Failed(
         "the failed try was not recorded: "
-          <> decisions_postgres.describe(error),
+        <> decisions_postgres.describe(error),
       )
   }
 }
 
 /// Why the admitting transaction rolled back, apart from the desk's own
-/// refusals. Each is the store failing, so the job waits and tries again.
+/// refusals. Each is the store failing, so the attempt counts and the job
+/// tries again after `backoff`.
 type NotAdmitted {
   /// The evidence store did not keep a read's content.
   EvidenceNotKept(read: vocabulary.Ref, reason: String)
@@ -813,8 +822,11 @@ fn admit(
         // are not a proposal, or a read is not its tool's value: the
         // record keeps the call as a failed attempt, and the job is
         // delivered again for the request's next run.
-        Ok(#(decisions.Open(_), decisions.Failed(failure))) ->
-          worker.Snoozed(duration.milliseconds(200), unfiled(failure.cause))
+        Ok(#(decisions.Open(next), decisions.Failed(failure))) ->
+          worker.Snoozed(
+            backoff(decisions.attempt_number(next) - 1),
+            unfiled(failure.cause),
+          )
         // The seller's account was suspended while the agent worked, the
         // request's deadline passed, or this was its last try: the payout
         // ended before it began. The run already ended with its handover,
@@ -827,23 +839,15 @@ fn admit(
         ))) ->
           case decisions.disposition(refusal) {
             decisions.Transient | decisions.Retry ->
-              worker.Snoozed(
-                duration.milliseconds(200),
-                decisions.describe(refusal),
-              )
+              worker.Failed(decisions.describe(refusal))
             decisions.Poisoned | decisions.Final ->
               worker.Discarded(decisions.describe(refusal))
           }
+        // The store failed: a counted attempt.
         Error(decisions_postgres.LibraryFailed(failure)) ->
-          worker.Snoozed(
-            duration.milliseconds(200),
-            decisions_postgres.describe(failure),
-          )
+          worker.Failed(decisions_postgres.describe(failure))
         Error(decisions_postgres.OwnFailed(error)) ->
-          worker.Snoozed(
-            duration.milliseconds(200),
-            describe_not_admitted(error),
-          )
+          worker.Failed(describe_not_admitted(error))
       }
     }
   }
