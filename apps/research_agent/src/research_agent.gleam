@@ -1,15 +1,16 @@
 //// `gleam run` (with DATABASE_URL, e.g. `../scripts/with-postgres.sh gleam run`)
-//// tells the story of four research requests against scripted services.
+//// tells the story of five research requests against scripted services.
 
 import envoy
 import gleam/erlang/process
 import gleam/int
 import gleam/io
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/duration
 import research_agent/app
+import research_agent/researcher
 import research_agent/services
 import research_agent/telemetry
 
@@ -55,6 +56,7 @@ fn story(url: String) -> Nil {
     <> int.to_string(snapshot.turns_used)
     <> " model turns",
   )
+  io.println("   tokens: " <> researcher.describe_usage(snapshot.usage))
   let trace = telemetry.trace(observed, first)
   io.println(
     "   telemetry joined to this request: "
@@ -114,6 +116,31 @@ fn story(url: String) -> Nil {
     <> string.inspect(app.await_outcome(node, fourth, duration.seconds(10))),
   )
 
+  // 5. One Lua call reads every page the search finds, and a drafting
+  //    sub-agent writes a section from the notes in its copy of the
+  //    workspace.
+  services.script(world, "gleam", services.notebook_script(world, "gleam"))
+  services.script(
+    world,
+    services.drafter_topic("gleam"),
+    services.drafter_script(),
+  )
+  let assert Ok(fifth) = app.start_research(node, "gleam")
+  io.println("\n5. Lua reads three pages, a sub-agent drafts -> " <> fifth)
+  io.println(
+    "   job outcome: "
+    <> string.inspect(app.await_outcome(node, fifth, duration.seconds(10))),
+  )
+  let assert Ok(snapshot) = app.snapshot(node, fifth)
+  io.println(
+    "   actions: "
+    <> int.to_string(list.count(snapshot.actions, fn(a) { a.caller == None }))
+    <> " the model called, "
+    <> int.to_string(list.count(snapshot.actions, fn(a) { a.caller != None }))
+    <> " called from Lua",
+  )
+  io.println("   tokens: " <> researcher.describe_usage(snapshot.usage))
+
   io.println(
     "\ncounts at the scripted services: "
     <> string.inspect(services.counts(world)),
@@ -122,9 +149,14 @@ fn story(url: String) -> Nil {
   telemetry.stop(observed)
 }
 
+/// The next notice about the model's stream. The publisher's notices of
+/// the earlier requests' mutations wait in the same mailbox and are skipped.
 fn wait_notice(
   notices: process.Subject(services.Notice),
   within: Int,
 ) -> Result(services.Notice, Nil) {
-  process.receive(notices, within)
+  case process.receive(notices, within) {
+    Ok(services.MutationApplied(_)) -> wait_notice(notices, within)
+    other -> other
+  }
 }

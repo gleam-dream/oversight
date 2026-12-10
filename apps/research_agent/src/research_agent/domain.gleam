@@ -83,6 +83,26 @@ pub fn page_codec() -> codec.Codec(Page) {
   codec.success(Page(url:, text:))
 }
 
+/// What the researcher hands its drafting sub-agent: the research topic and
+/// the heading of the section to draft from the notes in the workspace.
+pub type Section {
+  Section(topic: String, heading: String)
+}
+
+pub fn section_codec() -> codec.Codec(Section) {
+  use topic <- codec.field(
+    "topic",
+    codec.string() |> codec.describe("The research topic"),
+    get: fn(s: Section) { s.topic },
+  )
+  use heading <- codec.field(
+    "heading",
+    codec.string() |> codec.describe("The heading of the section to draft"),
+    get: fn(s: Section) { s.heading },
+  )
+  codec.success(Section(topic:, heading:))
+}
+
 // Job and saga payloads ---------------------------------------------------
 //
 // One Blueprint codec per value. `research_agent/wire` adapts it to Grind's
@@ -161,10 +181,35 @@ fn written_codec() -> codec.Codec(#(String, String)) {
 pub fn system_prompt() -> String {
   [
     "You research a topic with the search and read tools, then write a short article.",
+    "To read several pages at once, call them from Lua with the lua tool and keep notes in its workspace.",
+    "draft_section hands the workspace's notes to a writer who drafts one section.",
     "Answer with the title and the article's body.",
     "If no source can be read, say so and give the reason.",
   ]
-  |> list.fold("", fn(acc, line) { acc <> line <> "\n" })
+  |> lines
+}
+
+/// The drafting sub-agent's instructions.
+pub fn drafter_system_prompt() -> String {
+  [
+    "You draft one section of an article from the notes in your workspace.",
+    "Read them with the lua tool, then answer with the section's text.",
+  ]
+  |> lines
+}
+
+fn lines(lines: List(String)) -> String {
+  list.fold(lines, "", fn(acc, line) { acc <> line <> "\n" })
+}
+
+/// The drafting sub-agent's prompt. Like `prompt`, it carries the marker
+/// the scripted provider picks a script by.
+pub fn section_prompt(section: Section) -> String {
+  "Draft the section \""
+  <> section.heading
+  <> "\" of the article on [[topic:"
+  <> section.topic
+  <> "/draft]] from notes.json in your workspace."
 }
 
 /// The prompt carries a marker the scripted provider uses to pick a script.

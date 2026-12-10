@@ -7,6 +7,8 @@
     "e30bf01adaa63ee367735f841c02fc5f380f94fe" = "sha256-5TAITFRFmjVp/vim8TNoEVIdJhMfU3yFv4fNUN4kz30=";
   };
   "https://github.com/gleam-dream/fabric.git" = {
+    "4153456d6dcb85c411a940ff7471477da43ac58e" = "sha256-tQ1+Siuhc+Nh2DQYxJZl3LaF8E3+3N0Yjqtb3ULZ88w=";
+    "a278b2231bd4b4c89f5cf15d1cb7c258f25179e8" = "sha256-Jc0deUSkTD4ECgX6M1QG/ywuMUCF9PE03sxZXtCIFvQ=";
     "ef61fb55fd0e212ea328b80b0b74d5eaaebfde97" = "sha256-rqP9QBmvbg0xY5ZghLRLgn39EAJocgg3ozF6knP8Yl8=";
   };
   "https://github.com/gleam-dream/saga.git" = {

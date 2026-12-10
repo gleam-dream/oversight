@@ -290,7 +290,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "LLM Wire",
         layer: OutsideWorld,
-        status: "Hex 0.3",
+        status: "Hex 0.4",
         tiny: "Typed, bounded calls to model providers",
         needs: [CallModel],
         deps: [JsonBlueprint, Sinal, HttpGun],
@@ -445,7 +445,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Fabric",
         layer: AgentsAndOversight,
-        status: "Hex 0.8",
+        status: "Hex 0.9 · integrations from Git",
         tiny: "Bounded LLM agents and durable graphs",
         needs: [RunAgent],
         deps: [HttpGun, JsonBlueprint, LlmWire, Sinal],
@@ -456,6 +456,8 @@ pub fn info(package: Package) -> Info {
           "The policy gate: allow, deny, approval or hand over",
           "Run records, recovery, uncertain-effect blocking",
           "Read tools: a repeated read in one run gets the recorded result",
+          "A view of the transcript the model manages, with a status line",
+          "fabric_sandbox: a Lua workspace per run whose code calls the run's reads",
         ],
         you: [
           "Models, domain tools and policy",

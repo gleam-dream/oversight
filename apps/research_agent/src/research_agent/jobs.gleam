@@ -18,6 +18,7 @@ import fabric
 import fabric/agent.{type Agent}
 import fabric/run
 import fabric/store.{type Store}
+import fabric_sandbox.{type Sandbox}
 import gleam/erlang/process
 import gleam/int
 import gleam/list
@@ -52,6 +53,8 @@ pub type Deps {
     http: http_gun.Client,
     sagas: Storage,
     endpoints: Endpoints,
+    /// Holds each run's Lua workspace until `release`.
+    sandbox: Sandbox,
     publisher: String,
     telemetry: Option(Telemetry),
   )
@@ -328,7 +331,10 @@ fn follow(
     // kills its model call and closes the LLM stream.
     Ok(fabric.Interrupted(Nil)) ->
       case fabric.cancel(handle) {
-        Ok(run.Finished(run.Cancelled)) -> Error(Cancelled)
+        Ok(run.Finished(run.Cancelled)) -> {
+          release(deps, handle)
+          Error(Cancelled)
+        }
         _ -> next(handle)
       }
     Ok(fabric.Reached(run.Working)) -> next(handle)
@@ -349,10 +355,29 @@ fn follow(
       Error(Stopped(
         int.to_string(list.length(approvals)) <> " unexpected approvals",
       ))
-    Ok(fabric.Reached(run.Finished(run.Completed(answer)))) -> Ok(answer)
-    Ok(fabric.Reached(run.Finished(run.Cancelled))) -> Error(Cancelled)
-    Ok(fabric.Reached(run.Finished(other))) ->
-      Error(Stopped(run.describe_outcome(other)))
+    Ok(fabric.Reached(run.Finished(outcome))) -> {
+      release(deps, handle)
+      case outcome {
+        run.Completed(answer) -> Ok(answer)
+        run.Cancelled -> Error(Cancelled)
+        other -> Error(Stopped(run.describe_outcome(other)))
+      }
+    }
     Error(e) -> Error(Stopped("await: " <> fabric.describe_error(e)))
   }
+}
+
+/// Drops the Lua workspaces of an ended run: its drafting sub-agents' first,
+/// then its own, which held their final trees for it. The sandbox does not
+/// watch runs. A replayed job releases again, which changes nothing.
+fn release(deps: Deps, handle: fabric.Run(Context, domain.Answer)) -> Nil {
+  let children = case fabric.snapshot(handle) {
+    Ok(snapshot) ->
+      list.filter_map(snapshot.actions, fn(action) {
+        option.to_result(action.child, Nil)
+      })
+    Error(_) -> []
+  }
+  list.each(children, fabric_sandbox.release(deps.sandbox, _))
+  fabric_sandbox.release(deps.sandbox, fabric.id(handle))
 }

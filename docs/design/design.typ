@@ -14,7 +14,7 @@
     The documentation ownership decision is recorded in #adr(1). The package and API boundaries are justified by #adr(2) and #adr(3).
   ])
 
-  #section(title: "System at a glance", lead: "The ecosystem contains independent libraries, five PostgreSQL adapters, an OTP runtime package for Decisions, a Postmark adapter, a development mailbox adapter and Retrace core, frontend and server packages. Oversight supplies design coordination and executable composition evidence, with no production runtime dependency.", visual: diagram(
+  #section(title: "System at a glance", lead: "The ecosystem contains independent libraries, five PostgreSQL adapters, a Lua sandbox package for Fabric, an OTP runtime package for Decisions, a Postmark adapter, a development mailbox adapter and Retrace core, frontend and server packages. Oversight supplies design coordination and executable composition evidence, with no production runtime dependency.", visual: diagram(
     altitude: "L1", viewpoint: "runtime", title: "Applications select independent library authorities",
     nodes: (
       (id: "app", label: "Application", kind: "external-system"),
@@ -73,6 +73,7 @@
       [retrace_server], [Session admission, indexing and object archival], [Retrace core], [Pool/worker lifetime, authentication and retention policy],
       [saga_postgres], [Saga persistence, leases and fencing], [Saga, Sinal], [Pool ownership and driver scheduling],
       [fabric_postgres], [Fabric persistence and family retention], [Fabric], [Pool ownership and model/tool policy],
+      [fabric_sandbox], [A bounded Lua workspace per run behind one `lua` tool, reads called from code, copy-on-delegate workspaces and their persistence port], [Fabric, JSON Blueprint], [Durable workspace storage, network access and the agent's policy],
       [hellhound_postgres], [Hellhound sealed-record persistence and conditional writes], [Hellhound, HTTP Gun, Sinal], [Pool ownership, sealing keys and application authorization],
       [correio_postgres], [Atomic challenge persistence and retention], [Correio], [Pool ownership and account policy],
       [correio_postmark], [Postmark submission and delivery evidence], [Correio, HTTP Gun], [HTTP client ownership and automatic resend],
@@ -84,7 +85,7 @@
     ))
     #points(
       [Each package repository owns its detailed layer. Oversight references those contracts without duplicating the package's state machines or glossary.],
-      [The application selects the participating libraries; no package imports Oversight at runtime. The package set is recorded in #adr(14), #adr(16), #adr(17), #adr(33) and #adr(48); removed bridge rationale is recorded in #adr(3).],
+      [The application selects the participating libraries; no package imports Oversight at runtime. The package set is recorded in #adr(14), #adr(16), #adr(17), #adr(33), #adr(48) and #adr(53); removed bridge rationale is recorded in #adr(3).],
       [A #term("term-consumer-recipe") may join packages absent from each other's dependency graph. The recipe must understand their public semantics, not their private representation.],
     )
   ])

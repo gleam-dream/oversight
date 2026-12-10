@@ -74,7 +74,7 @@ pub fn stepping_stays_within_the_walk_test() {
 pub fn ten_systems_with_their_steps_test() {
   assert list.length(systems.all) == 10
   assert list.map(systems.all, systems.step_count)
-    == [7, 5, 6, 5, 5, 6, 5, 5, 5, 5]
+    == [7, 5, 6, 5, 5, 6, 7, 5, 5, 5]
   assert list.length(systems.patterns) == 6
 }
 

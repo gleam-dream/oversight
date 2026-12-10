@@ -18,6 +18,7 @@ import research_agent/events
 import research_agent/jobs
 import research_agent/node
 import research_agent/publish
+import research_agent/researcher
 import research_agent/services.{type Services}
 import research_agent/telemetry.{type Telemetry}
 import saga/durable
@@ -170,6 +171,99 @@ pub fn common_path_publishes_and_checkpoints_the_conversation_test() {
   let assert Error(Nil) = list.key_find(trace.unattributed, "llm_wire")
   let assert Error(Nil) = list.key_find(trace.unattributed, "saga")
   let assert Error(Nil) = list.key_find(trace.unattributed, "http_gun")
+}
+
+// Lua, a drafting sub-agent, the view and cached usage ---------------------------
+
+fn is_nested(action: run.ActionRecord, name: String) -> Bool {
+  action.caller != None && action.call.name == name
+}
+
+/// One `lua` call searches and reads every hit at once from code; the next
+/// turn delegates to a sub-agent whose workspace is a copy of the parent's,
+/// so it reads the notes the parent wrote. Every researcher request ends
+/// with the view's status line, and the run counts the provider's cached
+/// input.
+pub fn lua_reads_pages_and_a_sub_agent_drafts_from_the_notes_test() {
+  use f <- with_node("t_notebook")
+  services.script(f.world, "gleam", services.notebook_script(f.world, "gleam"))
+  services.script(
+    f.world,
+    services.drafter_topic("gleam"),
+    services.drafter_script(),
+  )
+  let assert Ok(id) = app.start_research(f.node, "gleam")
+  let assert Ok(grind.Succeeded(_)) =
+    app.await_outcome(f.node, id, duration.seconds(15))
+
+  // One model call ran one search and three page reads from Lua. The
+  // read outside the library was refused by the policy before any request.
+  // The researcher made three model calls and the drafter two.
+  let assert services.Counts(
+    search_calls: 1,
+    page_calls: 3,
+    llm_calls: 5,
+    published: 1,
+    ..,
+  ) = services.counts(f.world)
+  let assert Ok(snapshot) = app.snapshot(f.node, id)
+  let assert 1 =
+    list.count(snapshot.actions, fn(action) { is_nested(action, "search") })
+  let assert 3 =
+    list.count(snapshot.actions, fn(action) {
+      is_nested(action, "read")
+      && case action.state {
+        run.Succeeded(_) -> True
+        _ -> False
+      }
+    })
+  // The model's own calls: `lua` and the delegation, whose run is a child.
+  let assert ["lua", "draft_section"] =
+    snapshot.actions
+    |> list.filter(fn(action) { action.caller == None })
+    |> list.map(fn(action) { action.call.name })
+  let assert [_] =
+    list.filter_map(snapshot.actions, fn(action) {
+      option.to_result(action.child, Nil)
+    })
+
+  let assert [first, second, third] = services.llm_requests(f.world, "gleam")
+  // The view's tools are declared, and its status line ends each request.
+  let assert True = string.contains(first, "view_elide")
+  let assert True = string.contains(first, "[status] turn 1 · view ≈")
+  let assert True = string.contains(second, "in 120 (80% cached) out 40")
+  let assert True = string.contains(second, "3 pages noted")
+  let assert True =
+    string.contains(
+      second,
+      "outside the library: read: refused: only the research library may be read",
+    )
+  // The delegation's result is the drafter's answer.
+  let assert True = string.contains(third, "Overview: drafted from notes.json.")
+
+  // The drafter read the parent's notes.json from its copy of the
+  // workspace: its Lua printed one line per page.
+  let assert [draft_first, draft_second] =
+    services.llm_requests(f.world, services.drafter_topic("gleam"))
+  let assert False = string.contains(draft_first, "[status]")
+  let assert True =
+    list.all(["gleam-1", "gleam-2", "gleam-3"], fn(page) {
+      string.contains(
+        draft_second,
+        "- Page " <> page <> ": facts worth summarising.",
+      )
+    })
+
+  // Three replies, each with 96 of its 120 input tokens read from the cache.
+  let assert run.TokenUsage(
+    input_tokens: 360,
+    output_tokens: 120,
+    cache_read_tokens: Some(288),
+    cache_write_tokens: None,
+    ..,
+  ) = snapshot.usage
+  let assert "in 360 (80% cached) out 120" =
+    researcher.describe_usage(snapshot.usage)
 }
 
 // Failure: the research row cannot be written ---------------------------------

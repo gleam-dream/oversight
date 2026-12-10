@@ -391,6 +391,12 @@ pub fn view(model: Model, context: Context) -> Element(Msg) {
             " Besides free-form agents, you can build conditional graphs with typed state: nodes route on typed results, wait for human signals, watch external jobs, start child runs and fork structured work, all durably recorded. A graph waits for another system as a signal instead of handing over.",
           ),
         ]),
+        html.div([class("note"), css("margin-top:16px")], [
+          html.b([], [html.text("Also in Fabric: views and code.")]),
+          html.text(
+            " An agent can manage its own view of the transcript: it notes facts, elides old results and condenses exchanges, and a status line ends each request with its size and token totals. The separate fabric_sandbox package gives each run a Lua workspace; its code may call the run's read tools, each through the same policy, and a sub-agent starts from a copy of its parent's workspace. The research agent uses both.",
+          ),
+        ]),
       ],
     ),
     html.section(

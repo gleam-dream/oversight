@@ -333,7 +333,10 @@ fn item_decoder() -> decode.Decoder(Item) {
 /// The scripted reply as the OpenAI Responses stream llm_wire's own
 /// `testing.http_response` writes, with the usage the old fixture reported.
 fn sse(reply: testing.Reply) -> Response(mist.ResponseData) {
-  testing.with_usage(reply, message.Usage(150, 40, 190, option.None))
+  testing.with_usage(
+    reply,
+    message.Usage(150, 40, 190, option.None, option.None, option.None),
+  )
   |> testing.http_response(message.OpenAI, _)
   |> response.map(fn(body) { mist.Bytes(bytes_tree.from_string(body)) })
 }
