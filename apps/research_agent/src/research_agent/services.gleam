@@ -1,6 +1,7 @@
 //// The scripted outside world, on one loopback mist server:
 ////
-//// - `GET /search?q=` — a search API that can be taken down;
+//// - `GET /search?q=` — a search API that can be taken down, which finds
+////   three pages for every query;
 //// - `GET /pages/<id>` — the pages search results point at;
 //// - `POST /drafts`, `PUT /drafts/<id>/body`, `POST /drafts/<id>/publish`,
 ////   `DELETE /drafts/<id>` — a publishing API whose publish step can fail;
@@ -35,6 +36,10 @@ import research_agent/bounded_body
 pub type Step {
   CallSearch(query: String)
   CallRead(url: String)
+  /// Run Lua in the run's workspace with the sandbox's `lua` tool.
+  CallLua(source: String)
+  /// Hand the notes to the drafting sub-agent (`draft_section`).
+  Delegate(topic: String, heading: String)
   Answer(text: String)
   /// Hold the stream open until the client disconnects.
   Stall
@@ -241,6 +246,63 @@ pub fn happy_script(services: Services, topic: String) -> List(Step) {
       topic <> " is well documented; this article summarises one source.",
     ),
   ]
+}
+
+/// The script key of the drafting sub-agent `topic`'s research delegates
+/// to: its prompt carries this marker.
+pub fn drafter_topic(topic: String) -> String {
+  topic <> "/draft"
+}
+
+/// The notebook script: one Lua call searches, reads every hit at once
+/// (`tools.all`) and writes the pages to `notes.json`; it also shows that
+/// the read gate holds for reads called from code. The next turn hands
+/// the notes to the drafting sub-agent, then the agent answers.
+pub fn notebook_script(services: Services, topic: String) -> List(Step) {
+  [
+    CallLua(gather_source(services, topic)),
+    Delegate(topic, "Overview"),
+    article(
+      "Notes on " <> topic,
+      topic <> ": a section drafted from three pages read in one Lua call.",
+    ),
+  ]
+}
+
+/// The drafting sub-agent's script: read the notes its parent wrote, which
+/// its workspace copied, and answer with a section.
+pub fn drafter_script() -> List(Step) {
+  [CallLua(draft_source()), Answer("Overview: drafted from notes.json.")]
+}
+
+/// Lua that searches, reads every hit in one `tools.all` and writes the
+/// pages to `notes.json`. A read outside the library is refused by the
+/// policy, as the model's own would be; `pcall` catches the Lua error.
+pub fn gather_source(services: Services, topic: String) -> String {
+  "local found = tools.search({query = " <> lua_string(topic) <> "})
+local calls = {}
+for i, hit in ipairs(found.results) do
+  calls[i] = {\"read\", {url = hit.url}}
+end
+local pages = tools.all(calls)
+fs.write(\"notes.json\", json.encode(pages))
+print(#pages .. \" pages noted\")
+local ok, refusal = pcall(tools.read, {url = " <> lua_string(
+    base_url(services) <> "/drafts/draft-1",
+  ) <> "})
+print(\"outside the library: \" .. tostring(refusal))"
+}
+
+/// Lua that prints one line per page of `notes.json`.
+pub fn draft_source() -> String {
+  "local pages = json.decode(fs.read(\"notes.json\"))
+for _, page in ipairs(pages) do print(\"- \" .. page.text) end"
+}
+
+/// A JSON string literal, which Lua reads as the same string for the
+/// plain text the scripts quote.
+fn lua_string(text: String) -> String {
+  json.to_string(json.string(text))
 }
 
 /// The next `count` searches answer 503.
@@ -616,12 +678,15 @@ fn search(
         json.object([
           #(
             "results",
-            json.preprocessed_array([
-              json.object([
-                #("title", json.string("Notes on " <> query)),
-                #("url", json.string(base <> "/pages/" <> query <> "-1")),
-              ]),
-            ]),
+            json.preprocessed_array(
+              list.map([1, 2, 3], fn(n) {
+                let id = query <> "-" <> int.to_string(n)
+                json.object([
+                  #("title", json.string("Notes on " <> query)),
+                  #("url", json.string(base <> "/pages/" <> id)),
+                ])
+              }),
+            ),
           ),
         ]),
       )
@@ -691,6 +756,21 @@ fn answer_turn(
       ])
     CallRead(url) ->
       sse([tool_call(step, "read", json.object([#("url", json.string(url))]))])
+    CallLua(source) ->
+      sse([
+        tool_call(step, "lua", json.object([#("source", json.string(source))])),
+      ])
+    Delegate(topic, heading) ->
+      sse([
+        tool_call(
+          step,
+          "draft_section",
+          json.object([
+            #("topic", json.string(topic)),
+            #("heading", json.string(heading)),
+          ]),
+        ),
+      ])
     Answer(text) -> sse([answer(text)])
     Stall -> stall(world, req, topic, step)
     // The world resolves these to the step to play before it replies.
@@ -712,12 +792,29 @@ fn count(haystack: String, needle: String) -> Int {
   list.length(string.split(haystack, needle)) - 1
 }
 
+/// The input tokens of every scripted reply the provider reports as read
+/// from its prompt cache, out of `usage_input_tokens`.
+pub const cached_input_tokens = 96
+
+/// The input tokens every scripted reply reports, cached ones included.
+pub const usage_input_tokens = 120
+
 /// One scripted reply on the OpenAI Responses wire, with the usage the
-/// scripted provider always reports.
+/// scripted provider always reports: 120 input tokens, 96 of them read from
+/// the prompt cache (OpenAI's `input_tokens_details.cached_tokens`), and 40
+/// output tokens.
 fn reply(scripted: testing.Reply) -> String {
   testing.http_response(
     message.OpenAI,
-    scripted |> testing.with_usage(message.Usage(120, 40, 160, None)),
+    scripted
+      |> testing.with_usage(message.Usage(
+        input_tokens: usage_input_tokens,
+        output_tokens: 40,
+        total_tokens: 160,
+        thought_tokens: None,
+        cache_read_tokens: Some(cached_input_tokens),
+        cache_write_tokens: None,
+      )),
   ).body
 }
 

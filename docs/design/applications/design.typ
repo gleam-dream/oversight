@@ -242,18 +242,25 @@
     #subsection(title: "Durable research and publication")[
       #answers(title: "Independent delivery, conversation and publication",
         responsibility: [Resume research across restarts and publish its result through a compensating workflow.],
-        interface: [A Grind worker starts or resumes a Fabric agent with search/read tools, then drives a durable Saga publication workflow.],
-        interactions: [Fabric persists conversation and tool results; Grind schedules delivery; Saga owns publication effects; their PostgreSQL adapters share application resources.],
-        invariants: [A fresh driver resumes durable state rather than replaying an arbitrary closure. Read-only tool replay is explicit. The read policy compares the parsed URL's scheme, host and port with the library's and its path segment by segment; a dot segment, an empty segment or a percent-encoded separator is denied. Publication keys and provider readback settle external effects.],
-        failure: [Transient driver/store conflicts snooze; domain failures follow application retry policy; unresolved publication becomes Uncertain. The job reports an outcome only once the research row holds its state; a failed row write snoozes the job, whose next delivery resumes the run and the saga and writes the row again. Unexpected approvals fail explicitly. Cancellation reaches the agent/model and publication workflow without proving that every external effect was undone.],
+        interface: [A Grind worker starts or resumes a Fabric agent with search/read tools, a Lua tool that may call both, a drafting sub-agent and a model-managed view, then drives a durable Saga publication workflow.],
+        interactions: [Fabric persists conversation and tool results; Grind schedules delivery; Saga owns publication effects; their PostgreSQL adapters share application resources. `fabric_sandbox` holds each run's Lua workspace in memory and copies the parent's workspace into the drafting sub-agent's.],
+        invariants: [A fresh driver resumes durable state rather than replaying an arbitrary closure. Read-only tool replay is explicit. The read policy compares the parsed URL's scheme, host and port with the library's and its path segment by segment; a dot segment, an empty segment or a percent-encoded separator is denied. A read called from Lua passes the same policy as the model's and is recorded under the Lua call. Publication keys and provider readback settle external effects.],
+        failure: [Transient driver/store conflicts snooze; domain failures follow application retry policy; unresolved publication becomes Uncertain. The job reports an outcome only once the research row holds its state; a failed row write snoozes the job, whose next delivery resumes the run and the saga and writes the row again. Unexpected approvals fail explicitly. Cancellation reaches the agent/model and publication workflow without proving that every external effect was undone. A workspace does not outlive its node: a run resumed elsewhere starts its next Lua call from an empty workspace, which the call's result states.],
       )
       #points(
         [A rejected publication is definite only when its draft-deletion undos succeed; a failed cleanup remains uncertain. Draft deletion is idempotent and accepts an already-deleted draft.],
         [On interruption, creation looks up its idempotency key. Upload and publication read the draft's committed state: an uploaded or live draft proves upload, and a live draft with its address proves publication. Missing, malformed or unavailable readback cannot exclude a late commit and never authorizes another mutation. The application requires this readback contract from its publisher; idempotence alone is not evidence that an earlier operation was never sent.],
         [Publication carries a step version and a versioned error codec. A checkpoint written under an earlier step version fails closed as incompatible, including a finished failure, because the earlier error lost effect evidence that its text cannot restore. Such records are reconciled from provider evidence before an operational migration; they are neither deleted nor relabeled as retryable.],
       )
-      #adr(24)
-      Source owners: `apps/research_agent/src/research_agent/jobs.gleam`, `publish.gleam`, `researcher.gleam`, `node.gleam`, and `wire.gleam`.
+      #points(
+        [The sandbox and its in-memory persistence start under the node's supervisor before Grind. The job releases an ended run's sub-agent workspaces, then the run's own; when a completed run's record cannot be read it releases none and snoozes, and a sandbox that is down holds nothing to release. A cancelled job is not delivered again, so the row records the cancellation first and the release runs once, best-effort: when the cancelled run's record cannot be read, its workspaces stay in the sandbox, within its limits, until the node restarts. The researcher's status line reports the view's size and the run's tokens with the share read from the provider's cache, without times.],
+      )
+      #points(
+        [Scripted model runs on a disposable PostgreSQL verify the sandbox rules: Lua code calls search and read through the agent's policy, writes notes, and a drafting sub-agent reads them from its copied workspace; a cancelled job reaches its run and ends its row cancelled, including when the run's record cannot be read for cleanup.],
+        [These scenarios run on one live node. They establish no recovery of a Lua workspace after node loss: the workspace is kept in memory, and a restarted node's next Lua call starts empty while the durable conversation resumes.],
+      )
+      #adr(24) #adr(55)
+      Source owners: `apps/research_agent/src/research_agent/jobs.gleam`, `app.gleam`, `publish.gleam`, `researcher.gleam`, `node.gleam`, and `wire.gleam`.
       #answers(title: "History-aware turn delivery",
         responsibility: [Demonstrate application-owned turn data across durable admission, Fabric execution and outcome incorporation.],
         interface: [A separate public consumer in the research application uses Grind transactional admission, Fabric history-aware keyed invocation, the leased PostgreSQL store and its registered recovery sweeper.],

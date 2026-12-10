@@ -1,11 +1,18 @@
 //// The Fabric agent: two read-only tools over http_gun (`search`, `read`),
-//// one policy, and the llm_wire model on the app's LLM client.
+//// the sandbox's `lua` tool, which may call both from code, a drafting
+//// sub-agent, one policy, a model-managed view with its status line, and
+//// the llm_wire model on the app's LLM client.
 
 import fabric/agent.{type Agent}
 import fabric/llm
+import fabric/model
 import fabric/policy
+import fabric/run
 import fabric/tool
+import fabric/view
+import fabric_sandbox.{type Sandbox}
 import gleam/http
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -18,7 +25,7 @@ import llm_wire
 import llm_wire/openai
 import research_agent/domain.{
   type Answer, type Page, type PageRequest, type SearchQuery, type SearchResults,
-  Page,
+  type Section, Page,
 }
 import research_agent/remote
 import sinal/correlation.{type Correlation}
@@ -57,6 +64,21 @@ pub fn read_definition() -> tool.Definition(PageRequest, Page) {
     domain.page_codec(),
   )
 }
+
+/// The drafting sub-agent, declared to the researcher as a tool. Its output
+/// is the sub-agent's answer, the section's text.
+pub fn draft_definition() -> tool.Definition(Section, String) {
+  tool.define(
+    "draft_section",
+    "Hands the notes in your workspace to a writer who drafts one section and returns it. The writer sees the workspace as your previous turn left it: write the notes first, then call this in a later turn.",
+    domain.section_codec(),
+    codec.string(),
+  )
+}
+
+/// The input tokens the view may carry, tool declarations included. The
+/// scripted conversations stay far below it.
+pub const view_window = 32_000
 
 pub fn search(
   endpoints: Endpoints,
@@ -161,18 +183,20 @@ fn plain(segment: String) -> Bool {
 pub fn build(
   llm_client: http_gun.Client,
   endpoints: Endpoints,
+  sandbox: Sandbox,
 ) -> Result(Agent(Context, Answer), List(agent.ConfigError)) {
+  let model = model(llm_client, endpoints)
+  // A sub-agent made with `agent.build` is built once, here, and captured.
+  use drafter <- result.try(drafter(model, sandbox))
   use <- agent.build
-  let settings =
-    openai.new("sk-scripted")
-    |> openai.config
-    |> llm_wire.with_endpoint(endpoints.llm)
-  let model = llm.model(llm_client, settings, "gpt-scripted")
   // Both tools only read (`tool.read`): one run reads one library, so a
   // repeated search or page is answered from the run record, and a crash
   // may start a read again instead of suspending the run on an uncertain
-  // effect.
-  let tools = [
+  // effect. Being reads, the model may call them and so may the Lua the
+  // `lua` tool runs (`tool.Both`): `tools.search{..}`, `tools.read{..}` and
+  // `tools.all{..}`. Each call from Lua passes the same policy and is
+  // recorded as an action nested under the `lua` call.
+  let reads = [
     tool.read(search_definition(), fn(context, call, query) {
       search(endpoints, client(context, call.correlation), query)
       |> result.map_error(explain)
@@ -182,9 +206,78 @@ pub fn build(
       |> result.map_error(explain)
     }),
   ]
+  let tools = [
+    fabric_sandbox.tool(sandbox),
+    ..list.map(reads, tool.callable_from(_, tool.Both))
+  ]
   agent.new("researcher", model, tools, gate(endpoints))
   |> agent.with_system_prompt(domain.system_prompt())
   |> agent.with_answer(domain.answer_codec())
   |> agent.with_max_turns(8)
   |> agent.with_model_retry_delay(duration.milliseconds(50))
+  |> agent.with_view(view_window)
+  |> agent.with_status_line(status_line)
+  |> agent.with_sub_agent(
+    draft_definition(),
+    to: drafter,
+    prompt: domain.section_prompt,
+  )
+}
+
+/// The drafting sub-agent: the `lua` tool alone, over its copy of the
+/// parent's workspace, and a plain text answer.
+fn drafter(
+  model: model.Model,
+  sandbox: Sandbox,
+) -> Result(Agent(Context, String), List(agent.ConfigError)) {
+  use <- agent.build
+  agent.new(
+    "drafter",
+    model,
+    [fabric_sandbox.tool(sandbox)],
+    policy.always_allow(),
+  )
+  |> agent.with_system_prompt(domain.drafter_system_prompt())
+  |> agent.with_max_turns(4)
+  |> agent.with_model_retry_delay(duration.milliseconds(50))
+}
+
+fn model(llm_client: http_gun.Client, endpoints: Endpoints) -> model.Model {
+  let settings =
+    openai.new("sk-scripted")
+    |> openai.config
+    |> llm_wire.with_endpoint(endpoints.llm)
+  llm.model(llm_client, settings, "gpt-scripted")
+}
+
+/// The line that ends each of the researcher's requests: its turn, the
+/// view's size against its window, and its token totals with the share of
+/// the input the provider read from its prompt cache. It holds no times,
+/// so a run's requests are the same each time it is played.
+pub fn status_line(meter: view.Meter) -> String {
+  "[status] turn "
+  <> int.to_string(meter.turn)
+  <> " · view ≈"
+  <> view.tokens(meter.view_tokens)
+  <> " of "
+  <> view.tokens(meter.window)
+  <> " tokens · "
+  <> describe_usage(meter.usage)
+}
+
+/// Token totals as the app reports them: `in 360 (80% cached) out 120`.
+/// The cached share is the part of the input the provider read from its
+/// prompt cache, a whole percent rounded down, left out when none was
+/// reported.
+pub fn describe_usage(usage: run.TokenUsage) -> String {
+  let cached = case usage.cache_read_tokens, usage.input_tokens {
+    Some(read), input if input > 0 ->
+      " (" <> int.to_string(read * 100 / input) <> "% cached)"
+    _, _ -> ""
+  }
+  "in "
+  <> int.to_string(usage.input_tokens)
+  <> cached
+  <> " out "
+  <> int.to_string(usage.output_tokens)
 }

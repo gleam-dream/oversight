@@ -5,6 +5,8 @@ import fabric
 import fabric/run
 import fabric/store.{type Store}
 import fabric_postgres
+import fabric_sandbox
+import fabric_sandbox/persistence
 import gleam/erlang/process.{type Pid}
 import gleam/int
 import gleam/list
@@ -177,10 +179,21 @@ pub fn start(settings: Settings) -> Result(App, String) {
   let http =
     http_gun.named(http_name) |> http_gun.with_timeout(duration.seconds(5))
   let endpoints = endpoints(settings.services)
+  // The sandbox behind the `lua` tool, and the persistence it saves each
+  // call's workspace tree into. fabric_sandbox ships no durable
+  // persistence, so the node keeps trees in memory: a workspace outlives
+  // the sandbox process, not the node. A run resumed on another node, or
+  // after this one restarts, starts its next Lua call from an empty
+  // workspace, and its result says the tree is no longer retained.
+  let trees = process.new_name("research_trees")
+  let sandbox =
+    fabric_sandbox.new(process.new_name("research_sandbox"))
+    |> fabric_sandbox.with_persistence(persistence.in_memory(trees))
   // One agent serves every run: fabric hands each model call the run's
   // correlation.
   use agent <- result.try(
-    researcher.build(http, endpoints) |> result.map_error(string.inspect),
+    researcher.build(http, endpoints, sandbox)
+    |> result.map_error(string.inspect),
   )
   let deps =
     jobs.Deps(
@@ -190,6 +203,8 @@ pub fn start(settings: Settings) -> Result(App, String) {
       http:,
       sagas: saga_postgres.storage(saga_settings),
       endpoints:,
+      sandbox:,
+      snapshot: fabric.snapshot,
       publisher: settings.services,
       telemetry: settings.telemetry,
     )
@@ -215,6 +230,16 @@ pub fn start(settings: Settings) -> Result(App, String) {
   // The app's own tables exist before the first consumer polls: a job left
   // by the previous version can be due the moment Grind starts.
   use Nil <- result.try(migrate_app(settings))
+
+  // The sandbox before Grind, so that the first job's `lua` call finds it:
+  // the trees first, the sandbox after them, since it saves into them.
+  use workspaces <- result.try(
+    static_supervisor.new(static_supervisor.RestForOne)
+    |> static_supervisor.add(persistence.in_memory_supervised(trees))
+    |> static_supervisor.add(fabric_sandbox.supervised(sandbox))
+    |> static_supervisor.start
+    |> result.map_error(string.inspect),
+  )
 
   // Infrastructure: a Sinal forwarder (http_gun's and Fabric's events),
   // the HTTP client, and Grind with the one pool everything shares.
@@ -246,7 +271,7 @@ pub fn start(settings: Settings) -> Result(App, String) {
       worker: research_worker,
       deps:,
       http:,
-      supervisors: [fabric_tree.pid, infra.pid],
+      supervisors: [fabric_tree.pid, infra.pid, workspaces.pid],
     ),
   )
 }

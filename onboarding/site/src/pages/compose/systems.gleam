@@ -261,7 +261,15 @@ pub fn info(system: System) -> Info {
           ),
           #(
             Uses(Fabric),
-            "Every turn is checkpointed in PostgreSQL, so a restart resumes the run.",
+            "A lua tool (fabric_sandbox) lets one model call search and read every hit from Lua; each read passes the same policy.",
+          ),
+          #(
+            Uses(Fabric),
+            "A drafting sub-agent starts from a copy of the run's workspace and writes a section from its notes.",
+          ),
+          #(
+            Uses(Fabric),
+            "Every turn is checkpointed in PostgreSQL, so a restart resumes the run. The Lua workspace is kept in memory, so after a node restart the next Lua call starts from an empty workspace.",
           ),
           #(
             Uses(Saga),

@@ -65,6 +65,7 @@ def snapshot(root: Path, target: Path, names: tuple[str, ...]) -> None:
     for owner, relative, name in (
         ("saga", "integrations/saga_postgres", "saga_postgres"),
         ("fabric", "integrations/fabric_postgres", "fabric_postgres"),
+        ("fabric", "integrations/fabric_sandbox", "fabric_sandbox"),
         ("hellhound", "integrations/hellhound_postgres", "hellhound_postgres"),
         ("correio", "adapters/correio_mailbox", "correio_mailbox"),
         ("correio", "adapters/correio_postmark", "correio_postmark"),
