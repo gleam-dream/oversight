@@ -255,6 +255,10 @@
       #points(
         [The sandbox and its in-memory persistence start under the node's supervisor before Grind. The job releases an ended run's sub-agent workspaces, then the run's own; when a completed run's record cannot be read it releases none and snoozes, and a sandbox that is down holds nothing to release. A cancelled job is not delivered again, so the row records the cancellation first and the release runs once, best-effort: when the cancelled run's record cannot be read, its workspaces stay in the sandbox, within its limits, until the node restarts. The researcher's status line reports the view's size and the run's tokens with the share read from the provider's cache, without times.],
       )
+      #points(
+        [Scripted model runs on a disposable PostgreSQL verify the sandbox rules: Lua code calls search and read through the agent's policy, writes notes, and a drafting sub-agent reads them from its copied workspace; a cancelled job reaches its run and ends its row cancelled, including when the run's record cannot be read for cleanup.],
+        [These scenarios run on one live node. They establish no recovery of a Lua workspace after node loss: the workspace is kept in memory, and a restarted node's next Lua call starts empty while the durable conversation resumes.],
+      )
       #adr(24) #adr(55)
       Source owners: `apps/research_agent/src/research_agent/jobs.gleam`, `app.gleam`, `publish.gleam`, `researcher.gleam`, `node.gleam`, and `wire.gleam`.
       #answers(title: "History-aware turn delivery",
