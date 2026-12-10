@@ -27,8 +27,11 @@ recommendation; both stand otherwise.
   record numbers each try and keeps one failure per number. A failed try
   with tries left is delivered again without counting an attempt: the
   moderation runtime backs off (`runtime.handled`), and the clinic's register
-  job and the payout agent job snooze. The queue's attempts count only a
-  refusal worth backing off from (a moderation trigger also counts a crashed
+  job and the payout agent job snooze, the payout job after one second
+  doubled for each failed try, at most 64. The queue's attempts count
+  only a refusal worth backing off from, and for the payout agent job also
+  a store or Fabric that fails or a run still working, retried after the
+  same growing backoff (a moderation trigger also counts a crashed
   delivery; a Grind job's crashed delivery is replayed after its lease).
 - At its last try each application gives the key up with that try's failure
   (`GaveUp`), and nothing is set aside:
@@ -47,15 +50,18 @@ recommendation; both stand otherwise.
     settlement follower tells the seller at once that no payout could be
     proposed (`not_proposed`, apart from `expired` for a request whose
     deadline passed); the seller no longer waits for the deadline.
-- The payout agent job ends its key with it. When the job ends for good (its
-  last counted attempt, a refusal that discards it, 100 deliveries again
-  without an outcome, or its lease replays used up, then in Grind's
-  settlement transaction) it abandons the request's key with the reason, as
-  `decisions_postgres/trigger` does for its jobs, and the seller is told at
-  once that no payout could be proposed. A request allows at most one try
-  above that snooze limit, so the limit never ends a request its tries
-  would still try. Only an abandon the store refuses leaves the key to lapse
-  at its deadline.
+- The clinic's register job and the payout agent job end their key with
+  them. When a job ends for good (its last counted attempt, a discard, or
+  its lease replays used up, then in Grind's settlement transaction) it
+  abandons the key with the reason, as `decisions_postgres/trigger` does
+  for its jobs: the clinic's message leaves `GET /pending` at once, and the
+  payout's seller is told at once that no payout could be proposed. Only a
+  failed try snoozes either job, and the last try's failure ends the key
+  instead, so neither job's snooze limit (the tries) ever ends a key its
+  tries would still try. Grind gives a job that fails or is discarded no
+  transaction of its own, so an abandon the desk refuses there is added to
+  the job's reason (and announced by the payout desk as `not_abandoned`),
+  and a key still open lapses at its deadline.
 - A late recommendation for a superseded key finds the key ended
   (`OnceEnded(Superseded)`) and writes nothing; `EndedBefore(cause)`
   replaces `SupersededBefore` and `DeadlinePassedBefore`.
@@ -109,5 +115,7 @@ recommendation; both stand otherwise.
   `a_message_that_lapses_leaves_the_pending_list_test`,
   `a_redelivery_after_the_recommendation_reports_nothing_again_test`,
   `a_late_recommendation_finds_the_key_ended_and_writes_nothing_test`,
-  `a_request_whose_tries_are_spent_is_given_up_test` and
-  `a_request_whose_job_ends_for_good_is_abandoned_test`.
+  `a_request_whose_tries_are_spent_is_given_up_test`,
+  `a_request_whose_job_ends_for_good_is_abandoned_test`,
+  `a_discarded_agent_job_abandons_its_key_test` and
+  `a_discarded_register_job_abandons_its_key_test`.
