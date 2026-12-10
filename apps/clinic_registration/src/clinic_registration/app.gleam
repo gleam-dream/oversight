@@ -27,6 +27,7 @@ import clinic_registration/web
 import decisions.{type Desk, type Ordinary}
 import decisions/store as port
 import decisions_postgres
+import decisions_postgres/trigger
 import gleam/erlang/process
 import gleam/int
 import gleam/list
@@ -128,7 +129,7 @@ pub type App {
     /// What the start-up `sweep` admitted.
     swept: decisions_postgres.Swept,
     env: jobs.Env,
-    register: Worker(String, String, String),
+    register: Worker(trigger.Submitted, String, String),
     http: http_gun.Client,
     collector: telemetry.Collector,
     server: Owner,
@@ -233,7 +234,7 @@ pub fn start(config: Config) -> Result(App, String) {
     use Nil <- result.try(first_policy(db))
     Ok(swept)
   }
-  let admit = fn(message: Inbound) { jobs.admit(env, message, register) }
+  let admit = fn(message: Inbound) { jobs.admit(env, message) }
   let served = {
     use swept <- result.try(prepared)
     use collector <- result.try(telemetry.start())
@@ -369,7 +370,7 @@ pub fn stop(app: App) -> Nil {
 
 /// Deliver an inbound message, as the channel's webhook does.
 pub fn admit(app: App, message: Inbound) -> Result(jobs.Admission, String) {
-  jobs.admit(app.env, message, app.register)
+  jobs.admit(app.env, message)
 }
 
 /// The desk's HTTP root.
