@@ -30,8 +30,8 @@ tool.Both)`), so one model call can search, read every hit with `tools.all`
   sub-agent's, so the drafter reads the notes the researcher wrote. The split
   follows the job: gathering needs the reads and the policy, drafting needs
   only the notes.
-- The researcher has a model-managed view (`agent.with_view`, a 32,000-token
-  window) and its own status line: the turn, the view's size and the run's
+- The researcher has a model-managed view (`agent.with_view`, with the
+  window `researcher.view_window` sets) and its own status line: the turn, the view's size and the run's
   tokens with the share of input the provider read from its cache. The line
   holds no times, so scripted requests stay the same from run to run. The demo
   prints the same token totals for a finished run.
@@ -39,7 +39,14 @@ tool.Both)`), so one model call can search, read every hit with `tools.all`
   Grind, the trees first. `fabric_sandbox` 0.1.0 ships `persistence.none()` and
   `persistence.in_memory` only, so the node keeps workspaces in memory. The job
   releases the run's sub-agents' workspaces, then the run's own, when the run
-  ends.
+  ends. A completed run whose record cannot be read releases nothing and the
+  job snoozes, so a later delivery releases them. A cancelled run cannot be
+  retried that way: Grind ends a job that answers anything under a pending
+  cancellation as cancelled, without delivering it again. So the job records
+  the cancellation on the research row first, then releases once,
+  best-effort. If the run's record cannot be read then, the workspaces of the
+  cancelled run stay in the sandbox, within its limits, until the node
+  restarts.
 - The payout desk moves to Fabric 0.9 and `fabric_postgres` 0.8.0 with
   `decisions_fabric-v0.5.0`, the first `decisions_fabric` release that accepts
   Fabric 0.9. That release requires decisions 0.7, so the payout desk also
