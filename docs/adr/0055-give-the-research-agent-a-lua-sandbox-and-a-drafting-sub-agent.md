@@ -1,6 +1,6 @@
 # Give the research agent a Lua sandbox and a drafting sub-agent
 
-<a id="adr-0054"></a>
+<a id="adr-0055"></a>
 
 Recorded on 2026-12-10. Extends the research application's package set
 ([ADR 0013](0013-demonstrate-history-invocation-with-existing-delivery.md#adr-0013))
@@ -49,12 +49,8 @@ tool.Both)`), so one model call can search, read every hit with `tools.all`
   restarts.
 - The payout desk moves to Fabric 0.9 and `fabric_postgres` 0.8.0 with
   `decisions_fabric-v0.5.0`, the first `decisions_fabric` release that accepts
-  Fabric 0.9. That release requires decisions 0.7, so the payout desk also
-  moves to decisions 0.7 and `decisions_postgres-v0.8.0`. Its code is
-  unchanged: it takes and settles each try itself (`decisions.attempt`,
-  `decisions.settle`) rather than through `decisions.work` or
-  `decisions_postgres/trigger`, which are the APIs 0.7 changed. The clinic
-  and moderation desks stay on decisions 0.6.
+  Fabric 0.9; it already used decisions 0.7 and `decisions_postgres-v0.8.0`.
+  Its code is unchanged.
 
 ## Rationale and consequences
 

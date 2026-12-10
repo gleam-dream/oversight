@@ -122,7 +122,7 @@ repositories when porting. Facts that are easy to get wrong:
   tool; the code calls the run's reads (`tools.<name>`, `tools.all`), each
   through the agent's policy, and a sub-agent's workspace starts as a copy of
   its parent's. The research agent uses both
-  ([ADR 0054](../../docs/adr/0054-give-the-research-agent-a-lua-sandbox-and-a-drafting-sub-agent.md)).
+  ([ADR 0055](../../docs/adr/0055-give-the-research-agent-a-lua-sandbox-and-a-drafting-sub-agent.md)).
 - Atlas release labels were checked against each library's latest tag on
   2026-12-05: Sinal 0.3, JSON Blueprint 3.0, HTTP Gun 0.4, Relay 0.3,
   Hellhound 0.5, Correio 0.3, Grind 0.3, Saga 0.3, Retrace 0.2; and on

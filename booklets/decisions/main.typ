@@ -46,7 +46,7 @@
   #v(1.3fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
     Code samples are Gleam, taken from the compiled usage examples of `gleam-dream/decisions`.\
-    Library facts are checked against `decisions` 0.5, `decisions_otp` 0.5 and `decisions_postgres` 0.6.])
+    Library facts are checked against `decisions` 0.7, `decisions_otp` 0.7, `decisions_postgres` 0.8 and `decisions_fabric` 0.5.])
 ]
 
 // ═════════════════════════════════════════════════════════════
@@ -108,7 +108,7 @@ The use cases share a shape: an output that is useful most of the time, harmful 
 
 == Event Sourcing and the Fold
 
-Each occurrence is a sequence of numbered entries — `recommended`, `policy_applied`, `opened`, `decided`, `released`, `effected` and so on — and its status is computed by folding them in order#sk("a1"). The pattern is *event sourcing*: storing "all changes to application state … as a sequence of events", so that the log can "reconstruct past states"#sk("es"). Pat Helland's version is the ledger: "Accountants don't use erasers or they go to jail"; corrections are new entries, and "the truth is the log"#sk("immut").
+Each occurrence is a sequence of numbered entries — `expected`, `recommended`, `policy_applied`, `opened`, `decided`, `released`, `effected` and so on — and its status is computed by folding them in order; every record begins with the expectation that a recommendation will come#sk("a1", "a98"). The pattern is *event sourcing*: storing "all changes to application state … as a sequence of events", so that the log can "reconstruct past states"#sk("es"). Pat Helland's version is the ledger: "Accountants don't use erasers or they go to jail"; corrections are new entries, and "the truth is the log"#sk("immut").
 
 
 Because entries are numbered without gaps and their times never decrease, the record as known at any earlier time is a prefix of the record now. Three consequences make the ledger worth its cost. History is never lost: a correction keeps both amounts. Time travel is free: "what did we know at T?" is a fold of a prefix, the question SQL:2011's system-versioned tables answer for a whole database#sk("sql2011"). And an entry that is illegal from the current status simply does not change it, so nothing can alter an outcome after it settles#sk("design"). In PostgreSQL the append-only rule is enforced by the database as well: a trigger refuses updates and deletes on the entries#sk("pg").
@@ -121,7 +121,7 @@ On the BEAM the tempting alternative is a process per occurrence, such as a `gen
 
 == The Lifecycle
 
-#fig(fig-lifecycle(), caption: [The lifecycle of an occurrence. `pending` lasts until a recommendation arrives, and `accepted` only inside the action that reached it, which always ends it as held, released or refused. A held output expires only by a superseding event. `rejected`, `released`, `refused`, `withdrawn` and `expired` are settled.])
+#fig(fig-lifecycle(), caption: [The lifecycle of an occurrence. `pending` lasts until a recommendation arrives or the expectation ends expired: it lapses at its deadline, a newer event supersedes it, the application abandons it, or its last try fails and it gives up. `accepted` lasts only inside the action that reached it, which always ends it as held, released or refused. A held output expires only by a superseding event. `rejected`, `released`, `refused`, `withdrawn` and `expired` are settled.])
 
 Workflow standards describe similar lifecycles. OASIS WS-HumanTask (2010) moves a task through `Created`, `Ready`, `Reserved` and `InProgress` to a final state, distinguishes *potential owners* from *excluded owners* who "cannot become an actual or potential owner", and attaches deadlines that trigger escalations#sk("humantask"). Two differences matter. Decisions has no `Reserved`: nobody claims an occurrence, because a claim is a lock held while a person thinks. And the lifecycle does not stop at "approved": the release of the effect is a state of the occurrence, reached in the same transaction as the acceptance. Leaving that step outside the lifecycle is where the approval-flag design goes wrong.
 
@@ -174,7 +174,7 @@ This is Saltzer and Schroeder's principle of fail-safe defaults — "base access
 
 == Escalation and Time
 
-A policy can read how long an occurrence has waited, so escalation is data too: the example above lets managers give the second approval after four hours, and the point's validity expires it after a day. When a policy is applied, its *timeline* of later steps is written on the record. Job queues deliver wake-ups at least once, sometimes early and sometimes late, so the governing principle is that *time and the record decide, never the delivery of a job*: each action compares the store's clock with the times on the record, a late wake-up applies the step that is due, and a verdict after the deadline is refused even before the expiry wake-up arrives#sk("a8"). A wake-up only prompts the desk to look.
+A policy can read how long an occurrence has waited, so escalation is data too: the example above lets managers give the second approval after four hours, and the point's validity expires it after a day. A trigger can bound the decision too: an expectation carries a deadline by which a recommendation must exist and, optionally, one no earlier by which the decision must be made, and the earliest bound applies#sk("a93"). When a policy is applied, its *timeline* of later steps is written on the record. Job queues deliver wake-ups at least once, sometimes early and sometimes late, so the governing principle is that *time and the record decide, never the delivery of a job*: each action compares the store's clock with the times on the record, a late wake-up applies the step that is due, and a verdict after the deadline is refused even before the expiry wake-up arrives#sk("a8"). A wake-up only prompts the desk to look.
 
 
 == Sampling and the Undo Window
@@ -271,7 +271,7 @@ The worker reports what happened: *performed* with a receipt, *not performed*, o
 
 == Admitting a Trigger Once
 
-A message delivered twice must become one occurrence, so admission is keyed: the trigger's id is the occurrence's key, and a second admission finds the first. The difficulty is the very first admission, when two transactions both look for a record that does not exist yet and both insert. That is the *phantom* problem, which databases solve with predicate locks that cover items "not currently in the database"#sk("critique"). Decisions requires every store to lock an id even before anything is stored under it; in PostgreSQL that is an advisory lock, whose meaning the application defines#sk("readme", "pglock").
+A message delivered twice must become one occurrence, so admission is keyed: the trigger's id, checked into a key every store can hold, is the occurrence's key, and a second admission finds the first and queues no second job. Each delivery of that job then says what it did — made the recommendation, ran another try, or found the key already recommended or ended — so an application emits its own event for a recommendation once#sk("a98", "a102"). The difficulty is the very first admission, when two transactions both look for a record that does not exist yet and both insert. That is the *phantom* problem, which databases solve with predicate locks that cover items "not currently in the database"#sk("critique"). Decisions requires every store to lock an id even before anything is stored under it; in PostgreSQL that is an advisory lock, whose meaning the application defines#sk("readme", "pglock").
 
 Every action then reads the store's own clock after taking the lock, never the job queue's clock or a time taken earlier. PostgreSQL's `now()` returns the start of the transaction and does not move; `clock_timestamp()` "returns the actual current time"#sk("pgtime"). Reading after the lock keeps entries in time order, which is what makes the record's prefixes meaningful.
 
@@ -279,9 +279,9 @@ Every action then reads the store's own clock after taking the lock, never the j
 
 A model can take a while, and a newer event about the same subject can arrive meanwhile: the customer sends a second message, the post is edited. A point declares the events that supersede it, and when one happens every record of that subject that has released nothing ends, held outputs included#sk("readme"). The hard case is work still in flight: a recommendation for the old message that commits after the new event finds nothing to supersede it.
 
-Decisions closes that window by recording the expectation before the model runs. The transaction that receives a trigger first records the superseding event and then *expects* a recommendation under the trigger's key, under a lock per subject. A later event ends the expected record, and the late recommendation is refused and writes nothing#sk("a50").
+Decisions closes that window by recording the expectation before the model runs. The transaction that receives a trigger first records the superseding event and then *expects* a recommendation under the trigger's key, under a lock per subject. A later event ends the expected record, and the late recommendation settles into an ended key and writes nothing — unless the key's own deadline had already passed, in which case it had lapsed and the late recommendation is kept, but expired#sk("a50", "a92"). The expectation also holds how many tries the model gets and when a recommendation is due, and it ends exactly one way: recommended, lapsed, superseded, abandoned by the application, or given up with the failure of its last try#sk("a92", "a100").
 
-#fig(fig-supersede(), caption: [The superseding window. Without an expectation, the late recommendation for the older message commits after the newer event and is decided. With the expectation recorded first, the newer event ends it, and the late recommendation writes nothing.])
+#fig(fig-supersede(), caption: [The superseding window. With no expectation before the model runs, the late recommendation for the older message commits after the newer event and is decided. With the expectation recorded first, the newer event ends it, and the late recommendation writes nothing.])
 
 The idea is fencing. Chubby's *sequencers* let a server reject a request whose lock generation is no longer current#sk("chubby"); here the expectation on the record plays the generation, and the recommendation is checked against it under the lock. Checking "is this still the latest message?" inside the worker before writing would not do: that is another time-of-check to time-of-use race.
 
@@ -293,7 +293,7 @@ gRPC encodes the same distinctions for calls: `UNAVAILABLE` if the client can re
 
 == Notices and Followers
 
-When an occurrence settles, the same transaction admits exactly one *settlement notice*. A job queue delivers it to the point's *follower*, which runs in the transaction that marks the notice delivered, so whatever it starts commits with the acknowledgement#sk("design", "pg"). Followers start from a notice delivered after the commit, under a key that makes a second start harmless, and never from inside the transaction that settles.
+When a record settles, an expectation that ended before any recommendation included, the same transaction admits exactly one *settlement notice*. A job queue delivers it to the point's *follower*, which runs in the transaction that marks the notice delivered, so whatever it starts commits with the acknowledgement#sk("design", "pg"). Followers start from a notice delivered after the commit, under a key that makes a second start harmless, and never from inside the transaction that settles.
 
 A model often proposes several commands at once: the steps of a deployment, or a reply and an invoice to issue. If each command were its own occurrence, one could be released while another still waits, and something would have to tell when the whole list is done. Decisions makes them a *bundle*: one occurrence whose output is the ordered list of named commands. One person judges the list in one verdict, with a reason for every item changed, removed or added; a correction asks the policy again on the final list; and one release hands that list to the gated tool#sk("a77").
 
@@ -315,7 +315,7 @@ The recipe used with Decisions keeps them apart. The agent's policy answers the 
 
 In production a decision point is an application component, not a service. The application owns its transactions, its database, its job queue, where policy versions are stored and who holds which decision set#sk("readme"). With PostgreSQL, the record, the application's own writes and the gated tool's writes commit together, and a durable job queue delivers wake-ups and notices; for workloads that accept losing everything on restart, the same desk can run on an in-memory store under a supervision tree#sk("readme").
 
-Operating it means watching a few things. Queues per decision set show where people are the bottleneck. Items *set aside* are the operator's inbox: records that no longer decode, policies that cannot be published, deliveries that keep failing. Every pending wake-up and notice must have a job, so a sweep at start re-admits any that lost theirs#sk("readme"). And uncertain effects are a standing list to reconcile against the provider by release key.
+Operating it means watching a few things. Queues per decision set show where people are the bottleneck. Items *set aside* are the operator's inbox: records that no longer decode, policies that cannot be published, deliveries that keep failing; a trigger's job set aside abandons its key, so the record says why it ended#sk("a101"). Every pending wake-up and notice must have a job, so a sweep at start re-admits any that lost theirs#sk("readme"). And uncertain effects are a standing list to reconcile against the provider by release key.
 
 == Learning from the Record
 

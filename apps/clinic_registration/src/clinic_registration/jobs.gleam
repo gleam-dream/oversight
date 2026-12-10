@@ -2,18 +2,21 @@
 ////
 //// - `admit` keeps an inbound message, supersedes what the contact's earlier
 ////   messages started, and admits the message's trigger
-////   (`decisions.admit`): it expects a registration by `recommend_within`
-////   from now, within `tries` model tries, and admits a `clinic.register`
-////   job, all in one transaction. A redelivered message admits nothing.
-//// - `clinic.register` is one delivery (`decisions.work`): the record gives
-////   the next try, the model runs outside any transaction, with a deadline
-////   (`decisions_otp/isolated.try`), and the try is settled: the
-////   recommendation, or the failed attempt (pointing at the provider
-////   exchange when there was one). A failure with tries left snoozes the
-////   job without counting it; the last try, or a failure another run
-////   cannot change, gives up and ends the expectation. A newer message that
-////   superseded the key in between, or the passing of `recommend_within`,
-////   ends the expectation instead, and the job ends done.
+////   (`decisions_postgres/trigger.submit`): it expects a registration by
+////   `recommend_within` from now, within `tries` model tries, and admits
+////   the register job, all in one transaction. A redelivered message
+////   admits nothing.
+//// - The register job is the point's trigger worker
+////   (`decisions_postgres/trigger.worker`), one `decisions.work` per
+////   delivery: the record gives the next try, the model runs outside any
+////   transaction, with a deadline (`decisions_otp/isolated.try`), and the
+////   try is settled: the recommendation, or the failed attempt (pointing at
+////   the provider exchange when there was one). A failure with tries left
+////   snoozes the job for `retry_after` without counting it; the last try,
+////   or a failure another run cannot change, gives up and ends the
+////   expectation. A newer message that superseded the key in between, or
+////   the passing of `recommend_within`, ends the expectation instead, and
+////   the job ends done. The trigger ends the key with the job.
 //// - The settlement follower admits a `clinic.confirm` job for a released
 ////   registration, in the transaction that delivers the settlement notice.
 //// - `clinic.confirm` sends Ana her confirmation under the release key and
@@ -31,15 +34,14 @@ import clinic_registration/telemetry
 import decisions.{
   type Desk, type Expectation, type Key, type Ordinary, type Refusal, type Tries,
 }
-import decisions/ending
 import decisions/key
 import decisions/model
 import decisions/occurrence
 import decisions/vocabulary.{NotPerformed, Performed, Ref, Uncertain}
 import decisions_otp/isolated
 import decisions_postgres
+import decisions_postgres/trigger.{type Submitted}
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -47,7 +49,6 @@ import gleam/result
 import gleam/string
 import gleam/time/duration.{type Duration}
 import grind
-import grind/abandoned
 import grind/job
 import grind/worker.{type Worker}
 import http_gun
@@ -69,7 +70,8 @@ pub type Env {
     provider: llm.Provider,
     llm_client: http_gun.Client,
     messaging: Messaging,
-    /// The wait before a failed model try is tried again.
+    /// The wait before a failed model try is tried again, and before a
+    /// register job's counted attempt is retried.
     retry_after: Duration,
     /// How many model tries one message gets.
     tries: Tries,
@@ -120,11 +122,7 @@ pub type Admission {
 /// conversation holds the first.
 /// A redelivered message rolls the transaction back, supersession
 /// included, and admits nothing.
-pub fn admit(
-  env: Env,
-  message: Inbound,
-  register: Worker(String, String, String),
-) -> Result(Admission, String) {
+pub fn admit(env: Env, message: Inbound) -> Result(Admission, String) {
   let not_admitted = fn(refusal) {
     decisions_postgres.Own(NotAdmitted(decisions.describe(refusal)))
   }
@@ -150,37 +148,25 @@ pub fn admit(
         False -> Error(decisions_postgres.Own(Redelivered))
       })
       let key = domain.key(message.id)
-      // The message is new, so is its key: `admit` expects it and admits
+      // The message is new, so is its key: `submit` expects it and admits
       // the job.
       use _standing <- result.try(
-        decisions.admit(
-          env.desk,
+        trigger.submit(
+          triggers(env),
           tx,
+          env.desk,
           key:,
           expectation: expectation(env, message),
-          enqueue: fn() {
-            grind.submit_in(
-              env.jobs,
-              decisions_postgres.connection(tx),
-              job.new(register, message.id)
-                // Keys built from the channel's id are bounded
-                // (`domain.bounded`), and so is the job's id.
-                |> job.with_id("register:" <> domain.bounded(message.id))
-                |> job.with_correlation(
-                  correlation.from_key(decisions.key_to_string(key)),
-                ),
-            )
-            |> result.replace(Nil)
-          },
+          job: trigger.job(message.id)
+            // Keys built from the channel's id are bounded
+            // (`domain.bounded`), and so is the job's id.
+            |> trigger.with_job_id("register:" <> domain.bounded(message.id))
+            |> trigger.with_correlation(
+              correlation.from_key(decisions.key_to_string(key)),
+            ),
         )
-        |> result.map_error(fn(error) {
-          case error {
-            decisions.AdmitRefused(refusal) -> not_admitted(refusal)
-            decisions.EnqueueFailed(error) ->
-              decisions_postgres.Own(
-                NotAdmitted(grind.describe_submit_error(error)),
-              )
-          }
+        |> result.map_error(fn(refusal) {
+          decisions_postgres.Own(NotAdmitted(trigger.describe_refusal(refusal)))
         }),
       )
       Ok(
@@ -228,189 +214,97 @@ fn text_codec() -> worker.Codec(String) {
   worker.codec(worker.infallible(json.string), decode.string)
 }
 
-/// The registration worker: input is the message id. The message's key
-/// ends with the job: a delivery that ends the job for good (its last
-/// counted attempt, or discarded) abandons the key with the reason, and so
-/// does Grind's settlement, in its own transaction, of a job whose lease
-/// expiries used its replays up. The expectation ends now, and the message
-/// leaves `GET /pending`, instead of waiting for `recommend_within`.
-pub fn register_worker(env: Env) -> Worker(String, String, String) {
-  worker.responding(
-    "clinic.register",
-    input: text_codec(),
-    output: text_codec(),
-    handle: fn(context, message_id) {
-      register(env, worker.connection(context), message_id)
-      |> ending_the_key(env, context, message_id, _)
-    },
-  )
-  |> worker.with_queue(queue)
-  |> worker.with_error_codec(text_codec())
-  // A failed try snoozes the job; the expectation's tries end the key, so
-  // the job's own attempts count only refusals worth backing off from. The
-  // last try's failure ends the key instead of snoozing, and a message has
-  // at most `max_tries`, so the job never reaches this limit, even for a
-  // message admitted with more tries than are configured now.
-  |> worker.with_max_snoozes(max_tries)
-  |> worker.with_max_attempts(refusal_attempts)
-  |> worker.with_retry_policy(fn(_, _) { worker.RetryAfter(env.retry_after) })
-  // The handler is idempotent by its key: an attempt cut short is run again.
-  |> worker.with_abandonment(worker.ReplayAfterLeaseExpiry(5))
-  |> decisions_postgres.with_settlement(fn(tx, job) {
-    let reason =
-      "abandoned after "
-      <> int.to_string(abandoned.replays(job))
-      <> " replays: each delivery died with its node or outlived its lease"
-    case abandon(env, tx, abandoned.input(job), reason) {
-      Error(decisions.StoreFailed(_) as refusal) ->
-        Error(decisions.describe(refusal))
-      _ -> Ok(worker.ConfirmFailure(reason))
-    }
-  })
-}
-
-/// The register job's answer, with the message's key abandoned first when
-/// the answer ends the job for good. Grind offers no transaction of its
-/// own for a job that fails or is discarded, so an abandon the desk
-/// refuses is added to the job's reason; a key still open then lapses at
-/// `recommend_within`.
-fn ending_the_key(
-  env: Env,
-  job: worker.Context,
-  message_id: String,
-  response: worker.Response(String, String),
-) -> worker.Response(String, String) {
-  let ended = fn(reason) {
-    case
-      decisions_postgres.refusing(env.pool, abandon(env, _, message_id, reason))
-    {
-      // A key never expected has nothing to end.
-      Ok(Nil) | Error(decisions.NotExpected) -> reason
-      Error(refusal) ->
-        reason <> "; the key was not abandoned: " <> decisions.describe(refusal)
-    }
-  }
-  case response {
-    worker.Failed(reason) ->
-      case worker.attempt(job) >= worker.max_attempts(job) {
-        True -> worker.Failed(ended(reason))
-        False -> response
-      }
-    worker.Discarded(reason) -> worker.Discarded(ended(reason))
-    worker.Cancelled(reason) -> worker.Cancelled(ended(reason))
-    worker.Succeeded(_) | worker.Snoozed(..) | worker.Uncertain(_) -> response
-  }
-}
-
-/// Abandon the message's key, in `tx`, with why its register job ended. A
-/// key no longer open is left as it is.
-fn abandon(
-  env: Env,
-  tx: decisions_postgres.Tx,
-  message_id: String,
-  reason: String,
-) -> Result(Nil, Refusal) {
-  decisions.abandon(
-    env.desk,
-    tx,
-    key: domain.key(message_id),
-    reason: "the register job ended: " <> reason,
-  )
-  |> result.replace(Nil)
-}
-
 /// The most tries a message may have (`app.Config.tries`): the register
 /// job's snooze limit.
 pub const max_tries = 100
 
-/// How many deliveries of the registration job a refusal that may pass
-/// (contention, an unavailable store) gets.
+/// How many deliveries of the register job a counted failure (a refusal
+/// worth backing off from, a try that raised) gets.
 const refusal_attempts = 5
 
-/// One delivery of the registration job: the record says whether there
-/// is a try to make and which, so a delivery after the recommendation or
-/// after the expectation ended runs nothing; the model runs outside any
-/// transaction, with a deadline. The try is taken and settled apart (what
-/// `decisions.work` does) so that only the delivery whose try recommended
-/// reports the recommendation, and a redelivery of a recommended key does
-/// not report it again.
-pub fn register(
-  env: Env,
-  db: pog.Connection,
-  message_id: String,
-) -> worker.Response(String, String) {
-  case store.message(db, message_id) {
-    Error(error) -> worker.Failed(store.describe(error))
-    Ok(None) -> worker.Discarded("no message " <> message_id)
-    Ok(Some(message)) -> {
-      let in = fn(body) { decisions_postgres.refusing(env.pool, body) }
-      case in(decisions.attempt(env.desk, _, key: domain.key(message_id))) {
-        Ok(decisions.Open(taken)) -> {
-          let outcome = try(env, db, message)(taken)
-          let settled =
-            in(decisions.settle(env.desk, _, attempt: taken, with: outcome))
-          case settled, outcome {
-            Ok(decisions.Recommended(known)), decisions.Recommend(_) ->
-              telemetry.emit(
-                telemetry.recommended(),
-                telemetry.Recommended(
-                  occurrence: decisions.key_to_string(known.id),
-                  status: occurrence.status_name(known.status),
-                  policy_version: option.unwrap(known.policy_version, 0),
-                ),
-              )
-            // Reported once settled, so whether another try follows is
-            // what the record says, under the tries the message was
-            // admitted with.
-            Ok(standing), decisions.Failed(failure)
-            | Ok(standing), decisions.GaveUp(failure)
-            ->
-              telemetry.emit(
-                telemetry.attempt_failed(),
-                telemetry.AttemptFailed(
-                  occurrence: decisions.key_to_string(decisions.attempt_key(
-                    taken,
-                  )),
-                  failure: model.describe(failure.cause),
-                  attempts: decisions.attempt_number(taken),
-                  retry: case standing {
-                    decisions.Open(_) -> True
-                    decisions.Recommended(_) | decisions.Ended(_) -> False
-                  },
-                ),
-              )
-            _, _ -> Nil
-          }
-          registered(env, settled)
-        }
-        standing -> registered(env, standing)
-      }
-    }
+/// How many times a register delivery whose lease expired is replayed.
+const lease_replays = 5
+
+/// The register job's triggers, with the application's budgets: a failed
+/// try is delivered again after `retry_after`, and a contended store after
+/// the library's default 2 seconds (`with_redeliver_after` is not set),
+/// neither counting an attempt; the job gets `refusal_attempts` counted
+/// attempts, each retried after `retry_after`, and `lease_replays`
+/// replays; and its snooze limit is `max_tries`, which failed tries and
+/// contention share. Failed tries alone never reach it, even for a key
+/// admitted with more tries than are configured now, but a store contended
+/// long enough can reach it before the last try, and the key is then set
+/// aside (abandoned) instead of given up. `admit` and `register_worker`
+/// use the same.
+pub fn triggers(env: Env) -> trigger.Triggers {
+  let retry_after = env.retry_after
+  trigger.new(env.jobs)
+  |> trigger.with_queue(queue)
+  |> trigger.with_attempts(refusal_attempts)
+  |> trigger.with_snooze_limit(max_tries)
+  |> trigger.with_backoff(fn(_failures) { retry_after })
+  |> trigger.with_attempt_backoff(fn(_attempt) { retry_after })
+  |> trigger.with_lease_replays(lease_replays)
+}
+
+/// The register worker, the point's trigger worker: each delivery is one
+/// `decisions.work` of the message's key. The trigger ends the key with
+/// the job: a job that ends for good (its last counted attempt, set aside,
+/// or its lease replays used up, then in Grind's settlement transaction)
+/// abandons the key with the reason, and the message leaves `GET
+/// /pending` instead of waiting for `recommend_within`. A counted attempt
+/// is retried after `retry_after`.
+pub fn register_worker(env: Env) -> Worker(Submitted, String, String) {
+  trigger.worker(
+    triggers(env),
+    desk: env.desk,
+    try: fn(submitted) { try(env, submitted.payload) },
+    observe: fn(context, _submitted, worked) {
+      observe(worked, worker.snooze_count(context))
+    },
+  )
+}
+
+/// The application's events for what a delivery did: `recommended` from
+/// the delivery that wrote the recommendation, and `attempt_failed` from
+/// one whose try failed, once settled, with whether another try follows
+/// (`retries`). Best-effort, as the trigger's observer is: an event may be
+/// lost with its node, and a delivery that finds the key recommended emits
+/// nothing.
+fn observe(worked: decisions.Worked(Registration), snoozes: Int) -> Nil {
+  case worked {
+    decisions.Made(occurrence: known, ..) ->
+      telemetry.emit(
+        telemetry.recommended(),
+        telemetry.Recommended(
+          occurrence: decisions.key_to_string(known.id),
+          status: occurrence.status_name(known.status),
+          policy_version: option.unwrap(known.policy_version, 0),
+        ),
+      )
+    decisions.Tried(attempt:, outcome: decisions.Failed(failure), standing:)
+    | decisions.Tried(attempt:, outcome: decisions.GaveUp(failure), standing:) ->
+      telemetry.emit(
+        telemetry.attempt_failed(),
+        telemetry.AttemptFailed(
+          occurrence: decisions.key_to_string(decisions.attempt_key(attempt)),
+          failure: model.describe(failure.cause),
+          attempts: decisions.attempt_number(attempt),
+          retry: retries(standing, snoozes:),
+        ),
+      )
+    _ -> Nil
   }
 }
 
-/// Where the key stands after a delivery, as the job's answer.
-fn registered(
-  env: Env,
-  standing: Result(decisions.Standing(Registration), Refusal),
-) -> worker.Response(String, String) {
+/// Whether a delivery whose try failed is followed by another try: the
+/// next try is open and the job, delivered again `snoozes` times so far,
+/// has not reached its snooze limit. At the limit the trigger abandons the
+/// key in this same delivery, so the open try never runs.
+pub fn retries(standing: decisions.Standing(o), snoozes snoozes: Int) -> Bool {
   case standing {
-    Ok(decisions.Recommended(known)) ->
-      worker.Succeeded(occurrence.status_name(known.status))
-    // Superseded by a newer message, lapsed, or given up: nothing is
-    // left to try.
-    Ok(decisions.Ended(cause)) ->
-      worker.Succeeded("ended: " <> ending.describe(cause))
-    // The try failed and the record holds its failure; the next is
-    // open. Not counted against the job: the tries end the key.
-    Ok(decisions.Open(next)) ->
-      worker.Snoozed(
-        after: env.retry_after,
-        reason: "try "
-          <> int.to_string(decisions.attempt_number(next))
-          <> " is open",
-      )
-    Error(refusal) -> refused(refusal)
+    decisions.Open(_) -> snoozes < max_tries
+    decisions.Recommended(_) | decisions.Ended(_) -> False
   }
 }
 
@@ -442,11 +336,35 @@ fn model_heap() -> isolated.HeapLimit {
   heap
 }
 
+/// One try for the message under `message_id`. A message that is not kept
+/// has nothing to register: the try abandons the key. One the store fails
+/// to read is a failed try. Otherwise the model runs (`model_try`).
+fn try(
+  env: Env,
+  message_id: String,
+) -> fn(decisions.Attempt) -> decisions.Outcome(Registration) {
+  let db = grind.connection(env.jobs)
+  fn(attempt) {
+    case store.message(db, message_id) {
+      Ok(Some(message)) -> model_try(env, db, message)(attempt)
+      Ok(None) -> decisions.Abandon("no message " <> message_id)
+      Error(error) ->
+        decisions.Failed(
+          model.failure(model.ReadFailed(
+            read: "message",
+            argument: message_id,
+            reason: store.describe(error),
+          )),
+        )
+    }
+  }
+}
+
 /// One try of the model, `isolated.try` with the clinic's model. A
 /// failure gives up at once when another run of the same call could not
 /// answer differently; otherwise it uses one of the message's tries, and
-/// the last ends them. `register` reports a failure once it is settled.
-fn try(
+/// the last ends them. `observe` reports a failure once it is settled.
+fn model_try(
   env: Env,
   db: pog.Connection,
   message: Inbound,

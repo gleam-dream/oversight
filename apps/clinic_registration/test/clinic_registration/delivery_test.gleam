@@ -20,6 +20,7 @@ import decisions/learning
 import decisions/occurrence
 import decisions/vocabulary.{ModelCall, Recommendation, RuleFired}
 import decisions_postgres
+import decisions_postgres/trigger
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http
@@ -57,8 +58,8 @@ pub fn a_message_delivered_twice_at_once_admits_one_registration_test() {
   assert support.count(
       env,
       "SELECT count(*) FROM clinic_jobs.grind_jobs
-       WHERE worker_id = 'clinic.register' AND input #>> '{}' = $1",
-      [message.id],
+       WHERE worker_id = $1 AND input ->> 'payload' = $2",
+      [trigger.worker_id(env.app.desk), message.id],
     )
     == 1
   assert scripted.llm_calls(env.services, phone) == 1
@@ -85,11 +86,10 @@ pub fn two_deliveries_of_the_registration_job_make_one_occurrence_test() {
       expectation: jobs.expectation(env.app.env, message),
     ))
 
-  let outcomes =
-    support.race(2, fn(_) { jobs.register(env.app.env, env.app.db, message.id) })
+  let outcomes = support.race(2, fn(_) { deliver(env, message.id) })
   assert list.all(outcomes, fn(outcome) {
     case outcome {
-      worker.Succeeded(_) -> True
+      Ok(worker.Succeeded(_)) -> True
       _ -> False
     }
   })
@@ -119,17 +119,16 @@ pub fn a_redelivery_after_the_recommendation_reports_nothing_again_test() {
 
   // The job delivered again, as after its lease expired: the key is
   // recommended, so nothing runs and nothing is reported again.
-  assert jobs.register(env.app.env, env.app.db, message.id)
-    == worker.Succeeded("awaiting")
+  assert deliver(env, message.id) == Ok(worker.Succeeded("recommended"))
   process.sleep(100)
   assert reported() == 1
   assert scripted.llm_calls(env.services, phone) == 1
 }
 
-/// A register job whose message is not kept is discarded, and the
-/// message's key is abandoned with it: the expectation ends now, rather
-/// than at `recommend_within`.
-pub fn a_discarded_register_job_abandons_its_key_test() {
+/// A register job whose message is not kept abandons the message's key:
+/// the expectation ends now, rather than at `recommend_within`, and the
+/// job ends done.
+pub fn a_register_job_without_its_message_abandons_its_key_test() {
   use env <- support.with_app(fn(config) { config })
   let message = support.message(support.phone(), "Ana", support.ana_says)
   let assert Ok(decisions.Open(_)) =
@@ -140,16 +139,23 @@ pub fn a_discarded_register_job_abandons_its_key_test() {
       expectation: jobs.expectation(env.app.env, message),
     ))
 
-  let assert Ok(worker.Discarded(_)) =
-    testing.perform_with(
-      jobs.register_worker(env.app.env),
-      testing.context(job_id: 1, attempt: 1)
-        |> testing.with_connection(env.app.db),
-      message.id,
-    )
+  let assert Ok(worker.Succeeded(_)) = deliver(env, message.id)
   let assert Error(decisions.EndedBefore(ending.Abandoned(why))) =
     support.read(env, message.id)
-  assert string.contains(why, "the register job ended: no message")
+  assert why == "no message " <> message.id
+}
+
+/// One delivery of the message's register job, as Grind makes it.
+fn deliver(
+  env: support.Env,
+  message_id: String,
+) -> Result(worker.Response(String, String), testing.Error) {
+  testing.perform_with(
+    jobs.register_worker(env.app.env),
+    testing.context(job_id: 1, attempt: 1)
+      |> testing.with_connection(env.app.db),
+    trigger.Submitted(key: domain.key(message_id), payload: message_id),
+  )
 }
 
 pub fn a_newer_message_supersedes_the_waiting_recommendation_test() {
@@ -437,4 +443,23 @@ pub fn an_admission_that_waits_too_long_for_the_contact_is_delivered_again_test(
 
 fn int_range(count: Int) -> List(Int) {
   int.range(from: count - 1, to: -1, with: [], run: list.prepend)
+}
+
+/// A failed try's event promises another try only while the job is under
+/// its snooze limit: at the limit the trigger abandons the key in the same
+/// delivery, so the open try never runs.
+pub fn a_failed_try_at_the_snooze_limit_promises_no_retry_test() {
+  use env <- support.with_app(fn(config) { config })
+  let message = support.message(support.phone(), "Ana", support.ana_says)
+  let assert Ok(True) = store.insert_message(env.app.db, message)
+  let assert Ok(decisions.Open(_) as open) =
+    decisions_postgres.refusing(env.app.pool, decisions.expect(
+      env.app.desk,
+      _,
+      key: domain.key(message.id),
+      expectation: jobs.expectation(env.app.env, message),
+    ))
+
+  assert jobs.retries(open, snoozes: jobs.max_tries - 1)
+  assert !jobs.retries(open, snoozes: jobs.max_tries)
 }
