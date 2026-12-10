@@ -260,25 +260,19 @@ pub fn expectation(key: decisions.Key, post: Post) -> decisions.Expectation {
 /// the last of the point's tries gives the key up.
 pub fn work(env: Env) -> fn(Submitted) -> Result(Delivered, HandlerFailure) {
   fn(submitted: Submitted) {
-    // The try reports here whether it recommended, so a fresh
-    // recommendation is reported once and a redelivery of a recommended
-    // key is not.
-    let tried = process.new_subject()
     let worked =
       decisions.work(
         env.desk,
         in: store.transaction(env.store, _),
         key: submitted.key,
-        try: fn(attempt) {
-          let outcome = try(env, submitted, attempt)
-          process.send(tried, outcome)
-          outcome
-        },
+        try: try(env, submitted, _),
       )
-    case worked, process.receive(tried, 0) {
-      Ok(decisions.Recommended(occurrence)), Ok(decisions.Recommend(_)) ->
-        report(env.source, occurrence)
-      _, _ -> Nil
+    // Only the delivery that wrote the recommendation reports it, so a
+    // fresh recommendation is reported once and a redelivery of a
+    // recommended key is not.
+    case worked {
+      Ok(decisions.Made(occurrence:, ..)) -> report(env.source, occurrence)
+      _ -> Nil
     }
     runtime.handled(worked)
   }
