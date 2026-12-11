@@ -281,3 +281,16 @@ pub fn describe_usage(usage: run.TokenUsage) -> String {
   <> " out "
   <> int.to_string(usage.output_tokens)
 }
+
+/// A run's conversation: its transcript without the status lines that
+/// ended its requests. Fabric records each line as sent, so a transcript
+/// holds one per answered request beside the model's messages and the
+/// tool results.
+pub fn conversation(transcript: List(model.Message)) -> List(model.Message) {
+  list.filter(transcript, fn(message) {
+    case message {
+      model.StatusLine(_) -> False
+      _ -> True
+    }
+  })
+}

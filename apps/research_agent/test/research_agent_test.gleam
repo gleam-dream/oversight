@@ -118,9 +118,11 @@ pub fn common_path_publishes_and_checkpoints_the_conversation_test() {
     |> pog.execute(f.node.db)
 
   // Fabric kept the whole conversation in Postgres: user prompt, two tool
-  // requests with their results, and the answer.
+  // requests with their results, and the answer, with the status line that
+  // ended each of the three requests.
   let assert Ok(snapshot) = app.snapshot(f.node, id)
-  let assert 6 = list.length(snapshot.transcript)
+  let assert 6 = list.length(researcher.conversation(snapshot.transcript))
+  let assert 9 = list.length(snapshot.transcript)
   let assert 3 = snapshot.turns_used
   let assert run.Finished(run.Completed(domain.Written(_, _))) = snapshot.status
 

@@ -290,7 +290,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "LLM Wire",
         layer: OutsideWorld,
-        status: "Hex 0.4",
+        status: "Hex 0.5",
         tiny: "Typed, bounded calls to model providers",
         needs: [CallModel],
         deps: [JsonBlueprint, Sinal, HttpGun],
@@ -445,7 +445,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Fabric",
         layer: AgentsAndOversight,
-        status: "Hex 0.9 · integrations from Git",
+        status: "Hex 0.10 · integrations from Git",
         tiny: "Bounded LLM agents and durable graphs",
         needs: [RunAgent],
         deps: [HttpGun, JsonBlueprint, LlmWire, Sinal],

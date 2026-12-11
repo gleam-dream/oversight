@@ -262,7 +262,7 @@ Two questions must be answered separately: whether a given write may commit, and
 
 == A Typical Deployment
 
-An application using Fabric starts an HTTP client, a database pool and its approval verifier, then a supervised store and sweeper, and only then admits requests.#src(2) Requests start or reopen runs by stable id, so a retried request finds the run it began.#src(1) Approval requests reach a review interface and come back with a person's credential. Fabric ships an in-memory store for tests, a directory store for one host, and a backend port; production durability comes from a PostgreSQL adapter that holds records, revisions and leases, and the directory store does not promise durability across power loss.#src(1, 2) The adapter is released separately:#src(1) `fabric_postgres-v0.7.0` requires Fabric 0.8, and `fabric_postgres-v0.6.0` remains the adapter for Fabric 0.7.#src(49) Fabric 0.9 moved with `fabric_postgres-v0.8.0`, which changes no adapter API and no table; 0.9 writes record version 11, which a 0.8 node cannot read, so a fleet upgraded node by node keeps writing version 10 until every node runs 0.9.#src(50)
+An application using Fabric starts an HTTP client, a database pool and its approval verifier, then a supervised store and sweeper, and only then admits requests.#src(2) Requests start or reopen runs by stable id, so a retried request finds the run it began.#src(1) Approval requests reach a review interface and come back with a person's credential. Fabric ships an in-memory store for tests, a directory store for one host, and a backend port; production durability comes from a PostgreSQL adapter that holds records, revisions and leases, and the directory store does not promise durability across power loss.#src(1, 2) The adapter is released separately:#src(1) `fabric_postgres-v0.7.0` requires Fabric 0.8, and `fabric_postgres-v0.6.0` remains the adapter for Fabric 0.7.#src(49) Fabric 0.9 moved with `fabric_postgres-v0.8.0`, which changes no adapter API and no table; 0.9 writes record version 11, which a 0.8 node cannot read, so a fleet upgraded node by node keeps writing version 10 until every node runs 0.9.#src(50) Fabric 0.10 moved with `fabric_postgres-v0.9.0`, which again changes no adapter API and no table; 0.10 writes record version 12, which a 0.9 node cannot read, so such a fleet keeps writing version 11 until every node runs 0.10.#src(51)
 
 #fig(fig-deploy(), caption: [A typical deployment. Every node runs the same application; the database is the only shared authority. A run is driven by whichever node holds its lease, and an idle run is driven by none.])
 
@@ -360,7 +360,7 @@ The questions travel to any other framework. When the step limit is reached, wha
 #block(below: 1.2em)[
   #set par(first-line-indent: 0pt)
   #set text(size: 9pt, fill: slate)
-  Entries 1–10 are Fabric's own documents at version 0.8.0; entries 11–48 are papers, specifications, documentation and a reference implementation; entry 49 is the PostgreSQL adapter's README at release `fabric_postgres-v0.7.0` (commit ef61fb5), and entry 50 the same README at release `fabric_postgres-v0.8.0` (commit a278b22), for Fabric 0.9. Bracketed numbers in the text, such as #src(2), point to them.
+  Entries 1–10 are Fabric's own documents at version 0.8.0; entries 11–48 are papers, specifications, documentation and a reference implementation; entry 49 is the PostgreSQL adapter's README at release `fabric_postgres-v0.7.0` (commit ef61fb5), entry 50 the same README at release `fabric_postgres-v0.8.0` (commit a278b22), for Fabric 0.9, and entry 51 the same README at release `fabric_postgres-v0.9.0` (commit 49471ba), for Fabric 0.10. Bracketed numbers in the text, such as #src(2), point to them.
 ]
 
 #let gh = "https://github.com/gleam-dream/fabric/blob/v0.8.0/"
@@ -415,6 +415,7 @@ The questions travel to any other framework. When the step limit is reached, wha
   ("BeamWeaver", "caudena/beam_weaver on GitHub", "https://github.com/caudena/beam_weaver"),
   ("Fabric PostgreSQL adapter README, release fabric_postgres-v0.7.0", "gleam-dream/fabric on GitHub", "https://github.com/gleam-dream/fabric/blob/ef61fb55fd0e212ea328b80b0b74d5eaaebfde97/integrations/fabric_postgres/README.md"),
   ("Fabric PostgreSQL adapter README, release fabric_postgres-v0.8.0", "gleam-dream/fabric on GitHub", "https://github.com/gleam-dream/fabric/blob/a278b2231bd4b4c89f5cf15d1cb7c258f25179e8/integrations/fabric_postgres/README.md"),
+  ("Fabric PostgreSQL adapter README, release fabric_postgres-v0.9.0", "gleam-dream/fabric on GitHub", "https://github.com/gleam-dream/fabric/blob/49471ba63ea0feec6dd51b945ce64be73849eca8/integrations/fabric_postgres/README.md"),
 )
 
 #{

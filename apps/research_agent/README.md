@@ -26,8 +26,8 @@ node's supervisor, since `fabric_sandbox` ships no durable persistence. A run re
 another node, or after this node restarts, starts its next Lua call from an empty
 workspace, and the call's result says so. The in-memory persistence keeps every saved
 tree until the node stops. The job releases a run's workspaces, and its sub-agents',
-when the run ends. Reads called from Lua need Fabric's version 11 records, which the
-store writes by default.
+when the run ends. Reads called from Lua need Fabric's version 11 records or later, and
+the status line is recorded as sent only from version 12, which the store writes by default.
 
 Every external service runs on one loopback mist server in `src/research_agent/services.gleam`:
 a search API, the pages, a publisher and a scripted OpenAI Responses provider. The

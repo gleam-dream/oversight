@@ -113,20 +113,20 @@ repositories when porting. Facts that are easy to get wrong:
   implements only the MCP `2026-07-28` revision.
 - JSON Blueprint 3.0: text decoders refuse input nested deeper than 128 levels
   or larger than 1 MiB by default.
-- Fabric 0.9: `tool.read` binds a read-only tool; a repeated call with the
+- Fabric 0.10: `tool.read` binds a read-only tool; a repeated call with the
   same arguments in one run gets the recorded result. `agent.with_view`
   gives the model a view of its transcript that it edits with four view tools
   (`view_note`, `view_elide`, `view_condense`, `view_recall`), and a status
   line ends each request. `fabric_sandbox` (Git release tag
-  `fabric_sandbox-v0.1.0`) gives each run a Lua workspace behind one `lua`
+  `fabric_sandbox-v0.2.0`, for Fabric 0.10) gives each run a Lua workspace behind one `lua`
   tool; the code calls the run's reads (`tools.<name>`, `tools.all`), each
   through the agent's policy, and a sub-agent's workspace starts as a copy of
   its parent's. The research agent uses both
   ([ADR 0055](../../docs/adr/0055-give-the-research-agent-a-lua-sandbox-and-a-drafting-sub-agent.md)).
 - Atlas release labels were checked against each library's latest tag on
   2026-12-05: Sinal 0.3, JSON Blueprint 3.0, HTTP Gun 0.4, Relay 0.3,
-  Hellhound 0.5, Correio 0.3, Grind 0.3, Saga 0.3, Retrace 0.2; and on
-  2026-12-10: LLM Wire 0.4, Fabric 0.9, Decisions 0.7.
+  Hellhound 0.5, Correio 0.3, Grind 0.3, Saga 0.3, Retrace 0.2; on
+  2026-12-10: Decisions 0.7; and on 2026-12-11: LLM Wire 0.5, Fabric 0.10.
 - Telemetry names used in the capstone trace are real:
   `grind.job.admitted|claimed|acknowledged`, `grind.diagnostic.renewal`,
   `saga.run.start|stop`, `saga.step.start|stop`, `saga.step.undo.stop`,
