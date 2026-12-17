@@ -236,7 +236,14 @@ fn rate_limited(
 
 fn text_reply(output: String) -> testing.Reply {
   testing.text(output)
-  |> testing.with_usage(message.Usage(120, 80, 200, option.None))
+  |> testing.with_usage(message.Usage(
+    120,
+    80,
+    200,
+    option.None,
+    option.None,
+    option.None,
+  ))
 }
 
 /// A reply in `wire`'s own format, lowered by llm_wire's testing module:

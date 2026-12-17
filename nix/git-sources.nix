@@ -3,12 +3,11 @@
     "d59d994aab491f8c81de0e35597b758393696cc6" = "sha256-wcy+hDlkWs+bdraI5L8s3HXMswj0/ovcaOfwf2LAb6c=";
   };
   "https://github.com/gleam-dream/decisions.git" = {
-    "ab0a6d70f106b9eae8516dd96dff85388b922e4e" = "sha256-f97POooyYKKDPEZkrLZEiW1xijt2wC37dxmFN8a/V9o=";
-    "d4afa1c602f3442d98b5d640dcf0ac001951f7e0" = "sha256-34+S372FyH4/iWFWOZQVnH/H4JUA6Afb8E4OXfbrzOo=";
+    "e034b16ce2f7ffd2122f7cd85d736f003384eccf" = "sha256-PqvNe1FfBR71rZ5PYsTDEMAbUU7lHPwN/oXX6zhrJ+I=";
+    "f50ec53958cc29119aceb5ff5597a0fe280d00ff" = "sha256-Ylz22xP4PP7jcexHZ3yx9LjnGT2nXF1OEKUyxqsH0ss=";
   };
   "https://github.com/gleam-dream/fabric.git" = {
-    "62dd4761e6b6be9119629c3b1b987668b758b9dd" = "sha256-NKlt6R4rYgFHch/VvkflCMpFmAb26nhh4nrGLEBsO4I=";
-    "a278b2231bd4b4c89f5cf15d1cb7c258f25179e8" = "sha256-Jc0deUSkTD4ECgX6M1QG/ywuMUCF9PE03sxZXtCIFvQ=";
+    "942bcbcabab21b5c5937b46e0eeb84d42c81ed04" = "sha256-WWinRYp6342rNmdryKSmeqRcfHEnW8GeWIpGlaAl8uY=";
   };
   "https://github.com/gleam-dream/saga.git" = {
     "2adf61b4ce1561f24401663b337d9f4ddc551680" = "sha256-RTIiopALR2i/eKgaQM1ApxmBP5PXuAL1Y5XRzi5vggY=";

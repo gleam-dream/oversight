@@ -51,7 +51,7 @@ fn story(url: String) -> Nil {
   let assert Ok(snapshot) = app.snapshot(node, first)
   io.println(
     "   fabric checkpointed "
-    <> int.to_string(list.length(snapshot.transcript))
+    <> int.to_string(list.length(researcher.conversation(snapshot.transcript)))
     <> " conversation messages over "
     <> int.to_string(snapshot.turns_used)
     <> " model turns",
