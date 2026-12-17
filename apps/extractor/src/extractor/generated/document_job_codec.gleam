@@ -9,7 +9,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "35C0F19EC5662FD943DB9BF02F3141509C85E04E"
+  "397CC105A1F872E6225213548B705AA4182C0128"
 
 const document_job_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
@@ -202,10 +202,9 @@ fn document_job_compiled_inner_properties_right_value_encode(
   item: llm.Provider,
 ) -> Result(value.Value, codec.EncodeError) {
   case item {
-    _ if item == llm.OpenAi -> Ok(value.String("openai"))
-    _ if item == llm.Anthropic -> Ok(value.String("anthropic"))
-    _ if item == llm.Google -> Ok(value.String("google"))
-    _ -> generated.unknown_enum_value()
+    llm.OpenAi -> Ok(value.String("openai"))
+    llm.Anthropic -> Ok(value.String("anthropic"))
+    llm.Google -> Ok(value.String("google"))
   }
 }
 
@@ -228,10 +227,9 @@ fn document_job_compiled_inner_properties_right_value_native_encode(
   item: llm.Provider,
 ) -> Result(json.Json, codec.EncodeError) {
   case item {
-    _ if item == llm.OpenAi -> Ok(json.string("openai"))
-    _ if item == llm.Anthropic -> Ok(json.string("anthropic"))
-    _ if item == llm.Google -> Ok(json.string("google"))
-    _ -> generated.unknown_enum_value()
+    llm.OpenAi -> Ok(json.string("openai"))
+    llm.Anthropic -> Ok(json.string("anthropic"))
+    llm.Google -> Ok(json.string("google"))
   }
 }
 
