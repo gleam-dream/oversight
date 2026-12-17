@@ -17,11 +17,11 @@ envoy = ">= 1.0.0 and < 2.0.0"
 fabric = ">= 0.11.0 and < 0.12.0"
 fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_postgres-v0.10.0", path = "integrations/fabric_postgres" }
 fabric_sandbox = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_sandbox-v0.3.0", path = "integrations/fabric_sandbox" }
-grind = ">= 0.3.0 and < 0.4.0"
+grind = ">= 0.3.0 and < 0.5.0"
 saga = ">= 0.3.0 and < 0.4.0"
 saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.1", path = "integrations/saga_postgres" }
 llm_wire = ">= 0.6.0 and < 0.7.0"
-http_gun = ">= 0.4.0 and < 0.5.0"
+http_gun = ">= 0.4.0 and < 0.6.0"
 json_blueprint = ">= 4.0.0 and < 5.0.0"
 sinal = ">= 0.3.0 and < 0.4.0"
 

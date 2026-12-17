@@ -13,7 +13,7 @@ glisten = ">= 9.0.0 and < 10.0.0"
 json_blueprint = ">= 4.0.0 and < 5.0.0"
 relay = ">= 0.5.0 and < 0.6.0"
 llm_wire = ">= 0.6.0 and < 0.7.0"
-http_gun = ">= 0.4.0 and < 0.5.0"
+http_gun = ">= 0.4.0 and < 0.6.0"
 gleam_time = ">= 1.0.0 and < 2.0.0"
 sinal = ">= 0.3.0 and < 0.4.0"
 

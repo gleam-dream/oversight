@@ -124,8 +124,8 @@ repositories when porting. Facts that are easy to get wrong:
   its parent's. The research agent uses both
   ([ADR 0055](../../docs/adr/0055-give-the-research-agent-a-lua-sandbox-and-a-drafting-sub-agent.md)).
 - Atlas release labels were checked against each library's latest tag:
-  Sinal 0.3, JSON Blueprint 4.0, HTTP Gun 0.4, LLM Wire 0.6, Relay 0.5,
-  Hellhound 0.5, Correio 0.3, Grind 0.3, Saga 0.3, Fabric 0.11, Decisions 0.8,
+  Sinal 0.3, JSON Blueprint 4.0, HTTP Gun 0.5, LLM Wire 0.6, Relay 0.5,
+  Hellhound 0.5, Correio 0.4, Grind 0.4, Saga 0.3, Fabric 0.11, Decisions 0.8,
   Retrace 0.2.
 - Telemetry names used in the capstone trace are real:
   `grind.job.admitted|claimed|acknowledged`, `grind.diagnostic.renewal`,
