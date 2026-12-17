@@ -262,7 +262,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "HTTP Gun",
         layer: Transport,
-        status: "Hex 0.4",
+        status: "Hex 0.5",
         tiny: "Pooled, bounded HTTP client",
         needs: [CallHttp],
         deps: [Sinal],
@@ -368,7 +368,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Correio",
         layer: OutsideWorld,
-        status: "Hex 0.3",
+        status: "Hex 0.4",
         tiny: "Transactional email and passwordless",
         needs: [SendEmail, SignIn],
         deps: [],
@@ -391,7 +391,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Grind",
         layer: DurableWork,
-        status: "Hex 0.3",
+        status: "Hex 0.4",
         tiny: "Durable background jobs on PostgreSQL",
         needs: [RunJobs],
         deps: [Sinal],
