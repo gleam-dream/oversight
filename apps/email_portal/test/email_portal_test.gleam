@@ -1,5 +1,6 @@
 import correio/address
 import correio/capture
+import correio/challenge
 import correio/delivery
 import correio/message
 import correio/passwordless
@@ -47,7 +48,8 @@ fn setup(capacity) {
   let runtime = start_store(20)
   let assert Ok(capture) = capture.start(capacity)
   let assert Ok(key) = portal.challenge_key(Error(Nil))
-  let assert Ok(service) = portal.service(runtime.1, key)
+  let assert Ok(config) = portal.challenge_config(key)
+  let service = portal.service(runtime.1, config)
   let assert Ok(from) = address.parse("login@example.com")
   #(
     runtime,
@@ -94,6 +96,19 @@ pub fn mailbox_inspection_then_intentional_confirmation_test() {
   portal.principal(session)
   |> should.equal(portal.Principal(account().id, portal.EmailVerification))
   portal.session_count(app) |> should.equal(1)
+  finish(runtime, capture)
+}
+
+pub fn sign_in_mail_is_named_after_its_challenge_test() {
+  let #(runtime, capture, _, app) = setup(10)
+  let assert Ok(checkpoint) = capture.checkpoint(capture)
+  let assert Ok(#(pending, delivery.Accepted(receipt))) =
+    portal.request(app, account(), passwordless.MagicLink)
+  let assert Ok(mail) =
+    testing.await(checkpoint, testing.to(account().email), 0)
+  let expected = "<" <> portal.pending_id(pending) <> "@example.com>"
+  message.message_id(mail) |> should.equal(expected)
+  receipt.message_id |> should.equal(expected)
   finish(runtime, capture)
 }
 
@@ -152,8 +167,11 @@ pub fn current_account_policy_applies_to_confirmation_and_recovery_test() {
 }
 
 pub fn email_code_with_advanced_policy_and_custom_mount_test() {
-  let #(runtime, capture, service, _) = setup(10)
-  let assert Ok(service) = passwordless.with_policy(service, 90_000, 2, 180_000)
+  let #(runtime, capture, _, _) = setup(10)
+  let assert Ok(key) = portal.challenge_key(Error(Nil))
+  let assert Ok(config) = portal.challenge_config(key)
+  let assert Ok(config) = challenge.with_policy(config, 90_000, 2, 180_000)
+  let service = portal.service(runtime.1, config)
   let assert Ok(from) = address.parse("security@example.com")
   let app = portal.new(service, from, capture.sender(capture))
   let #(pending, answer) = delivered(app, capture, passwordless.EmailCode(8))
@@ -235,7 +253,8 @@ pub fn uncertain_consumption_survives_unavailable_recovery_test() {
       }
     })
   let assert Ok(key) = portal.challenge_key(Error(Nil))
-  let assert Ok(service) = portal.service(uncertain, key)
+  let assert Ok(config) = portal.challenge_config(key)
+  let service = portal.service(uncertain, config)
   let assert Ok(from) = address.parse("login@example.com")
   let app = portal.new(service, from, capture.sender(capture))
   let #(pending, answer) = delivered(app, capture, passwordless.MagicLink)

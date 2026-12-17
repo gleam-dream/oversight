@@ -7,8 +7,8 @@
 # You should check this file into your source control repository.
 
 packages = [
-  { name = "correio", version = "0.3.0", build_tools = ["gleam"], requirements = ["gen_smtp", "gleam_erlang", "gleam_otp", "gleam_stdlib"], otp_app = "correio", source = "hex", outer_checksum = "A69CF1967E3703162D0C264730B57AFB196F3A81721E14116A032327B542760C" },
-  { name = "correio_mailbox", version = "0.2.1", build_tools = ["gleam"], requirements = ["correio", "gleam_http", "gleam_stdlib"], source = "git", repo = "https://github.com/gleam-dream/correio.git", commit = "d59d994aab491f8c81de0e35597b758393696cc6", path = "adapters/correio_mailbox" },
+  { name = "correio", version = "0.4.0", build_tools = ["gleam"], requirements = ["gen_smtp", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time"], otp_app = "correio", source = "hex", outer_checksum = "0B4C00AD63B1B6A7DCBA03E950971FBACAED196E9668AAE6D0D3162F7D14949B" },
+  { name = "correio_mailbox", version = "0.3.0", build_tools = ["gleam"], requirements = ["correio", "gleam_http", "gleam_stdlib"], source = "git", repo = "https://github.com/gleam-dream/correio.git", commit = "576df0abaa6aaa964c59ac61f94c74e84e7834ad", path = "adapters/correio_mailbox" },
   { name = "envoy", version = "1.2.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "envoy", source = "hex", outer_checksum = "9C6FBB6BFA02A52798BEEC5977A738CAD6E4A057F4B67FD0C8061AD2502C191A" },
   { name = "gen_smtp", version = "1.3.0", build_tools = ["rebar3"], requirements = ["ranch"], otp_app = "gen_smtp", source = "hex", outer_checksum = "0B73FBF069864ECBCE02FE653B16D3F35FD889D0FDD4E14527675565C39D84E6" },
   { name = "gleam_crypto", version = "1.6.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleam_crypto", source = "hex", outer_checksum = "2DE9E4EF53CF6FEE049D4F765731F7178F7A11AEFAE00EEE63BF7536B354AD3F" },
@@ -16,18 +16,20 @@ packages = [
   { name = "gleam_http", version = "4.5.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "splitter"], otp_app = "gleam_http", source = "hex", outer_checksum = "38D7E5698759D44F21436F365259F7015104F6FAFA23181CD0B2BB0E5B67BE2B" },
   { name = "gleam_otp", version = "1.3.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_stdlib"], otp_app = "gleam_otp", source = "hex", outer_checksum = "DE4CA6850842F0266EE95317A25DD6A0A0F20CDFAB7C0ADC2E63251D7C3C72EC" },
   { name = "gleam_stdlib", version = "1.2.0", build_tools = ["gleam"], requirements = [], otp_app = "gleam_stdlib", source = "hex", outer_checksum = "93D27B978967D61211E06BB1F1062BCF36B6E546F67A575EFA928605F467AF65" },
+  { name = "gleam_time", version = "1.11.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleam_time", source = "hex", outer_checksum = "3AB789C3ED4EB9DDA7283F46C3CF83A5487C9CFB790DC3FF8F8ACB5BF7B7A6C1" },
   { name = "gleeunit", version = "1.11.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleeunit", source = "hex", outer_checksum = "EC31ABA74256AEA531EDF8169931D775BBB384FED0A8A1BDC4DD9354E3E21826" },
   { name = "ranch", version = "2.5.0", build_tools = ["make", "rebar3"], requirements = [], otp_app = "ranch", source = "hex", outer_checksum = "5B9F52F3200503D71E214799BBE0E53E3BE60C03ED95FB5593C8B930F87C3F35" },
   { name = "splitter", version = "1.3.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "splitter", source = "hex", outer_checksum = "8F1485306E0D59168A39E12ED8844F9F616EC59C3C63AFCFDAE04DBD68690CBC" },
 ]
 
 [requirements]
-correio = { version = ">= 0.3.0 and < 0.4.0" }
-correio_mailbox = { git = "https://github.com/gleam-dream/correio.git", ref = "correio_mailbox-v0.2.1", path = "adapters/correio_mailbox" }
+correio = { version = ">= 0.4.0 and < 0.5.0" }
+correio_mailbox = { git = "https://github.com/gleam-dream/correio.git", ref = "correio_mailbox-v0.3.0", path = "adapters/correio_mailbox" }
 envoy = { version = ">= 1.2.0 and < 2.0.0" }
 gleam_crypto = { version = ">= 1.6.0 and < 2.0.0" }
 gleam_erlang = { version = ">= 1.0.0 and < 2.0.0" }
 gleam_http = { version = ">= 4.4.0 and < 5.0.0" }
 gleam_otp = { version = ">= 1.0.0 and < 2.0.0" }
 gleam_stdlib = { version = ">= 0.70.0 and < 2.0.0" }
+gleam_time = { version = ">= 1.0.0 and < 2.0.0" }
 gleeunit = { version = ">= 1.0.0 and < 2.0.0" }
