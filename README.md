@@ -82,7 +82,7 @@ Fabric 0.11 from Hex with LLM Wire 0.6 and JSON Blueprint 4; the research agent
 and the payout desk take `fabric_postgres` from its 0.10.0 tag, and the research
 agent takes `fabric_sandbox` from its 0.3.0 tag. The payout desk takes
 `decisions_fabric` from its 0.7.0 tag, with decisions 0.8 and
-`decisions_postgres` 0.9.0.
+`decisions_postgres` 0.9.1.
 
 ## Run an example
 
