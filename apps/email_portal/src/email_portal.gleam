@@ -3,6 +3,7 @@
 
 import correio/address
 import correio/capture
+import correio/challenge
 import correio/delivery
 import correio/message
 import correio/passwordless
@@ -21,6 +22,7 @@ import gleam/list
 import gleam/otp/static_supervisor
 import gleam/result
 import gleam/string
+import gleam/time/timestamp
 
 pub type AccountId {
   AccountId(Int)
@@ -58,7 +60,7 @@ pub opaque type Pending {
 type Phase {
   AwaitingAnswer
   Recovering(passwordless.VerifyRecovery(AccountId))
-  Confirmed(passwordless.Verified(AccountId))
+  Confirmed(challenge.Verified(AccountId))
 }
 
 pub type RequestError {
@@ -147,12 +149,21 @@ pub fn key_source(key: ChallengeKey) -> KeySource {
   key.source
 }
 
+/// The challenge rules for this portal's sign-ins, bound to its scope and
+/// purpose. Adjust the policy with `challenge.with_policy` before building the
+/// service.
+pub fn challenge_config(
+  key: ChallengeKey,
+) -> Result(challenge.Config, challenge.ConfigError) {
+  challenge.new("portal", "login", key.bytes)
+}
+
 /// The passwordless service for this portal's sign-in challenges.
 pub fn service(
   store: store.Store(AccountId),
-  key: ChallengeKey,
-) -> Result(passwordless.Service(AccountId), passwordless.ConfigError) {
-  passwordless.new(store, "portal", "login", key.bytes)
+  config: challenge.Config,
+) -> passwordless.Service(AccountId) {
+  passwordless.new(store, config)
 }
 
 /// The caller threads this state sequentially. A real application supplies a
@@ -177,23 +188,30 @@ pub fn request(
     False -> Error(AccountDeniedForRequest)
   })
   let destination = address.email(account.email)
-  use challenge <- result.try(
+  use issued <- result.try(
     passwordless.issue(portal.service, account.id, destination, method)
     |> result.map_error(IssuanceFailed),
   )
-  let id = passwordless.challenge_id(challenge)
-  let answer = passwordless.challenge_answer(challenge)
+  let id = challenge.id(issued.challenge)
+  let answer = issued.answer
   let body = case method {
     passwordless.MagicLink ->
       "Confirm sign-in:\nhttps://portal.example/confirm/" <> id <> "/" <> answer
     passwordless.EmailCode(_) -> "Verification code: " <> answer
   }
+  // The mail is named and dated after its challenge, so a mail sent again for
+  // the same challenge is the same message.
+  use message_id <- result.try(message.id(id) |> result.map_error(InvalidMail))
+  let at =
+    timestamp.from_unix_seconds_and_nanoseconds(0, issued.issued_at * 1_000_000)
   use mail <- result.try(
     message.new(
-      portal.from,
-      account.email,
-      "Confirm sign-in",
-      message.Text(body),
+      from: portal.from,
+      to: account.email,
+      subject: "Confirm sign-in",
+      body: message.Text(body),
+      id: message_id,
+      at:,
     )
     |> result.map_error(InvalidMail),
   )
@@ -265,13 +283,13 @@ pub fn confirm(
 fn publish_session(
   portal: Portal,
   pending: Pending,
-  evidence: passwordless.Verified(AccountId),
+  evidence: challenge.Verified(AccountId),
   publish: fn(Session) -> Result(Nil, Nil),
 ) -> #(Portal, Confirmation) {
-  let id = passwordless.verification_id(evidence)
+  let id = challenge.verification_id(evidence)
   // This is a native application principal, not a Hellhound OIDC identity.
   let session =
-    Session(id, Principal(passwordless.subject(evidence), EmailVerification))
+    Session(id, Principal(challenge.subject(evidence), EmailVerification))
   case dict.get(portal.sessions, id) {
     Ok(existing) -> #(portal, SignedIn(existing))
     Error(Nil) ->
@@ -323,7 +341,8 @@ pub fn main() {
     |> static_supervisor.add(memory.supervised(store_config))
     |> static_supervisor.start
   let assert Ok(capture) = capture.start(10)
-  let assert Ok(service) = service(memory.store(challenges), key)
+  let assert Ok(config) = challenge_config(key)
+  let service = service(memory.store(challenges), config)
   let assert Ok(from) = address.parse("login@example.com")
   let assert Ok(email) = address.parse("alice@example.com")
   let account = Account(AccountId(42), email, True)

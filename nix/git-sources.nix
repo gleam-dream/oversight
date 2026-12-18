@@ -1,6 +1,6 @@
 {
   "https://github.com/gleam-dream/correio.git" = {
-    "d59d994aab491f8c81de0e35597b758393696cc6" = "sha256-wcy+hDlkWs+bdraI5L8s3HXMswj0/ovcaOfwf2LAb6c=";
+    "576df0abaa6aaa964c59ac61f94c74e84e7834ad" = "sha256-BGeleLZnPs8S+SM7+xuWGR/Hy42zGcQpRg0sB3gy+Lw=";
   };
   "https://github.com/gleam-dream/decisions.git" = {
     "e034b16ce2f7ffd2122f7cd85d736f003384eccf" = "sha256-PqvNe1FfBR71rZ5PYsTDEMAbUU7lHPwN/oXX6zhrJ+I=";
