@@ -54,24 +54,31 @@ pub opaque type Portal {
 }
 
 pub opaque type Pending {
-  Pending(id: String, account: AccountId, destination: String, phase: Phase)
+  Pending(
+    id: String,
+    account: AccountId,
+    destination: String,
+    /// A random value for the one browser that asked to sign in. The same
+    /// answer from it gets the same evidence again when a reply was lost.
+    browser: String,
+    phase: Phase,
+  )
 }
 
 type Phase {
   AwaitingAnswer
-  Recovering(passwordless.VerifyRecovery(AccountId))
   Confirmed(challenge.Verified(AccountId))
 }
 
 pub type RequestError {
   AccountDeniedForRequest
-  IssuanceFailed(passwordless.IssueError(AccountId))
+  IssuanceFailed(passwordless.IssueError)
   InvalidMail(message.MessageError)
 }
 
 pub type ConfirmationError {
   AccountDenied
-  VerificationFailed(passwordless.VerifyError(AccountId))
+  VerificationFailed(passwordless.VerifyError)
   PublicationFailed
 }
 
@@ -192,7 +199,7 @@ pub fn request(
     passwordless.issue(portal.service, account.id, destination, method)
     |> result.map_error(IssuanceFailed),
   )
-  let id = challenge.id(issued.challenge)
+  let id = issued.id
   let answer = issued.answer
   let body = case method {
     passwordless.MagicLink ->
@@ -216,7 +223,13 @@ pub fn request(
     |> result.map_error(InvalidMail),
   )
   Ok(#(
-    Pending(id, account.id, destination, AwaitingAnswer),
+    Pending(
+      id:,
+      account: account.id,
+      destination:,
+      browser: challenge.random_token(),
+      phase: AwaitingAnswer,
+    ),
     portal.sender(mail),
   ))
 }
@@ -224,6 +237,8 @@ pub fn request(
 /// The account comes from the application's current trusted lookup. The
 /// publisher must treat session_id as an idempotency key even when its reply is
 /// lost. Keep returned Retry evidence in application custody, never in a cookie.
+/// After an unanswered verification the person gives the answer again, with the
+/// same pending value.
 pub fn confirm(
   portal: Portal,
   pending: Pending,
@@ -245,29 +260,12 @@ pub fn confirm(
             pending.id,
             pending.destination,
             answer,
+            pending.browser,
           )
-        Recovering(recovery) -> passwordless.recover_verify(recovery)
         Confirmed(evidence) -> Ok(evidence)
       }
       case evidence {
-        Error(passwordless.VerifyUnknown(recovery) as error) -> #(
-          portal,
-          Retry(
-            Pending(..pending, phase: Recovering(recovery)),
-            VerificationFailed(error),
-          ),
-        )
-        Error(passwordless.VerifyFailed(_) as error) -> #(
-          portal,
-          Retry(pending, VerificationFailed(error)),
-        )
-        Error(passwordless.Refused(_) as error) -> #(
-          portal,
-          Retry(
-            Pending(..pending, phase: AwaitingAnswer),
-            VerificationFailed(error),
-          ),
-        )
+        Error(error) -> #(portal, Retry(pending, VerificationFailed(error)))
         Ok(evidence) ->
           publish_session(
             portal,
