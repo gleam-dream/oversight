@@ -422,9 +422,12 @@ fn verdict_failure(refusal: decisions.Refusal) -> String {
   case refusal {
     decisions.ToolUnsure(_) ->
       "the payout could not be checked just now; nothing was recorded, try again"
-    decisions.StoreFailed(decisions_store.Contended(_))
-    | decisions.StoreFailed(decisions_store.Unavailable(_)) ->
+    decisions.StoreFailed(decisions_store.Contended(_)) ->
       "the desk is busy; nothing was recorded, try again"
+    // The commit may have happened. The same verdict on the same card stands,
+    // so sending it again counts it once.
+    decisions.StoreFailed(decisions_store.Unavailable(_)) ->
+      "the desk did not answer; the verdict may be recorded, send the same one again"
     _ -> decisions.describe(refusal)
   }
 }
