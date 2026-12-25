@@ -153,7 +153,10 @@ fn deliver(
     jobs.register_worker(env.app.env),
     testing.context(job_id: 1, attempt: 1)
       |> testing.with_connection(env.app.db),
-    trigger.Submitted(key: domain.key(message_id), payload: message_id),
+    trigger.Work(trigger.Submitted(
+      key: domain.key(message_id),
+      payload: message_id,
+    )),
   )
 }
 

@@ -7,14 +7,14 @@ licences = ["Apache-2.0"]
 
 [dependencies]
 # The commits are in scripts/unreleased.toml until the next releases.
-decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "4f3aa30b8c3fedd37d61d95779a10e8dd5f101ad" }
-decisions_otp = { git = "https://github.com/gleam-dream/decisions.git", ref = "4f3aa30b8c3fedd37d61d95779a10e8dd5f101ad", path = "integrations/decisions_otp" }
+decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e" }
+decisions_otp = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e", path = "integrations/decisions_otp" }
 gleam_stdlib = ">= 0.70.0 and < 2.0.0"
 gleam_erlang = ">= 1.3.0 and < 2.0.0"
 gleam_otp = ">= 1.3.0 and < 2.0.0"
 gleam_json = ">= 3.1.0 and < 4.0.0"
 gleam_time = ">= 1.11.0 and < 2.0.0"
-json_blueprint = ">= 4.0.0 and < 5.0.0"
+json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "035825bd3a617f63d156b054ac66aa4493f54126" }
 sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
 
 [dev-dependencies]

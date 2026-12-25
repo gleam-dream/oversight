@@ -77,10 +77,9 @@ Each Fabric application passes `agent.build` a builder, and Fabric builds
 the agent in each process that runs it, so a run copies the builder and its
 captures instead of the built agent with its tool codecs
 ([Fabric ADR 0023](https://github.com/gleam-dream/fabric/blob/main/docs/adr/0023-build-the-agent-in-each-process-from-its-builder.md)).
-Until the next releases, every application takes the Gleam Dream libraries from
-the unreleased commits in
-[`scripts/unreleased.toml`](scripts/unreleased.toml), and JSON Blueprint 4 from
-Hex.
+Until the next releases, every application takes the Gleam Dream libraries,
+JSON Blueprint included, from the unreleased commits in
+[`scripts/unreleased.toml`](scripts/unreleased.toml).
 
 ## Run an example
 

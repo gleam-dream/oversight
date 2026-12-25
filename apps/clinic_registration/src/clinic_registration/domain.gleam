@@ -325,18 +325,20 @@ pub fn check_date(text: String) -> Result(String, String) {
 }
 
 fn coverage_codec() -> Codec(Coverage) {
+  use <- codec.record
   use insurer <- codec.field("insurer", codec.string(), get: fn(c: Coverage) {
     c.insurer
   })
   use plan <- codec.field("plan", codec.string(), get: fn(c: Coverage) {
     c.plan
   })
-  codec.success(Coverage(insurer:, plan:))
+  codec.build(fn(row) { Coverage(insurer: insurer(row), plan: plan(row)) })
 }
 
 /// The record's JSON form: what the store keeps, what a card shows with
 /// its schema, and what a correction sends back.
 pub fn registration_codec() -> Codec(Registration) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(r: Registration) {
     r.name
   })
@@ -356,13 +358,22 @@ pub fn registration_codec() -> Codec(Registration) {
   use consent <- codec.field("consent", codec.bool(), get: fn(r: Registration) {
     r.consent
   })
-  codec.success(Registration(name:, birth_date:, phone:, coverage:, consent:))
+  codec.build(fn(row) {
+    Registration(
+      name: name(row),
+      birth_date: birth_date(row),
+      phone: phone(row),
+      coverage: coverage(row),
+      consent: consent(row),
+    )
+  })
 }
 
 /// The structured output the model is asked for. Every field is present;
 /// an unknown one is `null`, so the schema stays within what providers
 /// accept for strict structured output.
 pub fn extraction_codec() -> Codec(Extraction) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(e: Extraction) {
     e.name
   })
@@ -395,16 +406,18 @@ pub fn extraction_codec() -> Codec(Extraction) {
     codec.list(codec.string()),
     get: fn(e: Extraction) { e.missing },
   )
-  codec.success(Extraction(
-    name:,
-    birth_date:,
-    phone:,
-    insurer:,
-    plan:,
-    consent:,
-    confidence:,
-    missing:,
-  ))
+  codec.build(fn(row) {
+    Extraction(
+      name: name(row),
+      birth_date: birth_date(row),
+      phone: phone(row),
+      insurer: insurer(row),
+      plan: plan(row),
+      consent: consent(row),
+      confidence: confidence(row),
+      missing: missing(row),
+    )
+  })
 }
 
 /// Text the model may not know: `null` when the conversation does not say.
@@ -413,14 +426,16 @@ fn unknown_or_text() -> Codec(Option(String)) {
 }
 
 fn line_codec() -> Codec(Line) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(l: Line) { l.id })
   use text <- codec.field("text", codec.string(), get: fn(l: Line) { l.text })
-  codec.success(Line(id:, text:))
+  codec.build(fn(row) { Line(id: id(row), text: text(row)) })
 }
 
 /// The conversation document the store resolves a conversation reference
 /// to.
 pub fn conversation_codec() -> Codec(Conversation) {
+  use <- codec.record
   use contact <- codec.field(
     "contact",
     codec.string(),
@@ -436,11 +451,18 @@ pub fn conversation_codec() -> Codec(Conversation) {
     codec.list(line_codec()),
     get: fn(c: Conversation) { c.lines },
   )
-  codec.success(Conversation(contact:, profile_name:, lines:))
+  codec.build(fn(row) {
+    Conversation(
+      contact: contact(row),
+      profile_name: profile_name(row),
+      lines: lines(row),
+    )
+  })
 }
 
 /// A patient as a lookup returns it.
 pub fn patient_codec() -> Codec(Patient) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(p: Patient) { p.id })
   use name <- codec.field("name", codec.string(), get: fn(p: Patient) { p.name })
   use phone <- codec.field("phone", codec.string(), get: fn(p: Patient) {
@@ -451,11 +473,19 @@ pub fn patient_codec() -> Codec(Patient) {
     codec.string(),
     get: fn(p: Patient) { p.birth_date },
   )
-  codec.success(Patient(id:, name:, phone:, birth_date:))
+  codec.build(fn(row) {
+    Patient(
+      id: id(row),
+      name: name(row),
+      phone: phone(row),
+      birth_date: birth_date(row),
+    )
+  })
 }
 
 /// The typed context as JSON, for the card.
 pub fn context_codec() -> Codec(Context) {
+  use <- codec.record
   use conversation <- codec.field(
     "conversation",
     conversation_codec(),
@@ -471,7 +501,13 @@ pub fn context_codec() -> Codec(Context) {
     codec.list(codec.string()),
     get: fn(c: Context) { c.insurers },
   )
-  codec.success(Context(conversation:, similar:, insurers:))
+  codec.build(fn(row) {
+    Context(
+      conversation: conversation(row),
+      similar: similar(row),
+      insurers: insurers(row),
+    )
+  })
 }
 
 /// Encode a value with a codec this module defines. Its encoders cannot

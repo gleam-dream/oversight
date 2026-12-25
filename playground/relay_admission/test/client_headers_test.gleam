@@ -31,10 +31,11 @@ fn wire_peer(mode: String, closed: fn(Bool) -> Nil) -> #(process.Pid, Int)
 
 fn definition() -> tool.Definition(Input, String) {
   let input = {
+    use <- codec.record
     use name <- codec.field("name", codec.string(), get: fn(value: Input) {
       value.name
     })
-    codec.success(Input(name))
+    codec.build(fn(row) { Input(name(row)) })
   }
   tool.define("greet", input, codec.string())
 }

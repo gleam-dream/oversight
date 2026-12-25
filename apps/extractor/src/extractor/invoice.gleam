@@ -41,15 +41,16 @@ pub fn line_total(item: LineItem) -> Int {
 }
 
 /// The Blueprint codec for an invoice. The record builder lists the six
-/// properties in schema order. The `total_cents` codec is built after
-/// `line_items` decodes, so its check sees the lines and a mismatch is
-/// reported at `total_cents`.
+/// properties in schema order. The total is checked once the whole record has
+/// decoded, so the check sees the lines, and a mismatch is reported at
+/// `total_cents`.
 ///
 /// It stays a combinator codec: the date check is a custom `try_map` and the
 /// total depends on the decoded lines, which the generator does not express.
 /// See the codec practice guide:
 /// https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md#choose-generated-codecs-or-combinators
 pub fn codec() -> codec.Codec(Invoice) {
+  use <- codec.record
   use vendor <- codec.field("vendor", codec.string(), get: fn(i) { i.vendor })
   use number <- codec.field("number", codec.string(), get: fn(i) { i.number })
   use issued_on <- codec.field("issued_on", date_codec(), get: fn(i) {
@@ -63,19 +64,20 @@ pub fn codec() -> codec.Codec(Invoice) {
     codec.list(line_item_codec()),
     get: fn(i) { i.line_items },
   )
-  use total_cents <- codec.field(
-    "total_cents",
-    total_matching(line_items),
-    get: fn(i) { i.total_cents },
-  )
-  codec.success(Invoice(
-    vendor:,
-    number:,
-    issued_on:,
-    currency:,
-    line_items:,
-    total_cents:,
-  ))
+  use total_cents <- codec.field("total_cents", cents_codec(), get: fn(i) {
+    i.total_cents
+  })
+  codec.build(fn(row) {
+    Invoice(
+      vendor: vendor(row),
+      number: number(row),
+      issued_on: issued_on(row),
+      currency: currency(row),
+      line_items: line_items(row),
+      total_cents: total_cents(row),
+    )
+  })
+  |> codec.verify(at: "total_cents", check: total_matches)
 }
 
 fn currency_codec() -> codec.Codec(Currency) {
@@ -87,6 +89,7 @@ fn cents_codec() -> codec.Codec(Int) {
 }
 
 fn line_item_codec() -> codec.Codec(LineItem) {
+  use <- codec.record
   use description <- codec.field("description", codec.string(), get: fn(item) {
     item.description
   })
@@ -100,7 +103,13 @@ fn line_item_codec() -> codec.Codec(LineItem) {
     cents_codec(),
     get: fn(item) { item.unit_price_cents },
   )
-  codec.success(LineItem(description:, quantity:, unit_price_cents:))
+  codec.build(fn(row) {
+    LineItem(
+      description: description(row),
+      quantity: quantity(row),
+      unit_price_cents: unit_price_cents(row),
+    )
+  })
 }
 
 fn date_codec() -> codec.Codec(String) {
@@ -132,19 +141,17 @@ fn check_date(text: String) -> Result(String, String) {
   }
 }
 
-fn total_matching(items: List(LineItem)) -> codec.Codec(Int) {
-  let check = fn(total) {
-    let sum = list.fold(items, 0, fn(acc, item) { acc + line_total(item) })
-    case sum == total {
-      True -> Ok(total)
-      False ->
-        Error(
-          "total "
-          <> int.to_string(total)
-          <> " differs from line sum "
-          <> int.to_string(sum),
-        )
-    }
+fn total_matches(invoice: Invoice) -> Result(Nil, String) {
+  let sum =
+    list.fold(invoice.line_items, 0, fn(acc, item) { acc + line_total(item) })
+  case sum == invoice.total_cents {
+    True -> Ok(Nil)
+    False ->
+      Error(
+        "total "
+        <> int.to_string(invoice.total_cents)
+        <> " differs from line sum "
+        <> int.to_string(sum),
+      )
   }
-  codec.try_map(cents_codec(), decode: check, encode: Ok, placeholder: 0)
 }

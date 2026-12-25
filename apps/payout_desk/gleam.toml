@@ -15,19 +15,22 @@ pog = ">= 4.1.0 and < 4.2.0"
 pgo = ">= 0.20.0 and < 0.21.0"
 mist = ">= 6.0.2 and < 7.0.0"
 envoy = ">= 1.0.0 and < 2.0.0"
-fabric = { git = "https://github.com/gleam-dream/fabric.git", ref = "51a178f9c38aee363eb0c7d9a64644d7a5b35f3b" }
-fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "51a178f9c38aee363eb0c7d9a64644d7a5b35f3b", path = "integrations/fabric_postgres" }
-grind = { git = "https://github.com/gleam-dream/grind.git", ref = "7fe66b2dec4be151dbab858a676e74082b6ab1d2" }
+fabric = { git = "https://github.com/gleam-dream/fabric.git", ref = "7864c8cb3958f5301d0864ad101b69f14a963a36" }
+fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "7864c8cb3958f5301d0864ad101b69f14a963a36", path = "integrations/fabric_postgres" }
+grind = { git = "https://github.com/gleam-dream/grind.git", ref = "17b9992916d37eb8d7424a42eab4f75daf858700" }
 saga = { git = "https://github.com/gleam-dream/saga.git", ref = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01" }
 saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01", path = "integrations/saga_postgres" }
-relay = { git = "https://github.com/gleam-dream/relay.git", ref = "9b086f240486d2c16f420dc6cf18f5d8b0fbd7e5" }
-hellhound = { git = "https://github.com/gleam-dream/hellhound.git", ref = "96d856e7ae03636b0bb1221acfc4c587484c28fa" }
-json_blueprint = ">= 4.0.0 and < 5.0.0"
+relay = { git = "https://github.com/gleam-dream/relay.git", ref = "57ffcadc45bcd9a11db0084f4ba4ba1f176f4131" }
+hellhound = { git = "https://github.com/gleam-dream/hellhound.git", ref = "afff25680db3c19770cf0ff78d137d9439c6c0be" }
+json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "035825bd3a617f63d156b054ac66aa4493f54126" }
 sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
 # The commits are in scripts/unreleased.toml until the next releases.
-decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "4f3aa30b8c3fedd37d61d95779a10e8dd5f101ad" }
-decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "4f3aa30b8c3fedd37d61d95779a10e8dd5f101ad", path = "integrations/decisions_postgres" }
-decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "4f3aa30b8c3fedd37d61d95779a10e8dd5f101ad", path = "integrations/decisions_fabric" }
+decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e" }
+decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e", path = "integrations/decisions_postgres" }
+decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e", path = "integrations/decisions_fabric" }
+# Only other libraries need these; without a pin they come from Hex.
+http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
+llm_wire = { git = "https://github.com/gleam-dream/llm_wire.git", ref = "faeefe28b52157c89702c13780555e7176234b0e" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

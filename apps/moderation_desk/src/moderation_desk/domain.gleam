@@ -218,6 +218,7 @@ pub fn action_codec() -> Codec(Action) {
 }
 
 pub fn post_codec() -> Codec(Post) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(p: Post) { p.id })
   use author <- codec.field("author", codec.string(), get: fn(p: Post) {
     p.author
@@ -229,10 +230,19 @@ pub fn post_codec() -> Codec(Post) {
   use revision <- codec.field("revision", codec.int(), get: fn(p: Post) {
     p.revision
   })
-  codec.success(Post(id:, author:, thread:, text:, revision:))
+  codec.build(fn(row) {
+    Post(
+      id: id(row),
+      author: author(row),
+      thread: thread(row),
+      text: text(row),
+      revision: revision(row),
+    )
+  })
 }
 
 pub fn author_codec() -> Codec(Author) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(a: Author) { a.id })
   use joined_days <- codec.field("joined_days", codec.int(), get: fn(a: Author) {
     a.joined_days
@@ -241,15 +251,23 @@ pub fn author_codec() -> Codec(Author) {
   use strikes <- codec.field("strikes", codec.int(), get: fn(a: Author) {
     a.strikes
   })
-  codec.success(Author(id:, joined_days:, posts:, strikes:))
+  codec.build(fn(row) {
+    Author(
+      id: id(row),
+      joined_days: joined_days(row),
+      posts: posts(row),
+      strikes: strikes(row),
+    )
+  })
 }
 
 pub fn thread_codec() -> Codec(Thread) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(t: Thread) { t.id })
   use heated <- codec.field("heated", codec.bool(), get: fn(t: Thread) {
     t.heated
   })
-  codec.success(Thread(id:, heated:))
+  codec.build(fn(row) { Thread(id: id(row), heated: heated(row)) })
 }
 
 fn unreleased_codec() -> Codec(Unreleased) {

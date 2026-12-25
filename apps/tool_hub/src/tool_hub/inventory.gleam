@@ -53,15 +53,19 @@ pub type InventoryError {
 // --- codecs: one per wire shape -------------------------------------------
 
 pub fn product_codec() -> Codec(Product) {
+  use <- codec.record
   use sku <- codec.field("sku", codec.string(), get: fn(p) { p.sku })
   use name <- codec.field("name", codec.string(), get: fn(p) { p.name })
   use price_cents <- codec.field("price_cents", codec.int(), get: fn(p) {
     p.price_cents
   })
-  codec.success(Product(sku:, name:, price_cents:))
+  codec.build(fn(row) {
+    Product(sku: sku(row), name: name(row), price_cents: price_cents(row))
+  })
 }
 
 pub fn search_query_codec() -> Codec(SearchQuery) {
+  use <- codec.record
   use text <- codec.field(
     "text",
     codec.string() |> codec.describe("Words to match in product names"),
@@ -70,43 +74,50 @@ pub fn search_query_codec() -> Codec(SearchQuery) {
   use limit <- codec.field("limit", codec.integer_between(1, 10), get: fn(q) {
     q.limit
   })
-  codec.success(SearchQuery(text:, limit:))
+  codec.build(fn(row) { SearchQuery(text: text(row), limit: limit(row)) })
 }
 
 pub fn search_result_codec() -> Codec(SearchResult) {
+  use <- codec.record
   use products <- codec.field(
     "products",
     codec.list(product_codec()),
     get: fn(r) { r.products },
   )
-  codec.success(SearchResult(products:))
+  codec.build(fn(row) { SearchResult(products: products(row)) })
 }
 
 pub fn stock_query_codec() -> Codec(StockQuery) {
+  use <- codec.record
   use sku <- codec.field("sku", codec.string(), get: fn(q) { q.sku })
-  codec.success(StockQuery(sku:))
+  codec.build(fn(row) { StockQuery(sku: sku(row)) })
 }
 
 pub fn stock_codec() -> Codec(Stock) {
+  use <- codec.record
   use sku <- codec.field("sku", codec.string(), get: fn(s) { s.sku })
   use on_hand <- codec.field("on_hand", codec.int(), get: fn(s) { s.on_hand })
   use warehouse <- codec.field("warehouse", codec.string(), get: fn(s) {
     s.warehouse
   })
-  codec.success(Stock(sku:, on_hand:, warehouse:))
+  codec.build(fn(row) {
+    Stock(sku: sku(row), on_hand: on_hand(row), warehouse: warehouse(row))
+  })
 }
 
 pub fn reserve_request_codec() -> Codec(ReserveRequest) {
+  use <- codec.record
   use sku <- codec.field("sku", codec.string(), get: fn(r) { r.sku })
   use quantity <- codec.field(
     "quantity",
     codec.integer_between(1, 100),
     get: fn(r) { r.quantity },
   )
-  codec.success(ReserveRequest(sku:, quantity:))
+  codec.build(fn(row) { ReserveRequest(sku: sku(row), quantity: quantity(row)) })
 }
 
 pub fn reservation_codec() -> Codec(Reservation) {
+  use <- codec.record
   use reservation_id <- codec.field(
     "reservation_id",
     codec.string(),
@@ -114,7 +125,13 @@ pub fn reservation_codec() -> Codec(Reservation) {
   )
   use sku <- codec.field("sku", codec.string(), get: fn(r) { r.sku })
   use quantity <- codec.field("quantity", codec.int(), get: fn(r) { r.quantity })
-  codec.success(Reservation(reservation_id:, sku:, quantity:))
+  codec.build(fn(row) {
+    Reservation(
+      reservation_id: reservation_id(row),
+      sku: sku(row),
+      quantity: quantity(row),
+    )
+  })
 }
 
 // --- Relay definitions: name, description, annotations, codecs ------------

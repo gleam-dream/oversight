@@ -6,8 +6,9 @@
 //// ```
 ////
 //// The module is written exactly as the generator returns it, then
-//// formatted. `generated_codec_test` compares its fingerprint with a fresh
-//// compilation of the definition.
+//// formatted. `scripts/check-generated.sh`, which
+//// `scripts/test-applications.sh extractor` runs, compares the committed
+//// module with what the definition generates.
 
 import document_job_definition
 import gleam/io
@@ -26,7 +27,7 @@ pub fn main() -> Nil {
     codegen.compile(module_path, name, document_job_definition.definition())
   {
     Error(error) -> panic as { "generation failed: " <> string.inspect(error) }
-    Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) ->
+    Ok(codegen.GeneratedModule(path:, content:)) ->
       case write_file("src/" <> path, content) {
         Ok(Nil) -> io.println("Generated src/" <> path)
         Error(reason) -> panic as { "write failed: " <> reason }

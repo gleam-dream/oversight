@@ -478,6 +478,7 @@ fn verdict(
   // Read strictly: a key given twice is refused and a corrected output's
   // numbers stay exact.
   let given = {
+    use <- codec.record
     use seen <- codec.field("seen", codec.int(), get: fn(given: #(Int, _)) {
       given.0
     })
@@ -486,7 +487,7 @@ fn verdict(
       wire.verdict_codec(decisions.codec(domain.point())),
       get: fn(given: #(Int, _)) { given.1 },
     )
-    codec.success(#(seen, verdict))
+    codec.build(fn(row) { #(seen(row), verdict(row)) })
   }
   case codec.decode_json(given, body) {
     Error(_) ->

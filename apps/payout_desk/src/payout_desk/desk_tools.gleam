@@ -56,10 +56,11 @@ pub type QueueRequest {
 }
 
 fn queue_request_codec() -> Codec(QueueRequest) {
+  use <- codec.record
   use limit <- codec.field("limit", codec.int(), get: fn(q: QueueRequest) {
     q.limit
   })
-  codec.success(QueueRequest(limit:))
+  codec.build(fn(row) { QueueRequest(limit: limit(row)) })
 }
 
 pub type Queued {
@@ -78,6 +79,7 @@ pub type Queued {
 }
 
 fn queued_codec() -> Codec(Queued) {
+  use <- codec.record
   use occurrence <- codec.field(
     "occurrence",
     codec.string(),
@@ -114,16 +116,18 @@ fn queued_codec() -> Codec(Queued) {
     codec.string(),
     get: fn(q: Queued) { q.not_for_request },
   )
-  codec.success(Queued(
-    occurrence:,
-    seller:,
-    order:,
-    amount_cents:,
-    waiting_for:,
-    approvals_have:,
-    approvals_need:,
-    not_for_request:,
-  ))
+  codec.build(fn(row) {
+    Queued(
+      occurrence: occurrence(row),
+      seller: seller(row),
+      order: order(row),
+      amount_cents: amount_cents(row),
+      waiting_for: waiting_for(row),
+      approvals_have: approvals_have(row),
+      approvals_need: approvals_need(row),
+      not_for_request: not_for_request(row),
+    )
+  })
 }
 
 pub type QueueReply {
@@ -131,12 +135,13 @@ pub type QueueReply {
 }
 
 fn queue_reply_codec() -> Codec(QueueReply) {
+  use <- codec.record
   use payouts <- codec.field(
     "payouts",
     codec.list(queued_codec()),
     get: fn(q: QueueReply) { q.payouts },
   )
-  codec.success(QueueReply(payouts:))
+  codec.build(fn(row) { QueueReply(payouts: payouts(row)) })
 }
 
 pub fn queue_definition() -> tool.Definition(QueueRequest, QueueReply) {
@@ -152,12 +157,13 @@ pub type OpenRequest {
 }
 
 fn open_request_codec() -> Codec(OpenRequest) {
+  use <- codec.record
   use occurrence <- codec.field(
     "occurrence",
     codec.string(),
     get: fn(o: OpenRequest) { o.occurrence },
   )
-  codec.success(OpenRequest(occurrence:))
+  codec.build(fn(row) { OpenRequest(occurrence: occurrence(row)) })
 }
 
 /// The card document: `decisions/view`'s own codec for the payout's
@@ -191,6 +197,7 @@ pub type VerdictRequest {
 }
 
 fn verdict_request_codec() -> Codec(VerdictRequest) {
+  use <- codec.record
   use occurrence <- codec.field(
     "occurrence",
     codec.string(),
@@ -223,14 +230,16 @@ fn verdict_request_codec() -> Codec(VerdictRequest) {
     codec.string(),
     get: fn(v: VerdictRequest) { v.note },
   )
-  codec.success(VerdictRequest(
-    occurrence:,
-    seen:,
-    verdict:,
-    amount_cents:,
-    reason:,
-    note:,
-  ))
+  codec.build(fn(row) {
+    VerdictRequest(
+      occurrence: occurrence(row),
+      seen: seen(row),
+      verdict: verdict(row),
+      amount_cents: amount_cents(row),
+      reason: reason(row),
+      note: note(row),
+    )
+  })
 }
 
 pub type Decided {
@@ -238,6 +247,7 @@ pub type Decided {
 }
 
 fn decided_codec() -> Codec(Decided) {
+  use <- codec.record
   use status <- codec.field("status", codec.string(), get: fn(d: Decided) {
     d.status
   })
@@ -251,7 +261,13 @@ fn decided_codec() -> Codec(Decided) {
     codec.int(),
     get: fn(d: Decided) { d.approvals_have },
   )
-  codec.success(Decided(status:, standing_cents:, approvals_have:))
+  codec.build(fn(row) {
+    Decided(
+      status: status(row),
+      standing_cents: standing_cents(row),
+      approvals_have: approvals_have(row),
+    )
+  })
 }
 
 pub fn decide_definition() -> tool.Definition(VerdictRequest, Decided) {

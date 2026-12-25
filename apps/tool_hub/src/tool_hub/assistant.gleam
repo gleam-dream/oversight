@@ -126,17 +126,19 @@ pub type Answer {
 }
 
 pub fn question_codec() -> Codec(Question) {
+  use <- codec.record
   use question <- codec.field(
     "question",
     codec.string() |> codec.describe("A question about products or stock"),
     get: fn(q) { q.question },
   )
-  codec.success(Question(question:))
+  codec.build(fn(row) { Question(question: question(row)) })
 }
 
 pub fn answer_codec() -> Codec(Answer) {
+  use <- codec.record
   use answer <- codec.field("answer", codec.string(), get: fn(a) { a.answer })
-  codec.success(Answer(answer:))
+  codec.build(fn(row) { Answer(answer: answer(row)) })
 }
 
 pub fn ask_assistant() -> relay_tool.Definition(Question, Answer) {

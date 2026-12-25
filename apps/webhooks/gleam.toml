@@ -6,7 +6,7 @@ description = "Composition app: durable, signed outbound webhooks on grind + htt
 licences = ["Apache-2.0"]
 
 [dependencies]
-grind = { git = "https://github.com/gleam-dream/grind.git", ref = "7fe66b2dec4be151dbab858a676e74082b6ab1d2" }
+grind = { git = "https://github.com/gleam-dream/grind.git", ref = "17b9992916d37eb8d7424a42eab4f75daf858700" }
 http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
 sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
 gleam_stdlib = ">= 0.70.0 and < 2.0.0"

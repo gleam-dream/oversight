@@ -126,19 +126,25 @@ pub fn input_codec() -> worker.Codec(DocumentJob) {
 /// https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md#choose-generated-codecs-or-combinators
 pub fn output_codec() -> worker.Codec(Extracted) {
   grind_codec({
+    use <- codec.record
     use row_id <- codec.field("row_id", codec.int(), get: fn(e) { e.row_id })
     use invoice <- codec.field("invoice", invoice.codec(), get: fn(e) {
       e.invoice
     })
-    codec.success(Extracted(row_id:, invoice:))
+    codec.build(fn(row) {
+      Extracted(row_id: row_id(row), invoice: invoice(row))
+    })
   })
 }
 
 pub fn error_codec() -> worker.Codec(outcome.JobError) {
   grind_codec({
+    use <- codec.record
     use stage <- codec.field("stage", stage_codec(), get: fn(e) { e.stage })
     use detail <- codec.field("detail", codec.string(), get: fn(e) { e.detail })
-    codec.success(outcome.Transient(stage:, detail:))
+    codec.build(fn(row) {
+      outcome.Transient(stage: stage(row), detail: detail(row))
+    })
   })
 }
 

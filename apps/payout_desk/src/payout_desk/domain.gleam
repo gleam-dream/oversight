@@ -99,6 +99,7 @@ pub type Payout {
 }
 
 pub fn payout_codec() -> Codec(Payout) {
+  use <- codec.record
   use seller <- codec.field("seller", codec.string(), get: fn(p: Payout) {
     p.seller
   })
@@ -113,7 +114,14 @@ pub fn payout_codec() -> Codec(Payout) {
   use reason <- codec.field("reason", codec.string(), get: fn(p: Payout) {
     p.reason
   })
-  codec.success(Payout(seller:, order:, amount_cents:, reason:))
+  codec.build(fn(row) {
+    Payout(
+      seller: seller(row),
+      order: order(row),
+      amount_cents: amount_cents(row),
+      reason: reason(row),
+    )
+  })
 }
 
 /// What the agent's model proposes about its request: an amount and why.
@@ -125,6 +133,7 @@ pub type Proposal {
 }
 
 pub fn proposal_codec() -> Codec(Proposal) {
+  use <- codec.record
   use amount_cents <- codec.field(
     "amount_cents",
     cents_codec(),
@@ -133,7 +142,9 @@ pub fn proposal_codec() -> Codec(Proposal) {
   use reason <- codec.field("reason", codec.string(), get: fn(p: Proposal) {
     p.reason
   })
-  codec.success(Proposal(amount_cents:, reason:))
+  codec.build(fn(row) {
+    Proposal(amount_cents: amount_cents(row), reason: reason(row))
+  })
 }
 
 /// The payout a proposal about `request` asks for: the request's seller and
@@ -174,11 +185,12 @@ pub type Risk {
 }
 
 pub fn risk_codec() -> Codec(Risk) {
+  use <- codec.record
   use level <- codec.field("level", codec.string(), get: fn(r: Risk) { r.level })
   use reason <- codec.field("reason", codec.string(), get: fn(r: Risk) {
     r.reason
   })
-  codec.success(Risk(level:, reason:))
+  codec.build(fn(row) { Risk(level: level(row), reason: reason(row)) })
 }
 
 // -- Facts ------------------------------------------------------------------------------
@@ -368,6 +380,7 @@ pub type Request {
 }
 
 pub fn request_codec() -> Codec(Request) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: Request) { r.id })
   use seller <- codec.field("seller", codec.string(), get: fn(r: Request) {
     r.seller
@@ -376,7 +389,14 @@ pub fn request_codec() -> Codec(Request) {
     r.order
   })
   use text <- codec.field("text", codec.string(), get: fn(r: Request) { r.text })
-  codec.success(Request(id:, seller:, order:, text:))
+  codec.build(fn(row) {
+    Request(
+      id: id(row),
+      seller: seller(row),
+      order: order(row),
+      text: text(row),
+    )
+  })
 }
 
 pub type Order {
@@ -384,6 +404,7 @@ pub type Order {
 }
 
 pub fn order_codec() -> Codec(Order) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(o: Order) { o.id })
   use seller <- codec.field("seller", codec.string(), get: fn(o: Order) {
     o.seller
@@ -394,7 +415,14 @@ pub fn order_codec() -> Codec(Order) {
   use status <- codec.field("status", codec.string(), get: fn(o: Order) {
     o.status
   })
-  codec.success(Order(id:, seller:, total_cents:, status:))
+  codec.build(fn(row) {
+    Order(
+      id: id(row),
+      seller: seller(row),
+      total_cents: total_cents(row),
+      status: status(row),
+    )
+  })
 }
 
 /// How a dispute ended. `seller_owed_cents` is what the marketplace still
@@ -410,6 +438,7 @@ pub type Dispute {
 }
 
 pub fn dispute_codec() -> Codec(Dispute) {
+  use <- codec.record
   use order <- codec.field("order", codec.string(), get: fn(d: Dispute) {
     d.order
   })
@@ -425,7 +454,15 @@ pub fn dispute_codec() -> Codec(Dispute) {
     d.fee_cents
   })
   use note <- codec.field("note", codec.string(), get: fn(d: Dispute) { d.note })
-  codec.success(Dispute(order:, status:, seller_owed_cents:, fee_cents:, note:))
+  codec.build(fn(row) {
+    Dispute(
+      order: order(row),
+      status: status(row),
+      seller_owed_cents: seller_owed_cents(row),
+      fee_cents: fee_cents(row),
+      note: note(row),
+    )
+  })
 }
 
 /// The dispute status that lets a small payout proceed.
@@ -436,6 +473,7 @@ pub type History {
 }
 
 pub fn history_codec() -> Codec(History) {
+  use <- codec.record
   use seller <- codec.field("seller", codec.string(), get: fn(h: History) {
     h.seller
   })
@@ -449,7 +487,13 @@ pub fn history_codec() -> Codec(History) {
     codec.int(),
     get: fn(h: History) { h.chargebacks_90_days },
   )
-  codec.success(History(seller:, paid_cents:, chargebacks_90_days:))
+  codec.build(fn(row) {
+    History(
+      seller: seller(row),
+      paid_cents: paid_cents(row),
+      chargebacks_90_days: chargebacks_90_days(row),
+    )
+  })
 }
 
 /// The names of the agent's read tools. A read the model received is
@@ -467,10 +511,11 @@ pub type OrderQuery {
 }
 
 fn order_query_codec() -> Codec(OrderQuery) {
+  use <- codec.record
   use order <- codec.field("order", codec.string(), get: fn(q: OrderQuery) {
     q.order
   })
-  codec.success(OrderQuery(order:))
+  codec.build(fn(row) { OrderQuery(order: order(row)) })
 }
 
 /// What the history read is asked.
@@ -479,10 +524,11 @@ pub type SellerQuery {
 }
 
 fn seller_query_codec() -> Codec(SellerQuery) {
+  use <- codec.record
   use seller <- codec.field("seller", codec.string(), get: fn(q: SellerQuery) {
     q.seller
   })
-  codec.success(SellerQuery(seller:))
+  codec.build(fn(row) { SellerQuery(seller: seller(row)) })
 }
 
 pub fn order_read() -> tool.Definition(OrderQuery, Order) {
@@ -770,6 +816,7 @@ pub fn truth_codec() -> Codec(Truth) {
     use paid <- codec.variant(
       "paid",
       {
+        use <- codec.record
         use amount_cents <- codec.field(
           "amount_cents",
           codec.int(),
@@ -785,13 +832,16 @@ pub fn truth_codec() -> Codec(Truth) {
           codec.string(),
           get: fn(t: #(Int, Int, String)) { t.2 },
         )
-        codec.success(#(amount_cents, asked_cents, receipt))
+        codec.build(fn(row) {
+          #(amount_cents(row), asked_cents(row), receipt(row))
+        })
       },
       fn(t) { Paid(t.0, t.1, t.2) },
     )
     use not_paid <- codec.variant(
       "not_paid",
       {
+        use <- codec.record
         use amount_cents <- codec.field(
           "amount_cents",
           codec.int(),
@@ -802,7 +852,7 @@ pub fn truth_codec() -> Codec(Truth) {
           codec.string(),
           get: fn(t: #(Int, String)) { t.1 },
         )
-        codec.success(#(amount_cents, reason))
+        codec.build(fn(row) { #(amount_cents(row), reason(row)) })
       },
       fn(t) { NotPaid(t.0, t.1) },
     )
@@ -879,6 +929,7 @@ pub type Reply {
 }
 
 pub fn reply_codec() -> Codec(Reply) {
+  use <- codec.record
   use outcome <- codec.field("outcome", codec.string(), get: fn(r: Reply) {
     r.outcome
   })
@@ -890,7 +941,13 @@ pub fn reply_codec() -> Codec(Reply) {
   use message <- codec.field("message", codec.string(), get: fn(r: Reply) {
     r.message
   })
-  codec.success(Reply(outcome:, amount_cents:, message:))
+  codec.build(fn(row) {
+    Reply(
+      outcome: outcome(row),
+      amount_cents: amount_cents(row),
+      message: message(row),
+    )
+  })
 }
 
 /// Whether a reply claims what the record says: the same outcome and the

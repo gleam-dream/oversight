@@ -7,7 +7,7 @@ licences = ["Apache-2.0"]
 
 [dependencies]
 gleam_stdlib = ">= 1.0.0 and < 2.0.0"
-retrace = { git = "https://github.com/gleam-dream/retrace.git", ref = "2efc82b87f871f869cd2dc3f46fcb30239a55340" }
+retrace = { git = "https://github.com/gleam-dream/retrace.git", ref = "4fc747cec0082a8cbca81ed864052184cf6a4a45" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

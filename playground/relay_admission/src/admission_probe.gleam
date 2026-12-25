@@ -105,7 +105,11 @@ fn config(
   dispatched: process.Subject(String),
 ) -> http.Config(AppContext) {
   let tool =
-    tool.define("whoami", codec.success(Nil), codec.string())
+    tool.define(
+      "whoami",
+      codec.record(fn() { codec.build(fn(_) { Nil }) }),
+      codec.string(),
+    )
     |> tool.handle_call(fn(call, _) {
       let AppContext(tenant) = tool.context(call)
       process.send(dispatched, tenant)
@@ -341,7 +345,11 @@ pub fn shared_budget(carrier: Carrier) -> BudgetObservation {
   let verification_entered = process.new_subject()
   let handler_entered = process.new_subject()
   let tool =
-    tool.define("whoami", codec.success(Nil), codec.string())
+    tool.define(
+      "whoami",
+      codec.record(fn() { codec.build(fn(_) { Nil }) }),
+      codec.string(),
+    )
     |> tool.handle_call(fn(call, _) {
       let release = process.new_subject()
       process.send(handler_entered, release)

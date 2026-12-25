@@ -40,7 +40,7 @@ import decisions/occurrence
 import decisions/vocabulary.{NotPerformed, Performed, Ref, Uncertain}
 import decisions_otp/isolated
 import decisions_postgres
-import decisions_postgres/trigger.{type Submitted}
+import decisions_postgres/trigger.{type TriggerJob}
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -252,7 +252,7 @@ pub fn triggers(env: Env) -> trigger.Triggers {
 /// abandons the key with the reason, and the message leaves `GET
 /// /pending` instead of waiting for `recommend_within`. A counted attempt
 /// is retried after `retry_after`.
-pub fn register_worker(env: Env) -> Worker(Submitted, String, String) {
+pub fn register_worker(env: Env) -> Worker(TriggerJob, String, String) {
   trigger.worker(
     triggers(env),
     desk: env.desk,

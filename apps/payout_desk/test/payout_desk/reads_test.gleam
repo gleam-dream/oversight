@@ -419,8 +419,9 @@ fn proposing_a_seller() -> List(tool.Tool(Session)) {
         payout_agent.propose,
         "Propose a payout to the seller.",
         {
+          use <- codec.record
           use seller <- codec.field("seller", codec.string(), get: fn(s) { s })
-          codec.success(seller)
+          codec.build(fn(row) { seller(row) })
         },
         domain.truth_codec(),
       ),
@@ -601,6 +602,7 @@ fn enveloped(
     "As the earlier version declared it.",
     tool.input_codec(definition),
     {
+      use <- codec.record
       use evidence <- codec.field(
         "evidence",
         codec.list(codec.string()),
@@ -611,7 +613,7 @@ fn enveloped(
         codec.string(),
         get: fn(e: #(List(String), String)) { e.1 },
       )
-      codec.success(#(evidence, content))
+      codec.build(fn(row) { #(evidence(row), content(row)) })
     },
   )
   |> tool.bind(

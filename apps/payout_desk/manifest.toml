@@ -10,13 +10,13 @@ packages = [
   { name = "backoff", version = "1.1.6", build_tools = ["rebar3"], requirements = [], otp_app = "backoff", source = "hex", outer_checksum = "CF0CFFF8995FB20562F822E5CC47D8CCF664C5ECDC26A684CBE85C225F9D7C39" },
   { name = "bigi", version = "4.1.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "bigi", source = "hex", outer_checksum = "44FEDF1DF5C1F426A80B67C32B976D0828D66524E11BDC2DD22B78D37C883BA7" },
   { name = "cowlib", version = "2.21.0", build_tools = ["make", "rebar3"], requirements = [], otp_app = "cowlib", source = "hex", outer_checksum = "0960248773762A5319B3C17285028BC76F54F58EF0F9451367401BDF67B46274" },
-  { name = "decisions", version = "0.8.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_json", "gleam_stdlib", "gleam_time", "json_blueprint"], otp_app = "decisions", source = "hex", outer_checksum = "D232AE3A4BE1D8A9273D4BF7E5A144CC8F7D2558F9FFAB7726FE4C3E036FACB5" },
-  { name = "decisions_fabric", version = "0.7.0", build_tools = ["gleam"], requirements = ["decisions", "fabric", "gleam_stdlib", "json_blueprint"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "f50ec53958cc29119aceb5ff5597a0fe280d00ff", path = "integrations/decisions_fabric" },
-  { name = "decisions_postgres", version = "0.9.1", build_tools = ["gleam"], requirements = ["decisions", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "grind", "json_blueprint", "pgo", "pog", "sinal"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "fd7e82d2750e1eef2dc5b2b8aef3d234583544b3", path = "integrations/decisions_postgres" },
+  { name = "decisions", version = "0.8.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_json", "gleam_stdlib", "gleam_time", "json_blueprint"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "599ad6ca567acdd191d721fdba828750086d0d6e" },
+  { name = "decisions_fabric", version = "0.7.0", build_tools = ["gleam"], requirements = ["decisions", "fabric", "gleam_stdlib", "json_blueprint"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "599ad6ca567acdd191d721fdba828750086d0d6e", path = "integrations/decisions_fabric" },
+  { name = "decisions_postgres", version = "0.9.1", build_tools = ["gleam"], requirements = ["decisions", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "grind", "json_blueprint", "pgo", "pog", "sinal"], source = "git", repo = "https://github.com/gleam-dream/decisions.git", commit = "599ad6ca567acdd191d721fdba828750086d0d6e", path = "integrations/decisions_postgres" },
   { name = "envoy", version = "1.2.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "envoy", source = "hex", outer_checksum = "9C6FBB6BFA02A52798BEEC5977A738CAD6E4A057F4B67FD0C8061AD2502C191A" },
   { name = "exception", version = "2.1.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "exception", source = "hex", outer_checksum = "6BDEA95248093599391C3B5DF1835C5C6A86C353C2F99CE539B450E3432FE117" },
-  { name = "fabric", version = "0.11.1", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "llm_wire", "sinal"], otp_app = "fabric", source = "hex", outer_checksum = "497EE4FEBAE2B1A3816E77FE15CE69ECE783957EE99D7B79227CC6887885ED94" },
-  { name = "fabric_postgres", version = "0.10.0", build_tools = ["gleam"], requirements = ["fabric", "gleam_erlang", "gleam_json", "gleam_stdlib", "gleam_time", "pgo", "pog"], source = "git", repo = "https://github.com/gleam-dream/fabric.git", commit = "942bcbcabab21b5c5937b46e0eeb84d42c81ed04", path = "integrations/fabric_postgres" },
+  { name = "fabric", version = "0.12.1", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "llm_wire", "sinal"], source = "git", repo = "https://github.com/gleam-dream/fabric.git", commit = "7864c8cb3958f5301d0864ad101b69f14a963a36" },
+  { name = "fabric_postgres", version = "0.11.0", build_tools = ["gleam"], requirements = ["fabric", "gleam_erlang", "gleam_json", "gleam_stdlib", "gleam_time", "pgo", "pog"], source = "git", repo = "https://github.com/gleam-dream/fabric.git", commit = "7864c8cb3958f5301d0864ad101b69f14a963a36", path = "integrations/fabric_postgres" },
   { name = "file_streams", version = "1.7.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "file_streams", source = "hex", outer_checksum = "62757932B5FAC14FC9D0EE69BC4694DC6EA9F0FE6E198F695711C4FCAC1F7A26" },
   { name = "filepath", version = "1.1.2", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "filepath", source = "hex", outer_checksum = "B06A9AF0BF10E51401D64B98E4B627F1D2E48C154967DA7AF4D0914780A6D40A" },
   { name = "gleam_crypto", version = "1.6.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleam_crypto", source = "hex", outer_checksum = "2DE9E4EF53CF6FEE049D4F765731F7178F7A11AEFAE00EEE63BF7536B354AD3F" },
@@ -30,37 +30,37 @@ packages = [
   { name = "glisten", version = "9.0.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_otp", "gleam_stdlib", "logging"], otp_app = "glisten", source = "hex", outer_checksum = "7795AA50830656F3A0316A6B26595F893C83272DA901B3405E31339CAA31A10B" },
   { name = "gose", version = "2.2.0", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib", "gleam_time", "kryptos", "splitter"], otp_app = "gose", source = "hex", outer_checksum = "D46667C0A6634A38F0C5D90B5F6BA9D68107F90EA0950EEBC95C2ADC41DDA118" },
   { name = "gramps", version = "6.0.1", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_erlang", "gleam_http", "gleam_stdlib"], otp_app = "gramps", source = "hex", outer_checksum = "D55636072DEE173F6586A5679D3C02EC7A0DE3F8646B78C351B72908FF223DF7" },
-  { name = "grind", version = "0.4.0", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "pgo", "pog", "sinal"], otp_app = "grind", source = "hex", outer_checksum = "8324C39E06239B1B7FF0CE0ABF0BD43A3CC25CD9D9BA7E6A027544900C758712" },
+  { name = "grind", version = "0.4.0", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "pgo", "pog", "sinal"], source = "git", repo = "https://github.com/gleam-dream/grind.git", commit = "17b9992916d37eb8d7424a42eab4f75daf858700" },
   { name = "gun", version = "2.6.0", build_tools = ["make", "rebar3"], requirements = ["cowlib"], otp_app = "gun", source = "hex", outer_checksum = "69BB957F4BD6C475B5714460FD65C26FC7EB85760AA64B74754DE36CE5CCED7D" },
-  { name = "hellhound", version = "0.5.2", build_tools = ["gleam"], requirements = ["exception", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "gose", "http_gun", "kryptos", "simplifile", "sinal", "telemetry"], otp_app = "hellhound", source = "hex", outer_checksum = "405574BAF77B7DECE2F70D22D17A65C83B35477D4851DE2B774A9A76C161B81C" },
+  { name = "hellhound", version = "0.5.2", build_tools = ["gleam"], requirements = ["exception", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "gose", "http_gun", "kryptos", "simplifile", "sinal", "telemetry"], source = "git", repo = "https://github.com/gleam-dream/hellhound.git", commit = "afff25680db3c19770cf0ff78d137d9439c6c0be" },
   { name = "hpack_erl", version = "0.3.0", build_tools = ["rebar3"], requirements = [], otp_app = "hpack", source = "hex", outer_checksum = "D6137D7079169D8C485C6962DFE261AF5B9EF60FBC557344511C1E65E3D95FB0" },
-  { name = "http_gun", version = "0.5.0", build_tools = ["gleam"], requirements = ["cowlib", "file_streams", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "gun", "simplifile", "sinal", "youid"], otp_app = "http_gun", source = "hex", outer_checksum = "B101497CC7B39442D9015E5BFC7CE868A201B8AB755316098058FB58EE76482D" },
-  { name = "json_blueprint", version = "4.0.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_json", "gleam_stdlib"], otp_app = "json_blueprint", source = "hex", outer_checksum = "CB41254CBF85EFC21EBED0A2FF4655C34D00DA71BC4089DA26CED6821E4BA31E" },
+  { name = "http_gun", version = "0.5.0", build_tools = ["gleam"], requirements = ["cowlib", "file_streams", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "gun", "simplifile", "sinal", "youid"], source = "git", repo = "https://github.com/gleam-dream/http_gun.git", commit = "3d98b844850394f462b08351de52bf7aafcf67ad" },
+  { name = "json_blueprint", version = "4.0.0", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib"], source = "git", repo = "https://github.com/gleam-dream/json_blueprint.git", commit = "035825bd3a617f63d156b054ac66aa4493f54126" },
   { name = "kryptos", version = "1.6.0", build_tools = ["gleam"], requirements = ["bigi", "gleam_stdlib", "gleam_time"], otp_app = "kryptos", source = "hex", outer_checksum = "5288D42D5413497C60EEF0D9E268ED77E2619B294DACC3BC7D71FB26E94626D8" },
-  { name = "llm_wire", version = "0.6.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "sinal"], otp_app = "llm_wire", source = "hex", outer_checksum = "7075644DAA8AB41242747E62A01FC69BF09FD107B7916579A10AEE4EBB90D56B" },
+  { name = "llm_wire", version = "0.7.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "sinal"], source = "git", repo = "https://github.com/gleam-dream/llm_wire.git", commit = "faeefe28b52157c89702c13780555e7176234b0e" },
   { name = "logging", version = "1.5.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "logging", source = "hex", outer_checksum = "BC5F18CE5DD9686100229FE5409BDC3DD5C46D5A7DF2F804AD2D8F0DD6C5060E" },
   { name = "mist", version = "6.0.3", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_http", "gleam_otp", "gleam_stdlib", "glisten", "gramps", "hpack_erl", "logging"], otp_app = "mist", source = "hex", outer_checksum = "1B07F321D5FA0CB162D81496F2DE96AEB6EF8980F4F38230A4CC3F849497E020" },
   { name = "opentelemetry_api", version = "1.5.1", build_tools = ["rebar3", "mix"], requirements = [], otp_app = "opentelemetry_api", source = "hex", outer_checksum = "C9C5777BB00998927A5D8FAFAE7CD7825439B86880A5D1B8716E686BBC0F9043" },
   { name = "pg_types", version = "0.6.0", build_tools = ["rebar3"], requirements = [], otp_app = "pg_types", source = "hex", outer_checksum = "9949A4849DD13408FA249AB7B745E0D2DFDB9532AEE2B9722326E33CD082A778" },
   { name = "pgo", version = "0.20.0", build_tools = ["rebar3"], requirements = ["backoff", "opentelemetry_api", "pg_types"], otp_app = "pgo", source = "hex", outer_checksum = "2F11E6649CEB38E569EF56B16BE1D04874AE5B11A02867080A2817CE423C683B" },
   { name = "pog", version = "4.1.0", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "pgo"], otp_app = "pog", source = "hex", outer_checksum = "E4AFBA39A5FAA2E77291836C9683ADE882E65A06AB28CA7D61AE7A3AD61EBBD5" },
-  { name = "relay", version = "0.5.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "mist", "sinal"], otp_app = "relay", source = "hex", outer_checksum = "7F3CA9A021009484B14A72713859B97662F83751880CC0C37F4C6A418140EBEE" },
-  { name = "saga", version = "0.3.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "sinal"], otp_app = "saga", source = "hex", outer_checksum = "9ED0349DD25ADF05BB50B16D34EB39CF24CA530902F15B8405ABC810425BDD69" },
-  { name = "saga_postgres", version = "0.2.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_stdlib", "gleam_time", "pgo", "pog", "saga", "sinal"], source = "git", repo = "https://github.com/gleam-dream/saga.git", commit = "2adf61b4ce1561f24401663b337d9f4ddc551680", path = "integrations/saga_postgres" },
+  { name = "relay", version = "0.5.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "http_gun", "json_blueprint", "mist", "sinal"], source = "git", repo = "https://github.com/gleam-dream/relay.git", commit = "57ffcadc45bcd9a11db0084f4ba4ba1f176f4131" },
+  { name = "saga", version = "0.3.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_time", "sinal"], source = "git", repo = "https://github.com/gleam-dream/saga.git", commit = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01" },
+  { name = "saga_postgres", version = "0.2.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_stdlib", "gleam_time", "pgo", "pog", "saga", "sinal"], source = "git", repo = "https://github.com/gleam-dream/saga.git", commit = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01", path = "integrations/saga_postgres" },
   { name = "simplifile", version = "2.7.0", build_tools = ["gleam"], requirements = ["filepath", "gleam_stdlib"], otp_app = "simplifile", source = "hex", outer_checksum = "A2727627B063E87351934C7F7F008F2D1FDB16F6DE0B8C79F9E46459CFC9C164" },
-  { name = "sinal", version = "0.3.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_otp", "gleam_stdlib", "telemetry"], otp_app = "sinal", source = "hex", outer_checksum = "ABC2FDE5106442BF55CD2939025BA63F187A667276CA43475B8F33A3299DFD05" },
+  { name = "sinal", version = "0.3.1", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_otp", "gleam_stdlib", "telemetry"], source = "git", repo = "https://github.com/gleam-dream/sinal.git", commit = "8a965375b642415de6e5801735b44f6fbbe22ae5" },
   { name = "splitter", version = "1.3.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "splitter", source = "hex", outer_checksum = "8F1485306E0D59168A39E12ED8844F9F616EC59C3C63AFCFDAE04DBD68690CBC" },
   { name = "telemetry", version = "1.4.3", build_tools = ["rebar3"], requirements = [], otp_app = "telemetry", source = "hex", outer_checksum = "17A63581CF2E832A238287F5FE6811E8CA1F333249F1376AD653164A3C4770D4" },
   { name = "youid", version = "1.6.1", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "gleam_time"], otp_app = "youid", source = "hex", outer_checksum = "B7C1F06FF2D06300077DBBF50ECE8FF12FFEB2FF70E2D6279330B00679163BD7" },
 ]
 
 [requirements]
-decisions = { version = ">= 0.8.0 and < 0.9.0" }
-decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_fabric-v0.7.0", path = "integrations/decisions_fabric" }
-decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "decisions_postgres-v0.9.1", path = "integrations/decisions_postgres" }
+decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e" }
+decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e", path = "integrations/decisions_fabric" }
+decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "599ad6ca567acdd191d721fdba828750086d0d6e", path = "integrations/decisions_postgres" }
 envoy = { version = ">= 1.0.0 and < 2.0.0" }
-fabric = { version = ">= 0.11.0 and < 0.12.0" }
-fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_postgres-v0.10.0", path = "integrations/fabric_postgres" }
+fabric = { git = "https://github.com/gleam-dream/fabric.git", ref = "7864c8cb3958f5301d0864ad101b69f14a963a36" }
+fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "7864c8cb3958f5301d0864ad101b69f14a963a36", path = "integrations/fabric_postgres" }
 gleam_erlang = { version = ">= 1.3.0 and < 2.0.0" }
 gleam_http = { version = ">= 4.4.0 and < 5.0.0" }
 gleam_json = { version = ">= 3.1.0 and < 4.0.0" }
@@ -68,13 +68,15 @@ gleam_otp = { version = ">= 1.3.0 and < 2.0.0" }
 gleam_stdlib = { version = ">= 0.70.0 and < 2.0.0" }
 gleam_time = { version = ">= 1.11.0 and < 2.0.0" }
 gleeunit = { version = ">= 1.0.0 and < 2.0.0" }
-grind = { version = ">= 0.3.0 and < 0.5.0" }
-hellhound = { version = ">= 0.5.0 and < 0.6.0" }
-json_blueprint = { version = ">= 4.0.0 and < 5.0.0" }
+grind = { git = "https://github.com/gleam-dream/grind.git", ref = "17b9992916d37eb8d7424a42eab4f75daf858700" }
+hellhound = { git = "https://github.com/gleam-dream/hellhound.git", ref = "afff25680db3c19770cf0ff78d137d9439c6c0be" }
+http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
+json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "035825bd3a617f63d156b054ac66aa4493f54126" }
+llm_wire = { git = "https://github.com/gleam-dream/llm_wire.git", ref = "faeefe28b52157c89702c13780555e7176234b0e" }
 mist = { version = ">= 6.0.2 and < 7.0.0" }
 pgo = { version = ">= 0.20.0 and < 0.21.0" }
 pog = { version = ">= 4.1.0 and < 4.2.0" }
-relay = { version = ">= 0.5.0 and < 0.6.0" }
-saga = { version = ">= 0.3.0 and < 0.4.0" }
-saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.1", path = "integrations/saga_postgres" }
-sinal = { version = ">= 0.3.0 and < 0.4.0" }
+relay = { git = "https://github.com/gleam-dream/relay.git", ref = "57ffcadc45bcd9a11db0084f4ba4ba1f176f4131" }
+saga = { git = "https://github.com/gleam-dream/saga.git", ref = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01" }
+saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01", path = "integrations/saga_postgres" }
+sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }

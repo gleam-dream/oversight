@@ -129,7 +129,7 @@ pub type App {
     /// What the start-up `sweep` admitted.
     swept: decisions_postgres.Swept,
     env: jobs.Env,
-    register: Worker(trigger.Submitted, String, String),
+    register: Worker(trigger.TriggerJob, String, String),
     http: http_gun.Client,
     collector: telemetry.Collector,
     server: Owner,
