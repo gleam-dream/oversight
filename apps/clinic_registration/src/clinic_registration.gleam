@@ -377,7 +377,7 @@ fn await_loop(
   tries: Int,
 ) -> Result(occurrence.Occurrence(domain.Registration), String) {
   case
-    decisions_postgres.refusing(clinic.pool, decisions.read(
+    decisions_postgres.transaction(clinic.pool, decisions.read(
       clinic.desk,
       _,
       occurrence: key,

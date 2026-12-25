@@ -17,6 +17,7 @@ import decisions/ending.{DeadlinePassed, Superseded}
 import decisions/fact
 import decisions/key
 import decisions/occurrence
+import decisions/page
 import decisions/policy.{AnyoneHolding, Ask, Never, Proceed, When}
 import decisions/vocabulary.{Flag, ModelCall, Performed}
 import decisions_postgres
@@ -317,7 +318,7 @@ pub fn an_escalation_pending_across_a_restart_is_delivered_test() {
       second.app.records,
       second.app.pool,
       [decisions.waker(second.app.desk)],
-      limit: 10,
+      limit: page.size(10),
     )
   assert delivered == 1
   assert support.eventually(15_000, fn() {
@@ -422,7 +423,7 @@ pub fn a_verdict_after_the_validity_passed_is_refused_test() {
 
   // The validity wake-up, delivered now, expires it.
   let assert Ok(decisions.Woken(expired)) =
-    decisions_postgres.refusing(later.app.pool, decisions.wake(
+    decisions_postgres.transaction(later.app.pool, decisions.wake(
       later.app.desk,
       _,
       occurrence: waiting.id,

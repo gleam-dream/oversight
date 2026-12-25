@@ -11,6 +11,7 @@ import clinic_registration/scripted.{type Services}
 import clinic_registration/store
 import decisions
 import decisions/occurrence.{type Occurrence}
+import decisions/page
 import decisions/vocabulary.{type Validator}
 import decisions_postgres
 import decisions_postgres/queue
@@ -216,7 +217,7 @@ pub fn read(
   env: Env,
   message_id: String,
 ) -> Result(Occurrence(Registration), decisions.Refusal) {
-  decisions_postgres.refusing(env.app.pool, decisions.read(
+  decisions_postgres.transaction(env.app.pool, decisions.read(
     env.app.desk,
     _,
     occurrence: domain.key(message_id),
@@ -451,7 +452,7 @@ pub fn registrations(env: Env) -> Int {
     queue.occurrences_of(
       env.app.pool,
       point: domain.point_name,
-      limit: 1000,
+      limit: page.size(1000),
       after: None,
     )
   list.length(page)
@@ -477,7 +478,7 @@ pub fn later(env: Env, minutes: Int) -> #(Env, Int) {
       later.app.records,
       later.app.pool,
       [decisions.waker(later.app.desk)],
-      limit: 50,
+      limit: page.size(50),
     )
   #(later, delivered)
 }
