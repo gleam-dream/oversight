@@ -93,6 +93,12 @@ fn encode_message(message: message.Message) -> json.Json {
         #("call_id", json.string(id)),
         #("content", json.string(content)),
       ])
+    message.ToolResultParts(call_id:, ..) ->
+      json.object([
+        #("role", json.string("tool")),
+        #("call_id", json.string(call_id)),
+        #("content", json.string("[content]")),
+      ])
   }
 }
 

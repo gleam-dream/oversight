@@ -11,11 +11,11 @@ gleam_otp = ">= 1.0.0 and < 2.0.0"
 gleam_http = ">= 4.4.0 and < 5.0.0"
 glisten = ">= 9.0.0 and < 10.0.0"
 json_blueprint = ">= 4.0.0 and < 5.0.0"
-relay = ">= 0.5.0 and < 0.6.0"
-llm_wire = ">= 0.6.0 and < 0.7.0"
-http_gun = ">= 0.4.0 and < 0.6.0"
+relay = { git = "https://github.com/gleam-dream/relay.git", ref = "9b086f240486d2c16f420dc6cf18f5d8b0fbd7e5" }
+llm_wire = { git = "https://github.com/gleam-dream/llm_wire.git", ref = "7ea46d326dc6c95b8384dcdbeab3fcbe4871ba72" }
+http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
 gleam_time = ">= 1.0.0 and < 2.0.0"
-sinal = ">= 0.3.0 and < 0.4.0"
+sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"
