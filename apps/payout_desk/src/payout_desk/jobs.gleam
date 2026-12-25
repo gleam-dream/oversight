@@ -59,6 +59,7 @@ import gleam/time/duration
 import gleam/time/timestamp
 import grind
 import grind/abandoned
+import grind/ended
 import grind/job
 import grind/worker.{type Worker}
 import payout_desk/agent.{type Session, Session} as payout_agent
@@ -122,15 +123,10 @@ fn define(
   id: String,
   handler: Handler,
 ) -> Worker(String, String, String) {
-  defined(id, fn(job, input) { handler(deps, worker.connection(job), input) })
-}
-
-fn defined(
-  id: String,
-  handle: fn(worker.Context, String) -> worker.Response(String, String),
-) -> Worker(String, String, String) {
   let text = worker.codec(worker.infallible(json.string), decode.string)
-  worker.responding(id, input: text, output: text, handle:)
+  worker.responding(id, input: text, output: text, handle: fn(job, input) {
+    handler(deps, worker.connection(job), input)
+  })
   |> worker.with_error_codec(text)
   |> worker.with_queue(queue)
   |> worker.with_max_attempts(20)
@@ -141,14 +137,15 @@ fn defined(
   |> worker.with_abandonment(worker.ReplayAfterLeaseExpiry(max_replays: 5))
 }
 
-/// The `payout.agent` job. Its key ends with it: a delivery that ends the
-/// job for good abandons the request's key (`decisions.abandon`), with the
-/// reason, so the expectation ends now and the settlement follower tells
-/// the seller, instead of the key waiting for its deadline. A job ends for
-/// good on its last counted attempt, when a delivery discards it (a refusal
-/// no delivery changes, or a request that is not there), and when its
-/// lease expiries use its replays up: Grind settles it, and the abandon
-/// commits in Grind's own transaction.
+/// The `payout.agent` job. Its key ends with it: when Grind ends the job
+/// without success, the job's ending abandons the request's key
+/// (`decisions.abandon`) in the same transaction, with the reason, so the
+/// expectation ends now and the settlement follower tells the seller, instead
+/// of the key waiting for its deadline. That is the job's last counted
+/// attempt, a delivery that discards it (a refusal no delivery changes, or a
+/// request that is not there), and lease expiries that use its replays up.
+/// Grind runs no ending for a job cancelled before it ran or ended by an
+/// operator, so that key lapses at its deadline.
 ///
 /// Only a failed try with tries left delivers the job again uncounted (a
 /// snooze), and the last try's failure ends the key instead, so the job
@@ -162,25 +159,21 @@ fn defined(
 /// admitted: a slow run may spend one attempt in each try, and trouble
 /// still has twenty, about a quarter of an hour.
 pub fn agent_worker(deps: Deps) -> Worker(String, String, String) {
-  defined("payout.agent", fn(job, request_id) {
-    propose(deps, worker.connection(job), request_id)
-    |> ending_the_key(deps, job, request_id, _)
-  })
+  define(deps, "payout.agent", propose)
   |> worker.with_max_snoozes(max_tries)
   |> worker.with_max_attempts(tries.count(deps.tries) + outage_attempts)
   |> worker.with_retry_policy(fn(_, attempt) {
     worker.RetryAfter(backoff(attempt))
   })
-  |> decisions_postgres.with_settlement(fn(tx, job) {
-    let reason =
+  |> worker.with_settlement(fn(_, job) {
+    Ok(worker.ConfirmFailure(
       "abandoned after "
       <> int.to_string(abandoned.replays(job))
-      <> " replays: each delivery died with its node or outlived its lease"
-    case abandon(deps, tx, abandoned.input(job), reason) {
-      Error(decisions.StoreFailed(_) as refusal) ->
-        Error(decisions.describe(refusal))
-      _ -> Ok(worker.ConfirmFailure(reason))
-    }
+      <> " replays: each delivery died with its node or outlived its lease",
+    ))
+  })
+  |> decisions_postgres.with_ending(fn(tx, job) {
+    abandon(deps, tx, ended.input(job), why_ended(ended.cause(job)))
   })
 }
 
@@ -205,71 +198,44 @@ fn power_of_two(n: Int) -> Int {
   }
 }
 
-/// The agent job's answer, with the request's key abandoned first when the
-/// answer ends the job for good.
-fn ending_the_key(
-  deps: Deps,
-  job: worker.Context,
-  request_id: String,
-  response: worker.Response(String, String),
-) -> worker.Response(String, String) {
-  case response {
-    worker.Failed(reason) ->
-      case worker.attempt(job) >= worker.max_attempts(job) {
-        True -> worker.Failed(ended(deps, request_id, reason))
-        False -> response
-      }
-    worker.Discarded(reason) ->
-      worker.Discarded(ended(deps, request_id, reason))
-    worker.Cancelled(reason) ->
-      worker.Cancelled(ended(deps, request_id, reason))
-    worker.Succeeded(_) | worker.Snoozed(..) | worker.Uncertain(_) -> response
-  }
-}
-
-/// Abandon the request's key in a transaction of its own, and give the
-/// job's reason. Grind offers no transaction of its own for a job that
-/// fails or is discarded, so an abandon the desk refuses cannot roll the
-/// job's end back: it is added to the reason and announced
-/// (`events.NotAbandoned`), and a key still open lapses at its deadline.
-fn ended(deps: Deps, request_id: String, reason: String) -> String {
-  case
-    decisions_postgres.transaction(deps.pool, abandon(
-      deps,
-      _,
-      request_id,
-      reason,
-    ))
-  {
-    // A key never expected has nothing to end.
-    Ok(Nil) | Error(decisions.NotExpected) -> reason
-    Error(refusal) -> {
-      let reason =
-        reason <> "; the key was not abandoned: " <> decisions.describe(refusal)
-      events.announce(request_id, events.NotAbandoned, reason)
-      reason
-    }
-  }
-}
-
 /// Abandon the request's key, in `tx`, with why its agent job ended. A
-/// request id that names no key has no record to abandon.
+/// refusal keeps the job from ending, and Grind tries the ending again.
 fn abandon(
   deps: Deps,
   tx: decisions_postgres.Tx,
   request_id: String,
   reason: String,
-) -> Result(Nil, decisions.Refusal) {
+) -> Result(Nil, String) {
   case request_key(request_id) {
+    // A request id that names no key has no record to abandon.
     Error(_) -> Ok(Nil)
     Ok(key) ->
-      decisions.abandon(
-        payouts(deps),
-        tx,
-        key:,
-        reason: "the agent job ended: " <> reason,
-      )
-      |> result.replace(Nil)
+      case
+        decisions.abandon(
+          payouts(deps),
+          tx,
+          key:,
+          reason: "the agent job ended: " <> reason,
+        )
+      {
+        // A key never expected, or another point's, has nothing to end.
+        Ok(_) | Error(decisions.NotExpected) | Error(decisions.KeyTaken(_)) ->
+          Ok(Nil)
+        Error(refusal) -> Error(decisions.describe(refusal))
+      }
+  }
+}
+
+fn why_ended(cause: ended.Cause(String)) -> String {
+  case cause {
+    ended.BudgetExhausted(reason)
+    | ended.RetryDeclined(reason)
+    | ended.SettledAsFailed(error: reason, ..)
+    | ended.SnoozeLimitReached(reason:, ..)
+    | ended.ResultRefused(reason:)
+    | ended.Discarded(reason:)
+    | ended.Cancelled(by: ended.ByHandler(reason:)) -> reason
+    ended.Cancelled(by: ended.ByCaller) -> "it was cancelled"
   }
 }
 

@@ -11,13 +11,12 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/duration
+import grind
 import grind/admin
 import grind/job
-import grind/testing
-import grind/worker
 import payout_desk/app.{type App}
 import payout_desk/db
 import payout_desk/domain
@@ -291,6 +290,24 @@ pub fn evidence_not_read_back_keeps_the_agent_job_test() {
   assert evidence_rows(running.db) == 3
 }
 
+/// Run an agent job for `request`, for at most five seconds.
+fn agent_job(
+  running: App,
+  request: domain.Request,
+  attempts attempts: Int,
+) -> grind.Outcome(String, String) {
+  let assert Ok(grind.Inserted(handle)) =
+    grind.submit(
+      running.jobs,
+      job.new(jobs.agent_worker(running.deps), request.id)
+        |> job.with_queue(jobs.queue)
+        |> job.with_max_attempts(attempts),
+    )
+  let assert Ok(outcome) =
+    grind.await(running.jobs, handle, within: duration.seconds(5))
+  outcome
+}
+
 /// Expect a payout for `request` with no agent job, so only the deliveries
 /// a test makes run.
 fn expected_without_job(running: App, request: domain.Request) -> Nil {
@@ -310,8 +327,8 @@ fn expected_without_job(running: App, request: domain.Request) -> Nil {
 }
 
 /// A request's agent job spends its last counted attempt while the store
-/// refuses to record its run's failure. The delivery abandons the
-/// request's key, with why the job ended, and the job fails for good; the
+/// refuses to record its run's failure. The job's ending abandons the
+/// request's key with why the job ended, in one transaction; the
 /// key does not wait for its deadline, and the seller is told at once that
 /// no payout could be proposed. None of the request's tries was spent.
 pub fn a_request_whose_job_ends_for_good_is_abandoned_test() {
@@ -336,12 +353,8 @@ pub fn a_request_whose_job_ends_for_good_is_abandoned_test() {
   let assert Ok(db.Recorded) = db.put_request(running.db, request, world.fiona)
   expected_without_job(running, request)
 
-  let last =
-    testing.context(job_id: 1, attempt: 20)
-    |> testing.with_max_attempts(20)
-    |> testing.with_connection(running.db)
-  let assert Ok(worker.Failed(reason)) =
-    testing.perform_with(jobs.agent_worker(running.deps), last, request.id)
+  let assert grind.Failed(grind.Business(reason), ..) =
+    agent_job(running, request, attempts: 1)
   assert string.starts_with(reason, "the failed try was not recorded")
   restore()
 
@@ -369,13 +382,7 @@ pub fn a_discarded_agent_job_abandons_its_key_test() {
   let request = world.request("r-u7", "O-7007")
   expected_without_job(running, request)
 
-  let assert Ok(worker.Discarded(_)) =
-    testing.perform_with(
-      jobs.agent_worker(running.deps),
-      testing.context(job_id: 1, attempt: 1)
-        |> testing.with_connection(running.db),
-      request.id,
-    )
+  let assert grind.Discarded(_) = agent_job(running, request, attempts: 20)
   let assert Ok(decisions.NotBegun(pending)) =
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
       app.payout_desk(running),
@@ -384,4 +391,24 @@ pub fn a_discarded_agent_job_abandons_its_key_test() {
     ))
   let assert Some(ending.Abandoned(why)) = pending.ended
   assert string.contains(why, "the agent job ended: not found")
+}
+
+/// The agent job ends with its key or not at all: while the store refuses
+/// the abandon, the job is not over and the key is still open.
+pub fn an_agent_job_does_not_end_without_its_key_test() {
+  use running <- support.with_app("job_not_ended", fn(s) { s })
+  let request = world.request("r-u8", "O-7008")
+  expected_without_job(running, request)
+  let restore = refuse_insert(running.db, "decisions_entries", "true")
+
+  let assert grind.Pending(job.Executing) =
+    agent_job(running, request, attempts: 20)
+  restore()
+  let assert Ok(decisions.NotBegun(pending)) =
+    decisions_postgres.transaction(running.deps.pool, decisions.read_record(
+      app.payout_desk(running),
+      _,
+      key: support.payout_key(request.id),
+    ))
+  assert pending.ended == None
 }
