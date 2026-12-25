@@ -226,6 +226,14 @@ fn sources() -> List(collector.Source(Line)) {
           <> m.worker_id
           <> "@"
           <> m.worker_version
+          <> " queue="
+          <> m.queue
+          <> " codecs="
+          <> m.input_version
+          <> "/"
+          <> m.output_version
+          <> "/"
+          <> option.unwrap(m.error_version, "none")
           <> " count="
           <> int.to_string(d.count)
           <> " oldest_ms="

@@ -355,6 +355,8 @@ fn reported(svc: service.Service, tries: Int) -> Bool {
     list.any(telemetry.lines(svc.collector), fn(line) {
       line.name == "grind.diag.unrunnable_jobs"
       && string.starts_with(line.detail, "Unclaimed webhooks.deliver")
+      && string.contains(line.detail, " queue=" <> svc.queue <> " codecs=")
+      && string.contains(line.detail, "/next count=")
     })
   case found, tries {
     True, _ -> True

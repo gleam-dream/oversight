@@ -403,12 +403,12 @@ pub fn an_agent_job_does_not_end_without_its_key_test() {
 
   let assert grind.Pending(job.Executing) =
     agent_job(running, request, attempts: 20)
-  restore()
   let assert Ok(decisions.NotBegun(pending)) =
     decisions_postgres.transaction(running.deps.pool, decisions.read_record(
       app.payout_desk(running),
       _,
       key: support.payout_key(request.id),
     ))
+  restore()
   assert pending.ended == None
 }

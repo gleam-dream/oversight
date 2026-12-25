@@ -73,6 +73,12 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v31
       - run: nix develop --no-update-lock-file --command bash scripts/test-experiments.sh
+      - name: Generated modules
+        working-directory: apps/extractor
+        run: >-
+          nix develop --no-update-lock-file ../.. --command
+          sh ../../scripts/check-generated.sh generate_codecs
+          src/extractor/generated/document_job_codec.gleam
 
   ci:
     name: CI
