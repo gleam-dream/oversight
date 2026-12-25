@@ -509,7 +509,7 @@ fn results(request: Request) -> dict.Dict(String, String) {
     })
   list.fold(request.messages, dict.new(), fn(found, message) {
     case message {
-      fabric_model.ToolResultMessage(call_id:, content:) ->
+      fabric_model.ToolResultMessage(call_id:, content:, ..) ->
         case list.key_find(names, call_id) {
           Ok(name) -> dict.insert(found, name, content)
           Error(Nil) -> found

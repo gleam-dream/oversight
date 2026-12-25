@@ -5,6 +5,7 @@
 //// exporting and replaying, and a card flags an input of either that
 //// changed.
 
+import decisions
 import decisions/learning
 import decisions/vocabulary.{type Ref, Approve}
 import gleam/list
@@ -103,8 +104,10 @@ pub fn a_record_from_before_reads_beside_a_new_one_test() {
   // Both are decided, exported from the record alone, and replayed: the
   // candidate reads the order, the dispute and the history each record
   // holds, by whichever argument it holds them.
-  let assert Ok(_) = support.decide(running, before, "bia", Approve)
-  let assert Ok(_) = support.decide(running, since, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, before, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, since, "bia", Approve)
   let assert Ok(records) =
     review.records(running.deps.pool, app.payout_desk(running))
   let known = review.begun(records)

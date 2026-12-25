@@ -82,7 +82,7 @@ pub fn records(
       decisions.read_record(desk, tx, key:)
     })
   })
-  |> result.map_error(decisions_postgres.describe)
+  |> result.map_error(decisions.describe)
 }
 
 /// The payouts the agent proposed, among `records`.

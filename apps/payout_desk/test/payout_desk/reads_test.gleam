@@ -683,7 +683,7 @@ pub fn a_run_whose_reads_are_envelopes_is_a_failed_attempt_and_a_fresh_run_files
       within: duration.seconds(10),
     )
   // Its dispute read is an envelope around the dispute.
-  let assert Ok(run.Succeeded(content: enveloped_dispute)) =
+  let assert Ok(run.Succeeded(content: enveloped_dispute, ..)) =
     list.find_map(snapshot.actions, fn(a) {
       case a.call.name == domain.read_dispute {
         True -> Ok(a.state)

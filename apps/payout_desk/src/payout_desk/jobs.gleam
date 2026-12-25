@@ -234,7 +234,12 @@ fn ending_the_key(
 /// (`events.NotAbandoned`), and a key still open lapses at its deadline.
 fn ended(deps: Deps, request_id: String, reason: String) -> String {
   case
-    decisions_postgres.refusing(deps.pool, abandon(deps, _, request_id, reason))
+    decisions_postgres.transaction(deps.pool, abandon(
+      deps,
+      _,
+      request_id,
+      reason,
+    ))
   {
     // A key never expected has nothing to end.
     Ok(Nil) | Error(decisions.NotExpected) -> reason
@@ -430,27 +435,21 @@ pub fn request(
     request_key(request.id)
     |> result.map_error(fn(error) { IdNotAKey(key.describe(error)) }),
   )
-  decisions_postgres.transaction_with(deps.pool, fn(tx) {
-    let conn = decisions_postgres.connection(tx)
-    // A taken id is compared first: a request reusing it is another
-    // request, whatever order it names, and the same request sent again
-    // was taken with its expectation and its job, which stay as they are.
-    use taken <- result.try(
-      taken_as(conn, request, requested_by)
-      |> result.map_error(decisions_postgres.Own),
-    )
-    case taken {
-      True -> Ok(Nil)
-      False -> take(deps, tx, key, request, requested_by)
-    }
-  })
-  |> result.map_error(fn(failure) {
-    case failure {
-      decisions_postgres.LibraryFailed(failure) ->
-        Unsure(decisions_postgres.describe(failure))
-      decisions_postgres.OwnFailed(refusal) -> refusal
-    }
-  })
+  decisions_postgres.transaction_with(
+    deps.pool,
+    lift: fn(error) { Unsure(decisions.describe(decisions.StoreFailed(error))) },
+    body: fn(tx) {
+      let conn = decisions_postgres.connection(tx)
+      // A taken id is compared first: a request reusing it is another
+      // request, whatever order it names, and the same request sent again
+      // was taken with its expectation and its job, which stay as they are.
+      use taken <- result.try(taken_as(conn, request, requested_by))
+      case taken {
+        True -> Ok(Nil)
+        False -> take(deps, tx, key, request, requested_by)
+      }
+    },
+  )
 }
 
 /// Whether the request's id is taken by this same request (the same
@@ -480,14 +479,12 @@ fn take(
   key: Key,
   request: domain.Request,
   requested_by: String,
-) -> Result(Nil, decisions_postgres.BodyFailure(NotRequested)) {
+) -> Result(Nil, NotRequested) {
   let conn = decisions_postgres.connection(tx)
-  use Nil <- result.try(
-    own_order(conn, request) |> result.map_error(decisions_postgres.Own),
-  )
+  use Nil <- result.try(own_order(conn, request))
   use stored <- result.try(
     db.put_request(conn, request, requested_by)
-    |> result.map_error(fn(e) { decisions_postgres.Own(Unsure(db.describe(e))) }),
+    |> result.map_error(fn(e) { Unsure(db.describe(e)) }),
   )
   case stored {
     db.Recorded -> {
@@ -506,19 +503,16 @@ fn take(
       |> result.replace(Nil)
       |> result.map_error(fn(error) {
         case error {
-          decisions.AdmitRefused(refusal) -> decisions_postgres.Desk(refusal)
-          decisions.EnqueueFailed(detail) ->
-            decisions_postgres.Own(Unsure(detail))
+          decisions.AdmitRefused(refusal) -> Unsure(decisions.describe(refusal))
+          decisions.EnqueueFailed(detail) -> Unsure(detail)
         }
       })
     }
     db.AlreadyTaken(request: stored, requested_by: by)
       if stored == request && by == requested_by
     -> Ok(Nil)
-    db.AlreadyTaken(..) ->
-      Error(decisions_postgres.Own(IdOfAnotherRequest(id: request.id)))
-    db.OrderHeld ->
-      Error(decisions_postgres.Own(OrderAlreadyRequested(order: request.order)))
+    db.AlreadyTaken(..) -> Error(IdOfAnotherRequest(id: request.id))
+    db.OrderHeld -> Error(OrderAlreadyRequested(order: request.order))
   }
 }
 
@@ -579,7 +573,7 @@ pub fn propose(
             Error(error) ->
               worker.Failed(
                 "the request's record was not read: "
-                <> decisions_postgres.describe(error),
+                <> decisions.describe(error),
               )
           }
       }
@@ -694,16 +688,18 @@ fn failed(
     Ok(standing) -> stood(standing)
     Error(error) ->
       worker.Failed(
-        "the failed try was not recorded: "
-        <> decisions_postgres.describe(error),
+        "the failed try was not recorded: " <> decisions.describe(error),
       )
   }
 }
 
-/// Why the admitting transaction rolled back, apart from the desk's own
-/// refusals. Each is the store failing, so the attempt counts and the job
-/// tries again after `backoff`.
+/// Why the admitting transaction rolled back.
 type NotAdmitted {
+  /// The desk refused, or the decision store failed: `decisions.disposition`
+  /// says what the job does.
+  NotAdmittedByDesk(refusal: decisions.Refusal)
+  // The rest are the application's store failing, so the attempt counts and
+  // the job tries again after `backoff`.
   /// The evidence store did not keep a read's content.
   EvidenceNotKept(read: vocabulary.Ref, reason: String)
   /// The evidence store did not give back a read's content it had kept.
@@ -714,6 +710,7 @@ type NotAdmitted {
 
 fn describe_not_admitted(error: NotAdmitted) -> String {
   case error {
+    NotAdmittedByDesk(refusal:) -> decisions.describe(refusal)
     EvidenceNotKept(read:, reason:) ->
       "the evidence of "
       <> read.kind
@@ -780,50 +777,52 @@ fn admit(
         _ -> None
       }
       let admitted =
-        decisions_postgres.transaction_with(deps.pool, fn(tx) {
-          let conn = decisions_postgres.connection(tx)
-          use outcome <- result.try(
-            decisions_fabric.outcome(
-              received,
-              output: payout_agent.proposed(request, _),
-              by: call.by,
-              signals: domain.signals(_, request, asked),
-              proposing: fn(recommendation) {
-                decisions.proposal(context:, recommending: recommendation)
-                |> decisions.asked_by(requested_by)
-                |> decisions.hanging_from(
-                  FromRun(run.id_to_string(call.action.run)),
-                )
-              },
-              keeping: db.evidence(),
-              in: conn,
+        decisions_postgres.transaction_with(
+          deps.pool,
+          lift: fn(error) { NotAdmittedByDesk(decisions.StoreFailed(error)) },
+          body: fn(tx) {
+            let conn = decisions_postgres.connection(tx)
+            use outcome <- result.try(
+              decisions_fabric.outcome(
+                received,
+                output: payout_agent.proposed(request, _),
+                by: call.by,
+                signals: domain.signals(_, request, asked),
+                proposing: fn(recommendation) {
+                  decisions.proposal(context:, recommending: recommendation)
+                  |> decisions.asked_by(requested_by)
+                  |> decisions.hanging_from(
+                    FromRun(run.id_to_string(call.action.run)),
+                  )
+                },
+                keeping: db.evidence(),
+                in: conn,
+              )
+              |> result.map_error(not_kept),
             )
-            |> result.map_error(not_kept),
-          )
-          use outcome <- result.try(case outcome {
-            decisions.Recommend(_) -> {
-              use found <- result.map(unreadable(received, call.by, conn))
-              case found {
-                Some(failure) -> decisions.Failed(failure)
-                None -> outcome
+            use outcome <- result.try(case outcome {
+              decisions.Recommend(_) -> {
+                use found <- result.map(unreadable(received, call.by, conn))
+                case found {
+                  Some(failure) -> decisions.Failed(failure)
+                  None -> outcome
+                }
               }
+              _ -> Ok(outcome)
+            })
+            use standing <- result.try(
+              decisions.settle(payouts(deps), tx, attempt:, with: outcome)
+              |> result.map_error(NotAdmittedByDesk),
+            )
+            case standing {
+              decisions.Recommended(known) ->
+                db.admitted(conn, request.id, decisions.key_to_string(known.id))
+                |> result.replace(#(standing, outcome))
+                |> result.map_error(RowNotWritten)
+              _ -> Ok(#(standing, outcome))
             }
-            _ -> Ok(outcome)
-          })
-          use standing <- result.try(
-            decisions.settle(payouts(deps), tx, attempt:, with: outcome)
-            |> decisions_postgres.desk,
-          )
-          case standing {
-            decisions.Recommended(known) ->
-              db.admitted(conn, request.id, decisions.key_to_string(known.id))
-              |> result.replace(#(standing, outcome))
-              |> result.map_error(fn(error) {
-                decisions_postgres.Own(RowNotWritten(error))
-              })
-            _ -> Ok(#(standing, outcome))
-          }
-        })
+          },
+        )
       case admitted {
         Ok(#(decisions.Recommended(known), _)) -> {
           events.announce(
@@ -849,32 +848,22 @@ fn admit(
         Ok(#(standing, _)) -> stood(standing)
         // A refusal no delivery changes ends the job, and with it the
         // request's key (`agent_worker`).
-        Error(decisions_postgres.LibraryFailed(decisions_postgres.Refused(
-          refusal,
-        ))) ->
+        Error(NotAdmittedByDesk(refusal)) ->
           case decisions.disposition(refusal) {
-            decisions.Transient | decisions.Retry ->
+            decisions.Redeliver | decisions.Backoff ->
               worker.Failed(decisions.describe(refusal))
-            decisions.Poisoned | decisions.Final ->
+            decisions.SetAside | decisions.Drop ->
               worker.Discarded(decisions.describe(refusal))
           }
         // The store failed: a counted attempt.
-        Error(decisions_postgres.LibraryFailed(failure)) ->
-          worker.Failed(decisions_postgres.describe(failure))
-        Error(decisions_postgres.OwnFailed(error)) ->
-          worker.Failed(describe_not_admitted(error))
+        Error(error) -> worker.Failed(describe_not_admitted(error))
       }
     }
   }
 }
 
-fn not_kept(
-  failed: decisions_fabric.EvidenceFailed,
-) -> decisions_postgres.BodyFailure(NotAdmitted) {
-  decisions_postgres.Own(EvidenceNotKept(
-    read: failed.read,
-    reason: failed.reason,
-  ))
+fn not_kept(failed: decisions_fabric.EvidenceFailed) -> NotAdmitted {
+  EvidenceNotKept(read: failed.read, reason: failed.reason)
 }
 
 /// The failure of a recommendation whose reads are not each its tool's
@@ -888,10 +877,7 @@ fn unreadable(
   received: decisions_fabric.Received(Reply),
   by: vocabulary.Recommender,
   conn: pog.Connection,
-) -> Result(
-  Option(decisions_model.Failure),
-  decisions_postgres.BodyFailure(NotAdmitted),
-) {
+) -> Result(Option(decisions_model.Failure), NotAdmitted) {
   use probed <- result.try(
     decisions_fabric.outcome(
       received,
@@ -913,9 +899,7 @@ fn unreadable(
         list.try_map(vocabulary.received(reads), fn(read) {
           db.evidence().get(conn, read)
           |> result.map(fn(content) { #(read, content) })
-          |> result.map_error(fn(reason) {
-            decisions_postgres.Own(EvidenceNotRead(read:, reason:))
-          })
+          |> result.map_error(fn(reason) { EvidenceNotRead(read:, reason:) })
         }),
       )
       case domain.readable(contents) {
@@ -1077,7 +1061,7 @@ fn pay(
         _,
         occurrence:,
       ))
-      |> result.map_error(decisions_postgres.describe),
+      |> result.map_error(decisions.describe),
     )
     use key <- result.try(case known.status {
       occurrence.Released(key:, ..) -> Ok(key)
@@ -1158,8 +1142,10 @@ fn uncertain(
   )
 }
 
-/// What may stop reporting an effect beside the desk's own refusal.
+/// What may stop reporting an effect.
 type ReportError {
+  /// The desk refused, or the decision store failed.
+  NotReported(refusal: decisions.Refusal)
   NoRequest(db.DbError)
   NotQueued(reason: String)
   /// The order of a payout that was not paid was not given up.
@@ -1176,35 +1162,39 @@ fn report_then(
 ) -> worker.Response(String, String) {
   use occurrence <- result_or_discarded(occurrence_key(id))
   let reported =
-    decisions_postgres.transaction_with(deps.pool, fn(tx) {
-      use request <- result.try(
-        db.request_of(decisions_postgres.connection(tx), id)
-        |> result.map_error(fn(e) { decisions_postgres.Own(NoRequest(e)) }),
-      )
-      use _ <- result.try(
-        decisions.report(payouts(deps), tx, occurrence:, effect:)
-        |> decisions_postgres.desk,
-      )
-      // A released payout the provider did not pay frees its order.
-      use Nil <- result.try(case effect {
-        NotPerformed(..) ->
-          db.free_order(decisions_postgres.connection(tx), request)
-          |> result.map_error(fn(e) { decisions_postgres.Own(NotFreed(e)) })
-        Performed(..) | Uncertain(..) -> Ok(Nil)
-      })
-      use Nil <- result.try(
-        submit(
-          deps,
-          decisions_postgres.connection(tx),
-          next,
-          id,
-          request,
-          after,
+    decisions_postgres.transaction_with(
+      deps.pool,
+      lift: fn(error) { NotReported(decisions.StoreFailed(error)) },
+      body: fn(tx) {
+        use request <- result.try(
+          db.request_of(decisions_postgres.connection(tx), id)
+          |> result.map_error(NoRequest),
         )
-        |> result.map_error(fn(e) { decisions_postgres.Own(NotQueued(e)) }),
-      )
-      Ok(request)
-    })
+        use _ <- result.try(
+          decisions.report(payouts(deps), tx, occurrence:, effect:)
+          |> result.map_error(NotReported),
+        )
+        // A released payout the provider did not pay frees its order.
+        use Nil <- result.try(case effect {
+          NotPerformed(..) ->
+            db.free_order(decisions_postgres.connection(tx), request)
+            |> result.map_error(NotFreed)
+          Performed(..) | Uncertain(..) -> Ok(Nil)
+        })
+        use Nil <- result.try(
+          submit(
+            deps,
+            decisions_postgres.connection(tx),
+            next,
+            id,
+            request,
+            after,
+          )
+          |> result.map_error(NotQueued),
+        )
+        Ok(request)
+      },
+    )
   case reported {
     Ok(request) -> {
       events.announce(
@@ -1221,26 +1211,20 @@ fn report_then(
       )
       worker.Succeeded("reported")
     }
-    Error(decisions_postgres.LibraryFailed(decisions_postgres.Refused(refusal))) ->
+    Error(NotReported(refusal)) ->
       case decisions.disposition(refusal) {
-        decisions.Transient | decisions.Retry ->
+        decisions.Redeliver | decisions.Backoff ->
           worker.Snoozed(
             duration.milliseconds(200),
             decisions.describe(refusal),
           )
-        decisions.Poisoned | decisions.Final ->
+        decisions.SetAside | decisions.Drop ->
           worker.Discarded(decisions.describe(refusal))
       }
-    Error(decisions_postgres.LibraryFailed(failure)) ->
-      worker.Snoozed(
-        duration.milliseconds(200),
-        decisions_postgres.describe(failure),
-      )
-    Error(decisions_postgres.OwnFailed(NoRequest(error))) ->
-      worker.Discarded(db.describe(error))
-    Error(decisions_postgres.OwnFailed(NotQueued(reason))) ->
+    Error(NoRequest(error)) -> worker.Discarded(db.describe(error))
+    Error(NotQueued(reason)) ->
       worker.Snoozed(duration.milliseconds(200), reason)
-    Error(decisions_postgres.OwnFailed(NotFreed(error))) ->
+    Error(NotFreed(error)) ->
       worker.Snoozed(duration.milliseconds(200), db.describe(error))
   }
 }
@@ -1263,7 +1247,7 @@ fn reconcile(
         _,
         occurrence:,
       ))
-      |> result.map_error(decisions_postgres.describe),
+      |> result.map_error(decisions.describe),
     )
     case known.status {
       occurrence.Released(key:, ..) -> Ok(key)
@@ -1318,7 +1302,7 @@ pub fn tell(
         _,
         occurrence:,
       ))
-      |> result.map_error(decisions_postgres.describe),
+      |> result.map_error(decisions.describe),
     )
     use truth <- result.try(
       domain.truth_of(known) |> option.to_result("the outcome is not known yet"),

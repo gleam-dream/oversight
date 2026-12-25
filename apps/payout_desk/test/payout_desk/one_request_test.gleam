@@ -3,6 +3,7 @@
 //// intake takes a request for an order only when no other request for it
 //// is open or paid. A request that ends unpaid frees its order.
 
+import decisions
 import decisions/vocabulary.{Reason, Reject}
 import gleam/int
 import gleam/list
@@ -91,7 +92,7 @@ pub fn a_rejected_request_frees_its_order_test() {
       requested_by: world.fiona,
     )
     == Error(jobs.OrderAlreadyRequested(order: "O-9903"))
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     support.decide(running, id, "bia", Reject(Reason("buyer_won", None)))
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.outcome == "rejected"

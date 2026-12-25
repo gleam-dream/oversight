@@ -19,7 +19,9 @@
 import decisions.{type Desk, type Key, type Ordinary, Ticket}
 import decisions/key
 import decisions/occurrence.{type Occurrence}
+import decisions/page
 import decisions/policy
+import decisions/store as decisions_store
 import decisions/view.{type View}
 import decisions/vocabulary.{type Validator, Approve, Correct, Reason, Reject}
 import decisions_postgres
@@ -290,18 +292,18 @@ pub fn payout_queue(
   limit: Int,
 ) -> Result(QueueReply, String) {
   use validator <- result.try(validator(deps, principal))
-  use page <- result.try(
+  use waiting_cards <- result.try(
     queue.page_at(
       deps.pool,
       point: domain.payout_point_name,
       for: validator,
-      limit:,
+      limit: page.size(limit),
       after: None,
     )
     |> result.map_error(string.inspect),
   )
   use payouts <- result.map(
-    list.try_map(page, fn(q) {
+    list.try_map(waiting_cards, fn(q) {
       use known <- result.try(read(deps, q.occurrence))
       let #(standing, approved) = occurrence.standing(known)
       let #(waiting_for, need) = waiting(known)
@@ -327,7 +329,7 @@ fn read(deps: Deps, id: Key) -> Result(Occurrence(Payout), String) {
     _,
     occurrence: id,
   ))
-  |> result.map_error(decisions_postgres.describe)
+  |> result.map_error(decisions.describe)
 }
 
 /// The occurrence a caller names by its id.
@@ -367,7 +369,7 @@ pub fn open(
         latest: reads.latest(deps.db),
       )
     })
-    |> result.map_error(decisions_postgres.describe),
+    |> result.map_error(decisions.describe),
   )
   view.of(card, content: reads.content(deps.db))
 }
@@ -416,13 +418,23 @@ fn opened(
 /// What a verdict that did not go through answers. A release the tool could
 /// not check (`ToolUnsure`) is no refusal of the verdict: nothing was
 /// recorded, so the caller sends the same verdict again.
-fn verdict_failure(failure: decisions_postgres.Failure) -> String {
-  case failure {
-    decisions_postgres.Refused(decisions.ToolUnsure(_)) ->
+fn verdict_failure(refusal: decisions.Refusal) -> String {
+  case refusal {
+    decisions.ToolUnsure(_) ->
       "the payout could not be checked just now; nothing was recorded, try again"
-    decisions_postgres.Contended(_) | decisions_postgres.Unavailable(_) ->
+    decisions.StoreFailed(decisions_store.Contended(_))
+    | decisions.StoreFailed(decisions_store.Unavailable(_)) ->
       "the desk is busy; nothing was recorded, try again"
-    _ -> decisions_postgres.describe(failure)
+    _ -> decisions.describe(refusal)
+  }
+}
+
+/// Why a verdict was refused; the refusal is on the record.
+fn verdict_refused(refusal: decisions.VerdictRefusal) -> String {
+  case refusal {
+    decisions.ToolRefused(reason:) -> reason
+    decisions.PolicyDenies(reason:) ->
+      reason.category <> ": " <> option.unwrap(reason.note, "no note")
   }
 }
 
@@ -452,26 +464,26 @@ pub fn decide(
     other, _ -> Error("no verdict named " <> other)
   })
   let ticket = Ticket(occurrence:, seen: request.seen)
-  use decided <- result.map(
-    decisions_postgres.decide(
-      deps.pool,
-      deps.desk(),
-      fn(tx) {
-        use card <- result.try(decisions.resume(
-          deps.desk(),
-          tx,
-          ticket,
-          by: validator,
-        ))
-        case request.note {
-          Some(note) -> decisions.note(deps.desk(), tx, card, note)
-          None -> Ok(card)
-        }
-      },
-      verdict,
-    )
+  use answer <- result.try(
+    decisions_postgres.transaction(deps.pool, fn(tx) {
+      use card <- result.try(decisions.resume(
+        deps.desk(),
+        tx,
+        ticket,
+        by: validator,
+      ))
+      use card <- result.try(case request.note {
+        Some(note) -> decisions.note(deps.desk(), tx, card, note)
+        None -> Ok(card)
+      })
+      decisions.decide(deps.desk(), tx, card, verdict)
+    })
     |> result.map_error(verdict_failure),
   )
+  use decided <- result.map(case answer {
+    decisions.VerdictStands(known) -> Ok(known)
+    decisions.VerdictRefused(refusal:, ..) -> Error(verdict_refused(refusal))
+  })
   let #(standing, approved) = occurrence.standing(decided)
   Decided(
     status: occurrence.status_name(decided.status),

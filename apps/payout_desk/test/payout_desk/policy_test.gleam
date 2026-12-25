@@ -6,9 +6,9 @@
 import decisions
 import decisions/fact
 import decisions/occurrence
+import decisions/page
 import decisions/policy
 import decisions/vocabulary.{Agent, Approve, Reason, Reject}
-import decisions_postgres
 import decisions_postgres/queue
 import gleam/list
 import gleam/option.{Some}
@@ -51,7 +51,7 @@ pub fn a_seller_with_chargebacks_is_assessed_by_risk_first_test() {
     queue.about(
       running.deps.pool,
       vocabulary.Subject("seller", "dora"),
-      limit: 10,
+      limit: page.size(10),
     )
   assert list.map(about, fn(s) { s.point }) |> list.sort(string.compare)
     == ["payout", "risk"]
@@ -60,7 +60,7 @@ pub fn a_seller_with_chargebacks_is_assessed_by_risk_first_test() {
 pub fn a_rejection_is_told_with_its_reason_test() {
   use running <- support.with_app("reject", fn(s) { s })
   let id = support.ask(running, "r-reject", "O-3003", "partial", 8000)
-  let assert Ok(known) =
+  let assert Ok(decisions.VerdictStands(known)) =
     support.decide(
       running,
       id,
@@ -86,7 +86,7 @@ pub fn an_expired_request_is_told_that_nothing_was_paid_test() {
   let assert occurrence.Expired(_) = support.read(running, id).status
   assert told.outcome == "expired"
   // A verdict after the validity is refused.
-  let assert Error(decisions_postgres.Refused(decisions.NotAwaiting)) =
+  let assert Error(decisions.NotAwaiting) =
     support.decide(running, id, "bia", Approve)
 }
 
@@ -97,8 +97,10 @@ pub fn a_release_the_balance_does_not_cover_is_refused_and_kept_test() {
   let id = support.ask(running, "r-refused", "O-3005", "partial", 8000)
   // The balance drops below the payout after the agent proposed it.
   let assert Ok(Nil) = db.put_seller(running.db, "dora", 5000)
-  let assert Error(decisions_postgres.Refused(decisions.ToolRefused(reason:, ..))) =
-    support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictRefused(
+    refusal: decisions.ToolRefused(reason:),
+    ..,
+  )) = support.decide(running, id, "bia", Approve)
   assert reason == "the balance has 50.00 available, the payout asks 80.00"
   // The verdict's transaction rolled back; a second one kept the refusal.
   let known = support.read(running, id)

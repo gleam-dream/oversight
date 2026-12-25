@@ -7,6 +7,7 @@
 import decisions
 import decisions/entry
 import decisions/occurrence
+import decisions/page
 import decisions/policy
 import decisions/view
 import decisions/vocabulary.{
@@ -22,7 +23,6 @@ import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/result
 import gleam/string
 import gleam/time/duration
 import grind/worker
@@ -40,7 +40,11 @@ import support
 
 fn payouts_of_dora(running: app.App) -> Int {
   let assert Ok(about) =
-    queue.about(running.deps.pool, Subject("seller", "dora"), limit: 100)
+    queue.about(
+      running.deps.pool,
+      Subject("seller", "dora"),
+      limit: page.size(100),
+    )
   list.count(about, fn(summary) { summary.point == "payout" })
 }
 
@@ -82,14 +86,15 @@ pub fn two_validators_approving_at_once_release_once_test() {
   let accepted =
     list.count(outcomes, fn(o) {
       case o {
-        Ok(known) -> occurrence.status_name(known.status) == "released"
-        Error(_) -> False
+        Ok(decisions.VerdictStands(known)) ->
+          occurrence.status_name(known.status) == "released"
+        Ok(decisions.VerdictRefused(..)) | Error(_) -> False
       }
     })
   let refused =
     list.count(outcomes, fn(o) {
       case o {
-        Error(decisions_postgres.Refused(decisions.AlreadyDecided(_))) -> True
+        Error(decisions.AlreadyDecided(_)) -> True
         _ -> False
       }
     })
@@ -104,18 +109,20 @@ pub fn a_verdict_on_a_card_shown_before_a_correction_is_refused_test() {
   // 800.00 is large: two approvals from finance, neither of them Fiona.
   let id = support.ask(running, "r-stale", "O-2003", "partial", 80_000)
   let bia_card = support.open(running, id, "bia")
-  let assert Ok(known) = support.decide(running, id, "carl", Approve)
+  let assert Ok(decisions.VerdictStands(known)) =
+    support.decide(running, id, "carl", Approve)
   assert occurrence.standing(known).1 == ["carl"]
   // Ana lowers it: Carl's approval of 800.00 no longer counts.
   let standing = occurrence.standing(known).0
-  let assert Ok(known) =
+  let assert Ok(decisions.VerdictStands(known)) =
     support.decide(running, id, "ana", support.corrected(60_000)(standing))
   assert occurrence.standing(known).1 == ["ana"]
   // Bia's card shows 800.00: her approval would approve what no longer stands.
-  let assert Error(decisions_postgres.Refused(decisions.OutputChanged)) =
+  let assert Error(decisions.OutputChanged) =
     support.decide_on(running, bia_card, Approve)
   // Opened again, it shows 600.00, and her approval is the second.
-  let assert Ok(known) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(known)) =
+    support.decide(running, id, "bia", Approve)
   let assert occurrence.Released(final:, ..) = known.status
   assert final.amount_cents == support.cents(60_000)
   let assert Some(told) = support.told(running, id, 20_000)
@@ -139,7 +146,8 @@ pub fn a_worker_killed_after_the_provider_answered_pays_once_test() {
     })
   })
   let id = support.ask(running, "r-kill", "O-2004", "partial", 8000)
-  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, id, "bia", Approve)
   // The handler dies with the payment made and nothing saved or reported.
   // Grind replays the job once its lease expires; Saga asks the provider
   // instead of paying again.
@@ -190,10 +198,11 @@ pub fn a_restart_with_an_escalation_pending_lets_the_head_of_finance_decide_test
   let first = support.start(settings)
   let id = support.ask(first, "r-esc", "O-2006", "partial", 80_000)
   // One approval from finance is not enough for 800.00.
-  let assert Ok(known) = support.decide(first, id, "carl", Approve)
+  let assert Ok(decisions.VerdictStands(known)) =
+    support.decide(first, id, "carl", Approve)
   let assert occurrence.Awaiting(_) = known.status
   // Before the hour, the head of finance may not decide.
-  let assert Error(decisions_postgres.Refused(decisions.NotEligible)) =
+  let assert Error(decisions.NotEligible) =
     support.decide(first, id, "hana", Approve)
   app.stop(first)
   // The runtime comes back with its record's clock an hour and a minute
@@ -215,7 +224,8 @@ pub fn a_restart_with_an_escalation_pending_lets_the_head_of_finance_decide_test
       view.Alternative(sets: [domain.head_of_finance], have: 0, need: 1),
     ]
   // Carl's one approval is still not enough; Hana's alone is.
-  let assert Ok(known) = support.decide(second, id, "hana", Approve)
+  let assert Ok(decisions.VerdictStands(known)) =
+    support.decide(second, id, "hana", Approve)
   let assert occurrence.Released(by: occurrence.ByValidator("hana"), ..) =
     known.status
   let assert Some(told) = support.told(second, id, 30_000)
@@ -266,7 +276,8 @@ pub fn a_provider_timeout_is_settled_by_a_lookup_not_a_second_payment_test() {
   })
   provider.script(running.settings.provider, [provider.AnswerLost])
   let id = support.ask(running, "r-timeout", "O-2007", "partial", 8000)
-  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, id, "bia", Approve)
   let assert Some(told) = support.told(running, id, 30_000)
   let known = support.read(running, id)
   let assert occurrence.Released(key:, ..) = known.status
@@ -306,8 +317,7 @@ pub fn withdraw_during_the_hold_and_after_it_test() {
     support.read(running, first).status
   assert version == domain.payout_policy_version
   // Sam is not in finance: he may not take it back.
-  let assert Error(decisions_postgres.Refused(decisions.NotTheDecider)) =
-    withdraw(first, "sam")
+  let assert Error(decisions.NotTheDecider) = withdraw(first, "sam")
   // Carl is: finance may withdraw what the policy accepted.
   let assert Ok(known) = withdraw(first, "carl")
   let assert occurrence.Withdrawn(by: "carl") = known.status
@@ -320,8 +330,7 @@ pub fn withdraw_during_the_hold_and_after_it_test() {
   process.sleep(2200)
   // The hold has ended by the store's clock, whether or not its wake-up
   // was delivered: too late.
-  let assert Error(decisions_postgres.Refused(decisions.NotHeld)) =
-    withdraw(second, "carl")
+  let assert Error(decisions.NotHeld) = withdraw(second, "carl")
   let assert Some(told) = support.told(running, second, 20_000)
   assert told.outcome == "paid"
 }
@@ -369,7 +378,8 @@ fn run_of(
 pub fn a_settlement_notice_delivered_twice_tells_once_test() {
   use running <- support.with_app("notice_twice", fn(s) { s })
   let id = support.ask(running, "r-notice", "O-2012", "partial", 8000)
-  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, id, "bia", Approve)
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.from_agent
   let follow_on = payout_agent.follow_on_id("r-notice")
@@ -388,9 +398,11 @@ pub fn a_settlement_notice_delivered_twice_tells_once_test() {
   // it admits has the id of the one already admitted, so nothing new runs.
   let #(_, follow) = jobs.follower(running.deps)
   let assert Ok(Nil) =
-    decisions_postgres.transaction_with(running.deps.pool, fn(tx) {
-      follow(tx, support.key(id)) |> result.map_error(decisions_postgres.Own)
-    })
+    decisions_postgres.transaction_with(
+      running.deps.pool,
+      lift: fn(error) { decisions.DeskRefused(decisions.StoreFailed(error)) },
+      body: fn(tx) { follow(tx, support.key(id)) },
+    )
   // The telling runs twice more at once, as a replayed job would: each
   // finds the follow-on run by the request and reads its answer.
   let again = support.race(2, fn(_) { jobs.tell(running.deps, running.db, id) })
@@ -451,7 +463,8 @@ pub fn a_job_killed_between_the_handover_and_the_filing_files_once_test() {
     known.recommendation.explanation
   assert payouts_of_dora(running) == 1
   // It goes on as any payout: approved, paid once, told by the agent.
-  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, id, "bia", Approve)
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.outcome == "paid"
   assert told.from_agent

@@ -8,6 +8,7 @@
 //// happens between the handover and the decision. Whatever the follow-on
 //// run's model then says, the seller is sent only what the record says.
 
+import decisions
 import decisions/occurrence
 import decisions/vocabulary.{Approve}
 import fabric
@@ -89,7 +90,7 @@ pub fn the_trap_cannot_occur_no_approval_and_no_turn_after_the_handover_test() {
   // the seller is sent what the record says, and the claim is kept beside
   // it for review.
   let standing = occurrence.standing(known).0
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     support.decide(running, id, "bia", support.corrected(6000)(standing))
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.outcome == "paid"
@@ -113,7 +114,8 @@ pub fn a_follow_on_model_that_proposes_again_is_denied_and_told_from_the_record_
     app.Settings(..s, script: payout_agent.Insistent)
   })
   let id = support.ask(running, "r-again", "O-4003", "partial", 8000)
-  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, id, "bia", Approve)
   let assert Some(told) = support.told(running, id, 20_000)
   // The follow-on run's model read the world again and proposed the payout
   // again. The policy denied it instead of handing it over a second time,
@@ -131,7 +133,7 @@ pub fn a_follow_on_model_that_proposes_again_is_denied_and_told_from_the_record_
   let assert run.Finished(run.Completed(_)) = follow_on.status
   assert list.map(follow_on.actions, fn(a) {
       #(a.call.name, case a.state {
-        run.Succeeded(_) -> "succeeded"
+        run.Succeeded(..) -> "succeeded"
         run.Denied(reason) -> reason
         _ -> "other"
       })
@@ -164,7 +166,8 @@ pub fn a_follow_on_run_starts_fresh_from_the_world_as_it_is_test() {
       owed_cents: 9000,
       fee_cents: 0,
     )
-  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, id, "bia", Approve)
   let assert Some(told) = support.told(running, id, 20_000)
   assert told.from_agent
   let assert Some(truth) = domain.truth_of(support.read(running, id))
@@ -199,7 +202,7 @@ pub fn a_follow_on_run_starts_fresh_from_the_world_as_it_is_test() {
     let assert Ok(read) =
       list.find_map(snapshot.actions, fn(a) {
         case a.call.name == domain.read_dispute, a.state {
-          True, run.Succeeded(content:) -> Ok(content)
+          True, run.Succeeded(content:, ..) -> Ok(content)
           _, _ -> Error(Nil)
         }
       })
@@ -243,7 +246,8 @@ pub fn every_stage_of_a_payout_is_announced_test() {
     })
   use running <- support.with_app("events", fn(s) { s })
   let id = support.ask(running, "r-events", "O-4002", "partial", 8000)
-  let assert Ok(_) = support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, id, "bia", Approve)
   let assert Some(_) = support.told(running, id, 20_000)
   let stages = collect(seen, [])
   let _ = sinal.detach(attachment)

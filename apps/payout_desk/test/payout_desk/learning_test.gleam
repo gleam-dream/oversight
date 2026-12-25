@@ -1,6 +1,7 @@
 //// Learning from the record: export what finance decided, tally it, and
 //// replay a stricter candidate model against it.
 
+import decisions
 import decisions/learning
 import decisions/vocabulary.{Approve, Reason, Reject}
 import gleam/list
@@ -15,11 +16,12 @@ pub fn finance_decisions_are_tallied_and_replayed_test() {
   let approved = support.ask(running, "r-l1", "O-6001", "partial", 8000)
   let lowered = support.ask(running, "r-l2", "O-6002", "partial", 8000)
   let rejected = support.ask(running, "r-l3", "O-6003", "partial", 8000)
-  let assert Ok(_) = support.decide(running, approved, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, approved, "bia", Approve)
   let standing = support.read(running, lowered).recommendation.output
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     support.decide(running, lowered, "bia", support.corrected(6000)(standing))
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     support.decide(running, rejected, "carl", Reject(Reason("buyer_won", None)))
 
   let assert Ok(records) =
