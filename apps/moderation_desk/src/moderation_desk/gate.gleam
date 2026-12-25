@@ -14,6 +14,7 @@ import decisions.{type Desk, type Ordinary}
 import decisions/learning.{type Example, Archive}
 import decisions/model
 import decisions/occurrence
+import decisions/page
 import decisions/policy.{type Policy}
 import decisions/vocabulary
 import decisions_otp/replay
@@ -108,7 +109,7 @@ fn judged(
   after: Option(store.Cursor),
   so_far: List(occurrence.Occurrence(Action)),
 ) -> List(occurrence.Occurrence(Action)) {
-  let page = store.occurrences_of(s, point.name, after:, limit: 500)
+  let page = store.occurrences_of(s, point.name, after:, limit: page.size(500))
   let found =
     list.filter_map(page.ids, fn(id) {
       store.transaction(s, decisions.read(desk, _, occurrence: id))

@@ -52,6 +52,8 @@ import decisions.{type Desk, type Key, type Ordinary, type Refusal, Ticket}
 import decisions/ending
 import decisions/key
 import decisions/occurrence
+import decisions/page
+import decisions/store
 import decisions/vocabulary.{
   type Validator, type Verdict, Approve, Correct, Reject,
 }
@@ -345,7 +347,7 @@ fn show_queue(routes: Routes, validator: Validator) -> wisp.Response {
       routes.pool,
       point: domain.point_name,
       for: validator,
-      limit: 50,
+      limit: page.size(50),
       after: None,
     )
   {
@@ -389,7 +391,7 @@ fn withdraw(routes: Routes, validator: Validator, id: Key) -> wisp.Response {
       ])
       |> json.to_string
       |> wisp.json_response(200)
-    Error(failure) -> failure_response(failure)
+    Error(refusal) -> refusal_response(refusal)
   }
 }
 
@@ -399,7 +401,12 @@ fn withdraw(routes: Routes, validator: Validator, id: Key) -> wisp.Response {
 /// message whose tries ran out gave up and is not listed.
 fn show_pending(routes: Routes) -> wisp.Response {
   case
-    queue.pending(routes.pool, point: domain.point_name, limit: 50, after: None)
+    queue.pending(
+      routes.pool,
+      point: domain.point_name,
+      limit: page.size(50),
+      after: None,
+    )
   {
     Ok(records) ->
       json.object([
@@ -426,7 +433,9 @@ fn show_pending(routes: Routes) -> wisp.Response {
 }
 
 fn show_reviews(routes: Routes) -> wisp.Response {
-  case queue.review_queue(routes.pool, domain.point_name, limit: 50) {
+  case
+    queue.review_queue(routes.pool, domain.point_name, limit: page.size(50))
+  {
     Ok(ids) ->
       json.object([#("reviews", json.array(ids, key_json))])
       |> json.to_string
@@ -447,7 +456,7 @@ fn open(routes: Routes, validator: Validator, id: Key) -> wisp.Response {
     ))
   case opened {
     Ok(card) -> desk.card_json(routes.db, card) |> wisp.json_response(200)
-    Error(failure) -> failure_response(failure)
+    Error(refusal) -> refusal_response(refusal)
   }
 }
 
@@ -469,6 +478,7 @@ fn verdict(
   // Read strictly: a key given twice is refused and a corrected output's
   // numbers stay exact.
   let given = {
+    use <- codec.record
     use seen <- codec.field("seen", codec.int(), get: fn(given: #(Int, _)) {
       given.0
     })
@@ -477,7 +487,7 @@ fn verdict(
       wire.verdict_codec(decisions.codec(domain.point())),
       get: fn(given: #(Int, _)) { given.1 },
     )
-    codec.success(#(seen, verdict))
+    codec.build(fn(row) { #(seen(row), verdict(row)) })
   }
   case codec.decode_json(given, body) {
     Error(_) ->
@@ -488,28 +498,28 @@ fn verdict(
       )
     Ok(#(seen, verdict)) -> {
       let ticket = Ticket(occurrence: id, seen:)
-      let decided = case giving {
-        Deciding ->
-          decisions_postgres.decide(
-            routes.pool,
+      // A refused verdict commits: the refusal is on the record.
+      let decided =
+        decisions_postgres.transaction(routes.pool, fn(tx) {
+          use card <- result.try(decisions.resume(
             routes.desk,
-            decisions.resume(routes.desk, _, ticket, by: validator),
-            verdict,
-          )
-        Reviewing ->
-          decisions_postgres.transaction(routes.pool, fn(tx) {
-            use card <- result.try(decisions.resume(
-              routes.desk,
-              tx,
-              ticket,
-              by: validator,
-            ))
-            decisions.review(routes.desk, tx, card, verdict)
-          })
-      }
+            tx,
+            ticket,
+            by: validator,
+          ))
+          case giving {
+            Deciding -> decisions.decide(routes.desk, tx, card, verdict)
+            Reviewing ->
+              decisions.review(routes.desk, tx, card, verdict)
+              |> result.map(decisions.VerdictStands)
+          }
+        })
       let outcome = case decided {
-        Ok(known) -> occurrence.status_name(known.status)
-        Error(failure) -> "refused: " <> decisions_postgres.describe(failure)
+        Ok(decisions.VerdictStands(known)) ->
+          occurrence.status_name(known.status)
+        Ok(decisions.VerdictRefused(refusal:, ..)) ->
+          "refused: " <> describe_verdict_refusal(refusal)
+        Error(refusal) -> "refused: " <> decisions.describe(refusal)
       }
       telemetry.emit(
         telemetry.verdict_given(),
@@ -524,14 +534,26 @@ fn verdict(
         ),
       )
       case decided {
-        Ok(known) ->
+        Ok(decisions.VerdictStands(known)) ->
           json.object([
             #("occurrence", key_json(known.id)),
             #("status", json.string(occurrence.status_name(known.status))),
           ])
           |> json.to_string
           |> wisp.json_response(200)
-        Error(failure) -> failure_response(failure)
+        Ok(decisions.VerdictRefused(refusal:, ..)) ->
+          error_response(
+            409,
+            case refusal {
+              decisions.ToolRefused(..) -> "not_registered"
+              // The policy in force denies what this verdict would leave.
+              // Nothing was released; the staff member rejects the
+              // registration or corrects it to something the policy allows.
+              decisions.PolicyDenies(..) -> "policy_denies"
+            },
+            describe_verdict_refusal(refusal),
+          )
+        Error(refusal) -> refusal_response(refusal)
       }
     }
   }
@@ -587,19 +609,13 @@ fn inbound(req: wisp.Request, routes: Routes) -> wisp.Response {
   }
 }
 
-fn failure_response(failure: decisions_postgres.Failure) -> wisp.Response {
-  case failure {
-    decisions_postgres.Refused(refusal:) -> refusal_response(refusal)
-    decisions_postgres.RefusedUnrecorded(refusal:, ..) ->
-      refusal_response(refusal)
-    decisions_postgres.Conflict(..) | decisions_postgres.Contended(..) ->
-      error_response(
-        409,
-        "conflict",
-        "someone changed this card; open it again",
-      )
-    decisions_postgres.Unavailable(..) ->
-      error_response(503, "store_unavailable", "try again")
+/// Why a verdict was refused, as one line. The policy's reason is its
+/// category and its note.
+fn describe_verdict_refusal(refusal: decisions.VerdictRefusal) -> String {
+  case refusal {
+    decisions.ToolRefused(reason:) -> reason
+    decisions.PolicyDenies(reason:) ->
+      reason.category <> ": " <> option.unwrap(reason.note, "no note")
   }
 }
 
@@ -635,8 +651,15 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
         "try_again",
         "the release could not be checked; send the verdict again",
       )
-    decisions.ToolRefused(reason:, ..) ->
-      error_response(409, "not_registered", reason)
+    decisions.StoreFailed(store.Conflict(..))
+    | decisions.StoreFailed(store.Contended(..)) ->
+      error_response(
+        409,
+        "conflict",
+        "someone changed this card; open it again",
+      )
+    decisions.StoreFailed(store.Unavailable(..)) ->
+      error_response(503, "store_unavailable", "try again")
     decisions.NotRecommended(..)
     | decisions.NotHeld
     | decisions.NotReleased
@@ -660,10 +683,6 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
       decisions.NotExpected
     | decisions.ExpectedOtherwise(..)
     | decisions.BadDeadline -> error_response(409, "not_possible", detail)
-    // The policy in force denies what this verdict would leave. Nothing
-    // was released; the staff member rejects the registration or corrects
-    // it to something the policy allows.
-    decisions.PolicyDenies(..) -> error_response(409, "policy_denies", detail)
     decisions.ConsultFailed(..)
     | decisions.HandOverFailed(..)
     | decisions.ReturnFailed(..)
@@ -675,8 +694,7 @@ pub fn refusal_response(refusal: Refusal) -> wisp.Response {
     | // Only a recommendation or a recorded failure is refused for its
       // reads, and no card verb writes either; like the others here it is
       // the operator's to fix, so it is logged.
-      decisions.ContradictoryReads(..)
-    | decisions.StoreFailed(..) -> {
+      decisions.ContradictoryReads(..) -> {
       wisp.log_warning("desk: " <> detail)
       error_response(503, "unavailable", "the desk cannot do this now")
     }

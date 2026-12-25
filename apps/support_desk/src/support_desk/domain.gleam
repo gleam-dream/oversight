@@ -62,15 +62,17 @@ pub const max_refund_cents = 1_000_000
 // Codecs ------------------------------------------------------------------
 
 pub fn order_query() -> Codec(OrderQuery) {
+  use <- codec.record
   use order_id <- codec.field(
     "order_id",
     codec.string() |> codec.describe("Order id, A-123"),
     get: fn(q) { q.order_id },
   )
-  codec.success(OrderQuery(order_id:))
+  codec.build(fn(row) { OrderQuery(order_id: order_id(row)) })
 }
 
 pub fn order() -> Codec(Order) {
+  use <- codec.record
   use order_id <- codec.field("order_id", codec.string(), get: fn(o) {
     o.order_id
   })
@@ -81,10 +83,18 @@ pub fn order() -> Codec(Order) {
     o.total_cents
   })
   use status <- codec.field("status", codec.string(), get: fn(o) { o.status })
-  codec.success(Order(order_id:, customer:, total_cents:, status:))
+  codec.build(fn(row) {
+    Order(
+      order_id: order_id(row),
+      customer: customer(row),
+      total_cents: total_cents(row),
+      status: status(row),
+    )
+  })
 }
 
 pub fn eligibility() -> Codec(Eligibility) {
+  use <- codec.record
   use order_id <- codec.field("order_id", codec.string(), get: fn(e) {
     e.order_id
   })
@@ -97,10 +107,18 @@ pub fn eligibility() -> Codec(Eligibility) {
     get: fn(e) { e.refundable_cents },
   )
   use note <- codec.field("note", codec.string(), get: fn(e) { e.note })
-  codec.success(Eligibility(order_id:, eligible:, refundable_cents:, note:))
+  codec.build(fn(row) {
+    Eligibility(
+      order_id: order_id(row),
+      eligible: eligible(row),
+      refundable_cents: refundable_cents(row),
+      note: note(row),
+    )
+  })
 }
 
 pub fn refund_request() -> Codec(RefundRequest) {
+  use <- codec.record
   use order_id <- codec.field("order_id", codec.string(), get: fn(r) {
     r.order_id
   })
@@ -111,10 +129,17 @@ pub fn refund_request() -> Codec(RefundRequest) {
     get: fn(r) { r.amount_cents },
   )
   use reason <- codec.field("reason", codec.string(), get: fn(r) { r.reason })
-  codec.success(RefundRequest(order_id:, amount_cents:, reason:))
+  codec.build(fn(row) {
+    RefundRequest(
+      order_id: order_id(row),
+      amount_cents: amount_cents(row),
+      reason: reason(row),
+    )
+  })
 }
 
 pub fn refund_receipt() -> Codec(RefundReceipt) {
+  use <- codec.record
   use refund_id <- codec.field("refund_id", codec.string(), get: fn(r) {
     r.refund_id
   })
@@ -127,12 +152,14 @@ pub fn refund_receipt() -> Codec(RefundReceipt) {
   use ledger_entry <- codec.field("ledger_entry", codec.int(), get: fn(r) {
     r.ledger_entry
   })
-  codec.success(RefundReceipt(
-    refund_id:,
-    order_id:,
-    amount_cents:,
-    ledger_entry:,
-  ))
+  codec.build(fn(row) {
+    RefundReceipt(
+      refund_id: refund_id(row),
+      order_id: order_id(row),
+      amount_cents: amount_cents(row),
+      ledger_entry: ledger_entry(row),
+    )
+  })
 }
 
 pub fn outcome() -> Codec(Outcome) {
@@ -146,6 +173,7 @@ pub fn outcome() -> Codec(Outcome) {
 }
 
 pub fn resolution() -> Codec(Resolution) {
+  use <- codec.record
   use order_id <- codec.field("order_id", codec.string(), get: fn(r) {
     r.order_id
   })
@@ -154,7 +182,14 @@ pub fn resolution() -> Codec(Resolution) {
     r.refunded_cents
   })
   use message <- codec.field("message", codec.string(), get: fn(r) { r.message })
-  codec.success(Resolution(order_id:, outcome:, refunded_cents:, message:))
+  codec.build(fn(row) {
+    Resolution(
+      order_id: order_id(row),
+      outcome: outcome(row),
+      refunded_cents: refunded_cents(row),
+      message: message(row),
+    )
+  })
 }
 
 // Tool definitions --------------------------------------------------------

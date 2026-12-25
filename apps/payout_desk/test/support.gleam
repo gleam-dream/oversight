@@ -221,22 +221,20 @@ pub fn decide(
   id: String,
   subject: String,
   verdict: vocabulary.Verdict(Payout),
-) -> Result(Occurrence(Payout), decisions_postgres.Failure) {
+) -> Result(decisions.VerdictAnswer(Payout), decisions.Refusal) {
   let assert Ok(validator) = db.validator(running.db, subject)
-  decisions_postgres.decide(
-    running.deps.pool,
-    app.payout_desk(running),
-    fn(tx) {
+  decisions_postgres.transaction(running.deps.pool, fn(tx) {
+    use card <- result.try(
       decisions.open(
         app.payout_desk(running),
         tx,
         occurrence: key(id),
         by: validator,
         latest: fn(ref) { ref.revision },
-      )
-    },
-    verdict,
-  )
+      ),
+    )
+    decisions.decide(app.payout_desk(running), tx, card, verdict)
+  })
 }
 
 /// Open the card as `subject`, in a transaction of its own.
@@ -265,19 +263,17 @@ pub fn decide_on(
   running: App,
   card: decisions.Card(Payout),
   verdict: vocabulary.Verdict(Payout),
-) -> Result(Occurrence(Payout), decisions_postgres.Failure) {
+) -> Result(decisions.VerdictAnswer(Payout), decisions.Refusal) {
   let holder = decisions.holder(card)
-  decisions_postgres.decide(
-    running.deps.pool,
-    app.payout_desk(running),
-    decisions.resume(
+  decisions_postgres.transaction(running.deps.pool, fn(tx) {
+    use card <- result.try(decisions.resume(
       app.payout_desk(running),
-      _,
+      tx,
       decisions.ticket(card),
       by: holder,
-    ),
-    verdict,
-  )
+    ))
+    decisions.decide(app.payout_desk(running), tx, card, verdict)
+  })
 }
 
 pub fn corrected(amount: Int) -> fn(Payout) -> vocabulary.Verdict(Payout) {
@@ -357,23 +353,27 @@ pub fn filed_before(
       tries: tries.one,
     )
   let assert Ok(known) =
-    decisions_postgres.transaction_with(running.deps.pool, fn(tx) {
-      use known <- result.try(
-        decisions.recommend_once(
-          app.payout_desk(running),
-          tx,
-          key: payout_key(request.id),
-          expectation:,
-          proposal:,
+    decisions_postgres.transaction_with(
+      running.deps.pool,
+      lift: fn(error) { decisions.describe(decisions.StoreFailed(error)) },
+      body: fn(tx) {
+        use known <- result.try(
+          decisions.recommend_once(
+            app.payout_desk(running),
+            tx,
+            key: payout_key(request.id),
+            expectation:,
+            proposal:,
+          )
+          |> result.try(decisions.once_occurrence)
+          |> result.map_error(decisions.describe),
         )
-        |> result.try(decisions.once_occurrence)
-        |> decisions_postgres.desk,
-      )
-      let id = decisions.key_to_string(known.id)
-      db.admitted(decisions_postgres.connection(tx), request.id, id)
-      |> result.replace(id)
-      |> result.map_error(decisions_postgres.Own)
-    })
+        let id = decisions.key_to_string(known.id)
+        db.admitted(decisions_postgres.connection(tx), request.id, id)
+        |> result.replace(id)
+        |> result.map_error(db.describe)
+      },
+    )
   known
 }
 

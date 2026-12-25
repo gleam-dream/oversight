@@ -64,8 +64,9 @@ pub type RunObservation {
 }
 
 fn instrument_codec() -> codec.Codec(Instrument) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(i) { i.id })
-  codec.success(Instrument(id:))
+  codec.build(fn(row) { Instrument(id: id(row)) })
 }
 
 fn measurement_codec(policy: Policy) -> codec.Codec(Measurement) {
@@ -73,6 +74,7 @@ fn measurement_codec(policy: Policy) -> codec.Codec(Measurement) {
     Historical -> 4095
     Strict -> 100
   }
+  use <- codec.record
   use wavelength_nm <- codec.field(
     "wavelength_nm",
     codec.integer_between(1, 2000),
@@ -83,10 +85,13 @@ fn measurement_codec(policy: Policy) -> codec.Codec(Measurement) {
     codec.integer_between(0, upper),
     get: fn(m) { m.counts },
   )
-  codec.success(Measurement(wavelength_nm:, counts:))
+  codec.build(fn(row) {
+    Measurement(wavelength_nm: wavelength_nm(row), counts: counts(row))
+  })
 }
 
 fn page_codec(policy: Policy) -> codec.Codec(Page) {
+  use <- codec.record
   use instrument <- codec.field("instrument", instrument_codec(), get: fn(p) {
     p.instrument
   })
@@ -100,7 +105,13 @@ fn page_codec(policy: Policy) -> codec.Codec(Page) {
     codec.nullable(codec.integer_between(1, 2)),
     get: fn(p) { p.next },
   )
-  codec.success(Page(instrument:, measurements:, next:))
+  codec.build(fn(row) {
+    Page(
+      instrument: instrument(row),
+      measurements: measurements(row),
+      next: next(row),
+    )
+  })
 }
 
 fn runtime_policy(policy: Policy) -> RuntimePolicy {

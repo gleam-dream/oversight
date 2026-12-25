@@ -194,6 +194,7 @@ pub fn card(db: pog.Connection, card: Card(Registration)) -> CardDocument {
 
 /// The card document's JSON form, with its schema.
 pub fn card_codec() -> codec.Codec(CardDocument) {
+  use <- codec.record
   use card <- codec.field(
     "card",
     view.codec(decisions.codec(domain.point())),
@@ -219,16 +220,19 @@ pub fn card_codec() -> codec.Codec(CardDocument) {
     codec.nullable(codec.int()),
     get: fn(d: CardDocument) { d.policy_version },
   )
-  codec.success(CardDocument(
-    card:,
-    context:,
-    exchange:,
-    attempts:,
-    policy_version:,
-  ))
+  codec.build(fn(row) {
+    CardDocument(
+      card: card(row),
+      context: context(row),
+      exchange: exchange(row),
+      attempts: attempts(row),
+      policy_version: policy_version(row),
+    )
+  })
 }
 
 fn exchange_codec() -> codec.Codec(ModelExchange) {
+  use <- codec.record
   use request <- codec.field(
     "request",
     codec.string(),
@@ -237,7 +241,9 @@ fn exchange_codec() -> codec.Codec(ModelExchange) {
   use answer <- codec.field("answer", codec.string(), get: fn(e: ModelExchange) {
     e.answer
   })
-  codec.success(ModelExchange(request:, answer:))
+  codec.build(fn(row) {
+    ModelExchange(request: request(row), answer: answer(row))
+  })
 }
 
 /// The card as JSON text.

@@ -52,9 +52,9 @@ recommendation; both stand otherwise.
     deadline passed); the seller no longer waits for the deadline.
 - The clinic's register job and the payout agent job end their key with
   them. When a job ends for good (its last counted attempt, a discard, or
-  its lease replays used up, then in Grind's settlement transaction) it
-  abandons the key with the reason, as `decisions_postgres/trigger` does
-  for its jobs: the clinic's message leaves `GET /pending` at once, and the
+  its lease replays used up) it abandons the key with the reason in the
+  transaction that ends the job, as `decisions_postgres/trigger` does for
+  its jobs: the clinic's message leaves `GET /pending` at once, and the
   payout's seller is told at once that no payout could be proposed. Only a
   failed try snoozes either job, and the last try's failure ends the key
   instead. Each application refuses to start with more than 100 tries
@@ -63,12 +63,9 @@ recommendation; both stand otherwise.
   tries than a later deployment configures. The payout agent job gets the
   request's tries plus 20 counted attempts (`outage_attempts`), fixed at
   admission: a run still working at the drive's deadline may spend one in
-  each try, and a store or Fabric outage still has twenty. Grind gives a
-  job that fails or is discarded no transaction of its own, so an abandon
-  the desk refuses there is added to the job's reason (and announced by
-  the payout desk as `not_abandoned`), and a key still open lapses at its
-  deadline. A key that was never expected has nothing to end, and its
-  refusal is neither added nor announced.
+  each try, and a store or Fabric outage still has twenty. When the desk
+  refuses the abandon, the job does not end and Grind tries again
+  (`worker.with_ending`). A key that was never expected has nothing to end.
 - The settings these relations bound, which the design does not repeat:
   `max_tries` is 100 in both applications; the clinic's register job gets 5
   counted attempts for refusals (`refusal_attempts`); the payout agent job

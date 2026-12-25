@@ -40,6 +40,7 @@ pub fn classify(content: String) -> Classification {
 }
 
 pub fn release_codec() -> codec.Codec(Release) {
+  use <- codec.record
   use document <- codec.field("document", codec.string(), get: fn(r) {
     r.document
   })
@@ -51,11 +52,18 @@ pub fn release_codec() -> codec.Codec(Release) {
   use requester <- codec.field("requester", principal_codec(), get: fn(r) {
     r.requester
   })
-  codec.success(Release(document:, revision:, requester:))
+  codec.build(fn(row) {
+    Release(
+      document: document(row),
+      revision: revision(row),
+      requester: requester(row),
+    )
+  })
 }
 
 fn principal_codec() -> codec.Codec(Principal) {
+  use <- codec.record
   use issuer <- codec.field("issuer", codec.string(), get: fn(p) { p.issuer })
   use subject <- codec.field("subject", codec.string(), get: fn(p) { p.subject })
-  codec.success(Principal(issuer:, subject:))
+  codec.build(fn(row) { Principal(issuer: issuer(row), subject: subject(row)) })
 }

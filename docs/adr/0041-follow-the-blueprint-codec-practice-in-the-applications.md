@@ -22,8 +22,8 @@ Recorded on 2026-11-20.
     the definition and the generation task are development modules under
     `test/`, the generated module is committed under
     `src/extractor/generated/` exactly as the generator emits it and then
-    formatted, and `gleam test` fails when the committed fingerprint differs
-    from a fresh compilation of the definition.
+    formatted, and `scripts/test-applications.sh extractor` fails when the committed
+    module differs from what the definition generates.
   - Combinators remain where the generator cannot express the shape: custom
     `try_map` checks, a field that depends on an earlier decoded field, tagged
     unions and run-time data. The invoice and every other codec stay

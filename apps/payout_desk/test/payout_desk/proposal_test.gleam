@@ -367,11 +367,14 @@ pub fn a_payout_filed_by_the_earlier_version_opens_exports_and_pays_only_its_req
   assert missing == []
   assert list.length(examples) == 2
 
-  let assert Ok(_) = support.decide(running, own, "bia", Approve)
+  let assert Ok(decisions.VerdictStands(_)) =
+    support.decide(running, own, "bia", Approve)
   let assert Some(told) = support.told(running, own, 20_000)
   assert told.outcome == "paid"
-  let assert Error(decisions_postgres.Refused(decisions.ToolRefused(reason:, ..))) =
-    support.decide(running, other, "bia", Approve)
+  let assert Ok(decisions.VerdictRefused(
+    refusal: decisions.ToolRefused(reason:),
+    ..,
+  )) = support.decide(running, other, "bia", Approve)
   assert reason
     == "the payout is for order O-9403 of seller dora, and its request for order O-9402 of seller dora"
   let assert occurrence.Awaiting(_) = support.read(running, other).status
@@ -407,8 +410,10 @@ pub fn an_earlier_versions_payout_to_another_seller_is_refused_at_release_test()
       ),
       by: earlier,
     )
-  let assert Error(decisions_postgres.Refused(decisions.ToolRefused(reason:, ..))) =
-    support.decide(running, id, "bia", Approve)
+  let assert Ok(decisions.VerdictRefused(
+    refusal: decisions.ToolRefused(reason:),
+    ..,
+  )) = support.decide(running, id, "bia", Approve)
   assert reason
     == "the payout is for order O-9501 of seller erin, and its request for order O-9501 of seller dora"
   let assert occurrence.Awaiting(_) = support.read(running, id).status

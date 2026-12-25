@@ -45,42 +45,47 @@ pub type Page {
 }
 
 pub fn search_query_codec() -> codec.Codec(SearchQuery) {
+  use <- codec.record
   use query <- codec.field(
     "query",
     codec.string() |> codec.describe("Search terms"),
     get: fn(q) { q.query },
   )
-  codec.success(SearchQuery(query:))
+  codec.build(fn(row) { SearchQuery(query: query(row)) })
 }
 
 pub fn hit_codec() -> codec.Codec(Hit) {
+  use <- codec.record
   use title <- codec.field("title", codec.string(), get: fn(hit) { hit.title })
   use url <- codec.field("url", codec.string(), get: fn(hit) { hit.url })
-  codec.success(Hit(title:, url:))
+  codec.build(fn(row) { Hit(title: title(row), url: url(row)) })
 }
 
 /// Also decodes the search API's response body: one codec for the HTTP
 /// payload and the tool output the model reads.
 pub fn search_results_codec() -> codec.Codec(SearchResults) {
+  use <- codec.record
   use hits <- codec.field("results", codec.list(hit_codec()), get: fn(r) {
     r.hits
   })
-  codec.success(SearchResults(hits:))
+  codec.build(fn(row) { SearchResults(hits: hits(row)) })
 }
 
 pub fn page_request_codec() -> codec.Codec(PageRequest) {
+  use <- codec.record
   use url <- codec.field(
     "url",
     codec.string() |> codec.describe("A URL from search"),
     get: fn(p) { p.url },
   )
-  codec.success(PageRequest(url:))
+  codec.build(fn(row) { PageRequest(url: url(row)) })
 }
 
 pub fn page_codec() -> codec.Codec(Page) {
+  use <- codec.record
   use url <- codec.field("url", codec.string(), get: fn(page) { page.url })
   use text <- codec.field("text", codec.string(), get: fn(page) { page.text })
-  codec.success(Page(url:, text:))
+  codec.build(fn(row) { Page(url: url(row), text: text(row)) })
 }
 
 /// What the researcher hands its drafting sub-agent: the research topic and
@@ -90,6 +95,7 @@ pub type Section {
 }
 
 pub fn section_codec() -> codec.Codec(Section) {
+  use <- codec.record
   use topic <- codec.field(
     "topic",
     codec.string() |> codec.describe("The research topic"),
@@ -100,7 +106,7 @@ pub fn section_codec() -> codec.Codec(Section) {
     codec.string() |> codec.describe("The heading of the section to draft"),
     get: fn(s: Section) { s.heading },
   )
-  codec.success(Section(topic:, heading:))
+  codec.build(fn(row) { Section(topic: topic(row), heading: heading(row)) })
 }
 
 // Job and saga payloads ---------------------------------------------------
@@ -109,26 +115,31 @@ pub fn section_codec() -> codec.Codec(Section) {
 // and Saga's codec types.
 
 pub fn research_codec() -> codec.Codec(Research) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r) { r.id })
   use topic <- codec.field("topic", codec.string(), get: fn(r) { r.topic })
-  codec.success(Research(id:, topic:))
+  codec.build(fn(row) { Research(id: id(row), topic: topic(row)) })
 }
 
 pub fn published_codec() -> codec.Codec(Published) {
+  use <- codec.record
   use draft_id <- codec.field("draft_id", codec.string(), get: fn(p) {
     p.draft_id
   })
   use url <- codec.field("url", codec.string(), get: fn(p) { p.url })
-  codec.success(Published(draft_id:, url:))
+  codec.build(fn(row) { Published(draft_id: draft_id(row), url: url(row)) })
 }
 
 pub fn article_codec() -> codec.Codec(Article) {
+  use <- codec.record
   use research_id <- codec.field("research_id", codec.string(), get: fn(a) {
     a.research_id
   })
   use title <- codec.field("title", codec.string(), get: fn(a) { a.title })
   use body <- codec.field("body", codec.string(), get: fn(a) { a.body })
-  codec.success(Article(research_id:, title:, body:))
+  codec.build(fn(row) {
+    Article(research_id: research_id(row), title: title(row), body: body(row))
+  })
 }
 
 // The agent's answer ------------------------------------------------------
@@ -165,6 +176,7 @@ pub fn answer_codec() -> codec.Codec(Answer) {
 }
 
 fn written_codec() -> codec.Codec(#(String, String)) {
+  use <- codec.record
   use title <- codec.field(
     "title",
     codec.string() |> codec.describe("The article's title"),
@@ -175,7 +187,7 @@ fn written_codec() -> codec.Codec(#(String, String)) {
     codec.string() |> codec.describe("The article's body"),
     get: fn(pair: #(String, String)) { pair.1 },
   )
-  codec.success(#(title, body))
+  codec.build(fn(row) { #(title(row), body(row)) })
 }
 
 pub fn system_prompt() -> String {

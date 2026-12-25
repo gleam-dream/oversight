@@ -434,7 +434,7 @@ fn stale_card(a: App) -> Nil {
       },
       within: 10_000,
     )
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     desk.decide_now(
       s,
       app.desk_of(a),

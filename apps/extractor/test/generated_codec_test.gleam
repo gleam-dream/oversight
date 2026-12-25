@@ -1,27 +1,14 @@
-//// The committed job payload codec must match its typed definition, and the
-//// generated functions must agree with the definition's runtime codec.
+//// The generated job payload codec agrees with its definition's runtime codec.
+//// `scripts/check-generated.sh` compares the committed module with what the
+//// definition generates.
 
 import document_job_definition
 import extractor/document_job.{DocumentJob}
 import extractor/generated/document_job_codec
 import extractor/llm
-import generate_codecs
 import gleam/list
 import json/blueprint/codec
 import json/blueprint/codegen
-
-/// Regenerate with `gleam run -m generate_codecs` and format the output when
-/// this fails: the definition changed and the committed module did not.
-pub fn committed_job_codec_matches_its_definition_test() {
-  let assert Ok(codegen.GeneratedModule(path:, content: _, fingerprint:)) =
-    codegen.compile(
-      generate_codecs.module_path,
-      generate_codecs.name,
-      document_job_definition.definition(),
-    )
-  assert path == "extractor/generated/document_job_codec.gleam"
-  assert fingerprint == document_job_codec.generated_fingerprint
-}
 
 pub fn generated_job_codec_agrees_with_the_runtime_codec_test() {
   let generated = document_job_codec.document_job_codec()

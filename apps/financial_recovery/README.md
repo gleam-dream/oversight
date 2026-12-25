@@ -19,7 +19,7 @@ nix develop ../.. --command gleam build --warnings-as-errors
 nix develop ../.. --command gleam format --check src test
 ```
 
-The helper creates and removes a PostgreSQL 16 cluster, and the tests start a scripted
+The helper creates and removes a PostgreSQL 17 cluster, and the tests start a scripted
 TCP payment provider on loopback, so no credentials or external services are needed.
 From the Oversight root, the application gate also records source provenance:
 

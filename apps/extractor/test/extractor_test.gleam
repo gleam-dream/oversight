@@ -196,12 +196,13 @@ pub fn same_extraction_runs_on_three_providers_test() {
 pub fn nullable_output_field_prepares_on_every_provider_test() {
   // An optional purchase-order number, explicit null when absent.
   let with_po = {
+    use <- codec.record
     use po_number <- codec.field(
       "po_number",
       codec.nullable(codec.string()),
       get: fn(po_number) { po_number },
     )
-    codec.success(po_number)
+    codec.build(fn(row) { po_number(row) })
   }
   let prepared =
     list.map([llm.OpenAi, llm.Anthropic, llm.Google], fn(provider) {

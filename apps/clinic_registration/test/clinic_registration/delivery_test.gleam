@@ -27,7 +27,6 @@ import gleam/http
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/result
 import gleam/string
 import grind/testing
 import grind/worker
@@ -79,7 +78,7 @@ pub fn two_deliveries_of_the_registration_job_make_one_occurrence_test() {
   // deliveries run.
   let assert Ok(True) = store.insert_message(env.app.db, message)
   let assert Ok(decisions.Open(_)) =
-    decisions_postgres.refusing(env.app.pool, decisions.expect(
+    decisions_postgres.transaction(env.app.pool, decisions.expect(
       env.app.desk,
       _,
       key: domain.key(message.id),
@@ -132,7 +131,7 @@ pub fn a_register_job_without_its_message_abandons_its_key_test() {
   use env <- support.with_app(fn(config) { config })
   let message = support.message(support.phone(), "Ana", support.ana_says)
   let assert Ok(decisions.Open(_)) =
-    decisions_postgres.refusing(env.app.pool, decisions.expect(
+    decisions_postgres.transaction(env.app.pool, decisions.expect(
       env.app.desk,
       _,
       key: domain.key(message.id),
@@ -154,7 +153,10 @@ fn deliver(
     jobs.register_worker(env.app.env),
     testing.context(job_id: 1, attempt: 1)
       |> testing.with_connection(env.app.db),
-    trigger.Submitted(key: domain.key(message_id), payload: message_id),
+    trigger.Work(trigger.Submitted(
+      key: domain.key(message_id),
+      payload: message_id,
+    )),
   )
 }
 
@@ -239,7 +241,7 @@ pub fn an_older_model_call_finishing_late_leaves_no_waiting_card_test() {
     )
     == []
   let assert Ok(decisions.NotBegun(pending)) =
-    decisions_postgres.refusing(env.app.pool, decisions.read_record(
+    decisions_postgres.transaction(env.app.pool, decisions.read_record(
       env.app.desk,
       _,
       key: domain.key(first.id),
@@ -272,7 +274,7 @@ pub fn a_late_recommendation_finds_the_key_ended_and_writes_nothing_test() {
   let #(first, _) = overtaken(env)
   let key = domain.key(first.id)
   let assert Ok(before) =
-    decisions_postgres.refusing(env.app.pool, decisions.read_record(
+    decisions_postgres.transaction(env.app.pool, decisions.read_record(
       env.app.desk,
       _,
       key:,
@@ -300,7 +302,7 @@ pub fn a_late_recommendation_finds_the_key_ended_and_writes_nothing_test() {
     ))
   assert late == Ok(decisions.OnceEnded(Superseded(event: "newer_message")))
   let assert Ok(after) =
-    decisions_postgres.refusing(env.app.pool, decisions.read_record(
+    decisions_postgres.transaction(env.app.pool, decisions.read_record(
       env.app.desk,
       _,
       key:,
@@ -313,11 +315,12 @@ pub fn a_notice_for_a_record_superseded_before_it_began_ends_delivered_test() {
   let #(first, _) = overtaken(env)
   let #(_, follow) =
     jobs.follower(env.app.env, jobs.confirm_worker(env.app.env))
-  let assert Error(decisions_postgres.OwnFailed(failure)) =
-    decisions_postgres.transaction_with(env.app.pool, fn(tx) {
-      follow(tx, domain.key(first.id))
-      |> result.map_error(decisions_postgres.Own)
-    })
+  let assert Error(failure) =
+    decisions_postgres.transaction_with(
+      env.app.pool,
+      lift: fn(error) { decisions.DeskRefused(decisions.StoreFailed(error)) },
+      body: fn(tx) { follow(tx, domain.key(first.id)) },
+    )
   let assert decisions.DeskRefused(decisions.EndedBefore(Superseded(..))) =
     failure
   // A dropped notice: delivered, nothing follows.
@@ -353,7 +356,7 @@ pub fn two_messages_from_one_contact_at_once_leave_one_expected_test() {
     let records =
       list.map(messages, fn(message) {
         let assert Ok(record) =
-          decisions_postgres.refusing(env.app.pool, decisions.read_record(
+          decisions_postgres.transaction(env.app.pool, decisions.read_record(
             env.app.desk,
             _,
             key: domain.key(message.id),
@@ -373,7 +376,7 @@ pub fn two_messages_from_one_contact_at_once_leave_one_expected_test() {
     let assert Ok(survivor) =
       list.find(messages, fn(message) {
         case
-          decisions_postgres.refusing(env.app.pool, decisions.read_record(
+          decisions_postgres.transaction(env.app.pool, decisions.read_record(
             env.app.desk,
             _,
             key: domain.key(message.id),
@@ -453,7 +456,7 @@ pub fn a_failed_try_at_the_snooze_limit_promises_no_retry_test() {
   let message = support.message(support.phone(), "Ana", support.ana_says)
   let assert Ok(True) = store.insert_message(env.app.db, message)
   let assert Ok(decisions.Open(_) as open) =
-    decisions_postgres.refusing(env.app.pool, decisions.expect(
+    decisions_postgres.transaction(env.app.pool, decisions.expect(
       env.app.desk,
       _,
       key: domain.key(message.id),

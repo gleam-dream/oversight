@@ -61,8 +61,8 @@ holds its inputs once, and follow its
   [`document_job_codec`](apps/extractor/src/extractor/generated/document_job_codec.gleam),
   is generated from the typed definition in
   [`document_job_definition.gleam`](apps/extractor/test/document_job_definition.gleam);
-  `gleam test` fails when the definition changes and the committed module was not
-  regenerated.
+  `scripts/test-applications.sh extractor` fails when the committed module is not
+  what the definition generates.
 - **Combinators:** every other codec, such as the extractor
   [invoice](apps/extractor/src/extractor/invoice.gleam), whose date check and
   total that depends on the decoded lines the generator cannot express. On 2.2.0
@@ -77,12 +77,9 @@ Each Fabric application passes `agent.build` a builder, and Fabric builds
 the agent in each process that runs it, so a run copies the builder and its
 captures instead of the built agent with its tool codecs
 ([Fabric ADR 0023](https://github.com/gleam-dream/fabric/blob/main/docs/adr/0023-build-the-agent-in-each-process-from-its-builder.md)).
-The research agent, the support desk, the tool hub and the payout desk run on
-Fabric 0.11 from Hex with LLM Wire 0.6 and JSON Blueprint 4; the research agent
-and the payout desk take `fabric_postgres` from its 0.10.0 tag, and the research
-agent takes `fabric_sandbox` from its 0.3.0 tag. The payout desk takes
-`decisions_fabric` from its 0.7.0 tag, with decisions 0.8 and
-`decisions_postgres` 0.9.1.
+Until the next releases, every application takes the Gleam Dream libraries,
+JSON Blueprint included, from the unreleased commits in
+[`scripts/unreleased.toml`](scripts/unreleased.toml).
 
 ## Run an example
 

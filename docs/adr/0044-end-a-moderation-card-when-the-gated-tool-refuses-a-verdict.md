@@ -8,8 +8,7 @@ Recorded on 2026-11-25.
 
 In the moderation desk, a verdict that the gated tool refuses at release ends
 the card for every moderator. The tool refused the verdict, not the person who
-gave it. In one transaction the desk records the refused verdict
-(`record_refusal`), reports the world event `release_refused` about the post
+gave it. In one transaction the desk records the refused verdict, reports the world event `release_refused` about the post
 (`happened`), which the point declares as superseding, and removes the
 moderator's claim. Every occurrence about the post that has released nothing
 then expires as superseded by `release_refused`. The queues derive from the

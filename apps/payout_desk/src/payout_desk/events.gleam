@@ -21,10 +21,6 @@ pub type Stage {
   Uncertain
   /// The seller was told what really happened.
   Told
-  /// The agent job ended for good and the desk refused to abandon the
-  /// request's key (`detail` says why): a key still open lapses at its
-  /// deadline instead.
-  NotAbandoned
 }
 
 pub type Moved {
@@ -39,7 +35,6 @@ pub fn stage_name(stage: Stage) -> String {
     NotPaid -> "not_paid"
     Uncertain -> "uncertain"
     Told -> "told"
-    NotAbandoned -> "not_abandoned"
   }
 }
 
@@ -48,7 +43,7 @@ pub fn moved() -> sinal.Event(Nil, Moved) {
     use stage <- fields.include(
       fields.enum(
         "stage",
-        [Admitted, Settled, Paid, NotPaid, Uncertain, Told, NotAbandoned],
+        [Admitted, Settled, Paid, NotPaid, Uncertain, Told],
         stage_name,
       ),
       get: fn(m: Moved) { m.stage },

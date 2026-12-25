@@ -68,7 +68,11 @@ pub fn resource_lifetime(carrier: probe.Carrier) -> LifetimeObservation {
   use <- probe.with_cleanup(_, fn() { probe.stop_process(borrowed.owner) })
   let handler_entered = process.new_subject()
   let tool =
-    tool.define("whoami", codec.success(Nil), codec.string())
+    tool.define(
+      "whoami",
+      codec.record(fn() { codec.build(fn(_) { Nil }) }),
+      codec.string(),
+    )
     |> tool.handle_call(fn(call, _) {
       let context: NativeContext = tool.context(call)
       let assert Ok(owner) = process.subject_owner(context.mailbox)
@@ -127,7 +131,11 @@ pub fn shutdown(stop: Stop) -> ShutdownObservation {
   let entered = process.new_subject()
   let dispatched = process.new_subject()
   let tool =
-    tool.define("whoami", codec.success(Nil), codec.string())
+    tool.define(
+      "whoami",
+      codec.record(fn() { codec.build(fn(_) { Nil }) }),
+      codec.string(),
+    )
     |> tool.handle(fn(_) {
       process.send(dispatched, Nil)
       Ok("acme")
@@ -218,7 +226,11 @@ pub fn delayed_policy() -> PolicyObservation {
   let entered = process.new_subject()
   let dispatched = process.new_subject()
   let tool =
-    tool.define("whoami", codec.success(Nil), codec.string())
+    tool.define(
+      "whoami",
+      codec.record(fn() { codec.build(fn(_) { Nil }) }),
+      codec.string(),
+    )
     |> tool.handle(fn(_) {
       process.send(dispatched, Nil)
       Ok("acme")

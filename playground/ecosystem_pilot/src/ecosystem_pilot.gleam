@@ -37,21 +37,23 @@ const inventory = [
 ]
 
 pub fn lookup_codec() -> codec.Codec(Lookup) {
+  use <- codec.record
   use sku <- codec.field(
     "sku",
     codec.describe(codec.string(), "Inventory SKU"),
     get: fn(input) { input.sku },
   )
-  codec.success(Lookup(sku))
+  codec.build(fn(row) { Lookup(sku(row)) })
 }
 
 pub fn item_codec() -> codec.Codec(InventoryItem) {
+  use <- codec.record
   use sku <- codec.field("sku", codec.string(), get: fn(item) { item.sku })
   use name <- codec.field("name", codec.string(), get: fn(item) { item.name })
   use quantity <- codec.field("quantity", codec.int(), get: fn(item) {
     item.quantity
   })
-  codec.success(InventoryItem(sku, name, quantity))
+  codec.build(fn(row) { InventoryItem(sku(row), name(row), quantity(row)) })
 }
 
 pub fn find(item: Lookup) -> Result(InventoryItem, String) {

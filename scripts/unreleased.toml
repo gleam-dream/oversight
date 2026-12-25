@@ -1,0 +1,26 @@
+# One commit for each library repository while the next releases are tested
+# together. To move a library, change its commit here and run, inside
+# `nix develop`:
+#
+#   python3 -B scripts/unreleased.py
+#
+# Several of these commits also pin one another in their gleam.toml, and Gleam
+# refuses two commits of one repository. So json_blueprint, fabric and grind
+# move here only together with the libraries that pin them.
+#
+# decisions and grind are on branches that are not merged yet. waldo and
+# test_impact have no consumer in this repository.
+
+[commits]
+correio = "fac06d267f801d4c5f04be9453a7770d75d771d8"
+decisions = "3ff40d702146d8315e6dfd1283b621aeae2d0aad"
+fabric = "7864c8cb3958f5301d0864ad101b69f14a963a36"
+grind = "17b9992916d37eb8d7424a42eab4f75daf858700"
+hellhound = "afff25680db3c19770cf0ff78d137d9439c6c0be"
+http_gun = "3d98b844850394f462b08351de52bf7aafcf67ad"
+json_blueprint = "035825bd3a617f63d156b054ac66aa4493f54126"
+llm_wire = "faeefe28b52157c89702c13780555e7176234b0e"
+relay = "57ffcadc45bcd9a11db0084f4ba4ba1f176f4131"
+retrace = "4fc747cec0082a8cbca81ed864052184cf6a4a45"
+saga = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01"
+sinal = "8a965375b642415de6e5801735b44f6fbbe22ae5"

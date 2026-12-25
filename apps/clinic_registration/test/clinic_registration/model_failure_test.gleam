@@ -110,7 +110,7 @@ pub fn a_missed_deadline_is_an_attempt_test() {
 /// The record of a message that has not begun.
 fn not_begun(env: support.Env, message_id: String) -> Result(Pending, Nil) {
   case
-    decisions_postgres.refusing(env.app.pool, decisions.read_record(
+    decisions_postgres.transaction(env.app.pool, decisions.read_record(
       env.app.desk,
       _,
       key: domain.key(message_id),

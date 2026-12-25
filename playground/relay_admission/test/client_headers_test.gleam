@@ -31,10 +31,11 @@ fn wire_peer(mode: String, closed: fn(Bool) -> Nil) -> #(process.Pid, Int)
 
 fn definition() -> tool.Definition(Input, String) {
   let input = {
+    use <- codec.record
     use name <- codec.field("name", codec.string(), get: fn(value: Input) {
       value.name
     })
-    codec.success(Input(name))
+    codec.build(fn(row) { Input(name(row)) })
   }
   tool.define("greet", input, codec.string())
 }
@@ -126,7 +127,7 @@ pub fn absolute_deadline_stops_blocked_headers_test() {
     fn(peer) { client.with_deadline(peer, deadline.after(duration.seconds(1))) },
     fn(_) { Nil },
     dispatched,
-    client.TimedOut(client.NotSent),
+    client.DeadlinePassed(client.NotSent),
   )
 }
 
@@ -149,7 +150,7 @@ pub fn owned_client_close_stops_blocked_headers_test() {
     fn(peer) { peer },
     client.close,
     dispatched,
-    client.Cancelled(client.NotSent),
+    client.ClientClosed(client.NotSent),
   )
 }
 
@@ -262,7 +263,7 @@ pub fn subscription_keeps_explicit_absolute_deadline_test() {
     })
   let assert Error(error) =
     client.next_notification(subscription, duration.seconds(2))
-  client.reason(error) |> should.equal(client.TimedOut(client.MaybeSent))
+  client.reason(error) |> should.equal(client.DeadlinePassed(client.MaybeSent))
 }
 
 pub fn borrowed_client_cancellation_survives_relay_owner_test() {

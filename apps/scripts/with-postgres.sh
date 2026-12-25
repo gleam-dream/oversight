@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a command against a disposable PostgreSQL 16 cluster.
+# Run a command against a disposable PostgreSQL 17 cluster.
 #
 #   apps/scripts/with-postgres.sh gleam test
 #

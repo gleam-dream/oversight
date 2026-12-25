@@ -19,7 +19,9 @@
 import decisions.{type Desk, type Key, type Ordinary, Ticket}
 import decisions/key
 import decisions/occurrence.{type Occurrence}
+import decisions/page
 import decisions/policy
+import decisions/store as decisions_store
 import decisions/view.{type View}
 import decisions/vocabulary.{type Validator, Approve, Correct, Reason, Reject}
 import decisions_postgres
@@ -54,10 +56,11 @@ pub type QueueRequest {
 }
 
 fn queue_request_codec() -> Codec(QueueRequest) {
+  use <- codec.record
   use limit <- codec.field("limit", codec.int(), get: fn(q: QueueRequest) {
     q.limit
   })
-  codec.success(QueueRequest(limit:))
+  codec.build(fn(row) { QueueRequest(limit: limit(row)) })
 }
 
 pub type Queued {
@@ -76,6 +79,7 @@ pub type Queued {
 }
 
 fn queued_codec() -> Codec(Queued) {
+  use <- codec.record
   use occurrence <- codec.field(
     "occurrence",
     codec.string(),
@@ -112,16 +116,18 @@ fn queued_codec() -> Codec(Queued) {
     codec.string(),
     get: fn(q: Queued) { q.not_for_request },
   )
-  codec.success(Queued(
-    occurrence:,
-    seller:,
-    order:,
-    amount_cents:,
-    waiting_for:,
-    approvals_have:,
-    approvals_need:,
-    not_for_request:,
-  ))
+  codec.build(fn(row) {
+    Queued(
+      occurrence: occurrence(row),
+      seller: seller(row),
+      order: order(row),
+      amount_cents: amount_cents(row),
+      waiting_for: waiting_for(row),
+      approvals_have: approvals_have(row),
+      approvals_need: approvals_need(row),
+      not_for_request: not_for_request(row),
+    )
+  })
 }
 
 pub type QueueReply {
@@ -129,12 +135,13 @@ pub type QueueReply {
 }
 
 fn queue_reply_codec() -> Codec(QueueReply) {
+  use <- codec.record
   use payouts <- codec.field(
     "payouts",
     codec.list(queued_codec()),
     get: fn(q: QueueReply) { q.payouts },
   )
-  codec.success(QueueReply(payouts:))
+  codec.build(fn(row) { QueueReply(payouts: payouts(row)) })
 }
 
 pub fn queue_definition() -> tool.Definition(QueueRequest, QueueReply) {
@@ -150,12 +157,13 @@ pub type OpenRequest {
 }
 
 fn open_request_codec() -> Codec(OpenRequest) {
+  use <- codec.record
   use occurrence <- codec.field(
     "occurrence",
     codec.string(),
     get: fn(o: OpenRequest) { o.occurrence },
   )
-  codec.success(OpenRequest(occurrence:))
+  codec.build(fn(row) { OpenRequest(occurrence: occurrence(row)) })
 }
 
 /// The card document: `decisions/view`'s own codec for the payout's
@@ -189,6 +197,7 @@ pub type VerdictRequest {
 }
 
 fn verdict_request_codec() -> Codec(VerdictRequest) {
+  use <- codec.record
   use occurrence <- codec.field(
     "occurrence",
     codec.string(),
@@ -221,14 +230,16 @@ fn verdict_request_codec() -> Codec(VerdictRequest) {
     codec.string(),
     get: fn(v: VerdictRequest) { v.note },
   )
-  codec.success(VerdictRequest(
-    occurrence:,
-    seen:,
-    verdict:,
-    amount_cents:,
-    reason:,
-    note:,
-  ))
+  codec.build(fn(row) {
+    VerdictRequest(
+      occurrence: occurrence(row),
+      seen: seen(row),
+      verdict: verdict(row),
+      amount_cents: amount_cents(row),
+      reason: reason(row),
+      note: note(row),
+    )
+  })
 }
 
 pub type Decided {
@@ -236,6 +247,7 @@ pub type Decided {
 }
 
 fn decided_codec() -> Codec(Decided) {
+  use <- codec.record
   use status <- codec.field("status", codec.string(), get: fn(d: Decided) {
     d.status
   })
@@ -249,7 +261,13 @@ fn decided_codec() -> Codec(Decided) {
     codec.int(),
     get: fn(d: Decided) { d.approvals_have },
   )
-  codec.success(Decided(status:, standing_cents:, approvals_have:))
+  codec.build(fn(row) {
+    Decided(
+      status: status(row),
+      standing_cents: standing_cents(row),
+      approvals_have: approvals_have(row),
+    )
+  })
 }
 
 pub fn decide_definition() -> tool.Definition(VerdictRequest, Decided) {
@@ -290,18 +308,18 @@ pub fn payout_queue(
   limit: Int,
 ) -> Result(QueueReply, String) {
   use validator <- result.try(validator(deps, principal))
-  use page <- result.try(
+  use waiting_cards <- result.try(
     queue.page_at(
       deps.pool,
       point: domain.payout_point_name,
       for: validator,
-      limit:,
+      limit: page.size(limit),
       after: None,
     )
     |> result.map_error(string.inspect),
   )
   use payouts <- result.map(
-    list.try_map(page, fn(q) {
+    list.try_map(waiting_cards, fn(q) {
       use known <- result.try(read(deps, q.occurrence))
       let #(standing, approved) = occurrence.standing(known)
       let #(waiting_for, need) = waiting(known)
@@ -327,7 +345,7 @@ fn read(deps: Deps, id: Key) -> Result(Occurrence(Payout), String) {
     _,
     occurrence: id,
   ))
-  |> result.map_error(decisions_postgres.describe)
+  |> result.map_error(decisions.describe)
 }
 
 /// The occurrence a caller names by its id.
@@ -367,7 +385,7 @@ pub fn open(
         latest: reads.latest(deps.db),
       )
     })
-    |> result.map_error(decisions_postgres.describe),
+    |> result.map_error(decisions.describe),
   )
   view.of(card, content: reads.content(deps.db))
 }
@@ -416,13 +434,26 @@ fn opened(
 /// What a verdict that did not go through answers. A release the tool could
 /// not check (`ToolUnsure`) is no refusal of the verdict: nothing was
 /// recorded, so the caller sends the same verdict again.
-fn verdict_failure(failure: decisions_postgres.Failure) -> String {
-  case failure {
-    decisions_postgres.Refused(decisions.ToolUnsure(_)) ->
+fn verdict_failure(refusal: decisions.Refusal) -> String {
+  case refusal {
+    decisions.ToolUnsure(_) ->
       "the payout could not be checked just now; nothing was recorded, try again"
-    decisions_postgres.Contended(_) | decisions_postgres.Unavailable(_) ->
+    decisions.StoreFailed(decisions_store.Contended(_)) ->
       "the desk is busy; nothing was recorded, try again"
-    _ -> decisions_postgres.describe(failure)
+    // The commit may have happened. The same verdict on the same card stands,
+    // so sending it again counts it once.
+    decisions.StoreFailed(decisions_store.Unavailable(_)) ->
+      "the desk did not answer; the verdict may be recorded, send the same one again"
+    _ -> decisions.describe(refusal)
+  }
+}
+
+/// Why a verdict was refused; the refusal is on the record.
+fn verdict_refused(refusal: decisions.VerdictRefusal) -> String {
+  case refusal {
+    decisions.ToolRefused(reason:) -> reason
+    decisions.PolicyDenies(reason:) ->
+      reason.category <> ": " <> option.unwrap(reason.note, "no note")
   }
 }
 
@@ -452,26 +483,26 @@ pub fn decide(
     other, _ -> Error("no verdict named " <> other)
   })
   let ticket = Ticket(occurrence:, seen: request.seen)
-  use decided <- result.map(
-    decisions_postgres.decide(
-      deps.pool,
-      deps.desk(),
-      fn(tx) {
-        use card <- result.try(decisions.resume(
-          deps.desk(),
-          tx,
-          ticket,
-          by: validator,
-        ))
-        case request.note {
-          Some(note) -> decisions.note(deps.desk(), tx, card, note)
-          None -> Ok(card)
-        }
-      },
-      verdict,
-    )
+  use answer <- result.try(
+    decisions_postgres.transaction(deps.pool, fn(tx) {
+      use card <- result.try(decisions.resume(
+        deps.desk(),
+        tx,
+        ticket,
+        by: validator,
+      ))
+      use card <- result.try(case request.note {
+        Some(note) -> decisions.note(deps.desk(), tx, card, note)
+        None -> Ok(card)
+      })
+      decisions.decide(deps.desk(), tx, card, verdict)
+    })
     |> result.map_error(verdict_failure),
   )
+  use decided <- result.map(case answer {
+    decisions.VerdictStands(known) -> Ok(known)
+    decisions.VerdictRefused(refusal:, ..) -> Error(verdict_refused(refusal))
+  })
   let #(standing, approved) = occurrence.standing(decided)
   Decided(
     status: occurrence.status_name(decided.status),

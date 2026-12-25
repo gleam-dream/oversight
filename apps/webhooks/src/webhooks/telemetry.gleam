@@ -202,11 +202,6 @@ fn sources() -> List(collector.Source(Line)) {
       #(m.ref, "")
     }),
     watch_job(jobs.released(), "grind.job.released", fn(m) { #(m.ref, "") }),
-    watch_job(
-      jobs.contract_mismatch_recorded(),
-      "grind.job.contract_mismatch",
-      fn(m) { #(m.ref, "") },
-    ),
     watch(jobs.prune_completed(), "grind.prune.completed", fn(_, _) {
       #(Unkeyed, "")
     }),
@@ -222,6 +217,28 @@ fn sources() -> List(collector.Source(Line)) {
     watch(jobs.checkout(), "grind.diag.checkout", fn(_, _) { #(Unkeyed, "") }),
     watch(jobs.claim_failed(), "grind.diag.claim_failed", fn(_, _) {
       #(Unkeyed, "")
+    }),
+    watch(jobs.unrunnable_jobs(), "grind.diag.unrunnable_jobs", fn(d, m) {
+      #(
+        Unkeyed,
+        string.inspect(m.work)
+          <> " "
+          <> m.worker_id
+          <> "@"
+          <> m.worker_version
+          <> " queue="
+          <> m.queue
+          <> " codecs="
+          <> m.input_version
+          <> "/"
+          <> m.output_version
+          <> "/"
+          <> option.unwrap(m.error_version, "none")
+          <> " count="
+          <> int.to_string(d.count)
+          <> " oldest_ms="
+          <> int.to_string(d.oldest_due_age_ms),
+      )
     }),
     watch(jobs.capacity(), "grind.diag.capacity", fn(_, _) { #(Unkeyed, "") }),
     // http_gun lifecycle, keyed by the delivery's correlation

@@ -194,13 +194,14 @@ pub fn article_codec() -> saga_codec.Codec(Article) {
 
 fn pair_codec() -> saga_codec.Codec(#(Article, String)) {
   wire.saga("article-draft-1", {
+    use <- codec.record
     use article <- codec.field("article", domain.article_codec(), get: fn(pair) {
       pair.0
     })
     use draft_id <- codec.field("draft_id", codec.string(), get: fn(pair) {
       pair.1
     })
-    codec.success(#(article, draft_id))
+    codec.build(fn(row) { #(article(row), draft_id(row)) })
   })
 }
 
@@ -210,9 +211,10 @@ pub fn published_codec() -> saga_codec.Codec(Published) {
 
 fn error_codec() -> saga_codec.Codec(PublishError) {
   wire.saga("publish-error-1", {
+    use <- codec.record
     use step <- codec.field("step", codec.string(), get: fn(e) { e.step })
     use detail <- codec.field("detail", codec.string(), get: fn(e) { e.detail })
-    codec.success(PublishError(step:, detail:))
+    codec.build(fn(row) { PublishError(step: step(row), detail: detail(row)) })
   })
 }
 

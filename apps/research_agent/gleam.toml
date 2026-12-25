@@ -14,16 +14,16 @@ gleam_time = ">= 1.11.0 and < 2.0.0"
 pog = ">= 4.1.0 and < 4.2.0"
 mist = ">= 6.0.2 and < 7.0.0"
 envoy = ">= 1.0.0 and < 2.0.0"
-fabric = ">= 0.11.0 and < 0.12.0"
-fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_postgres-v0.10.0", path = "integrations/fabric_postgres" }
-fabric_sandbox = { git = "https://github.com/gleam-dream/fabric.git", ref = "fabric_sandbox-v0.3.0", path = "integrations/fabric_sandbox" }
-grind = ">= 0.3.0 and < 0.5.0"
-saga = ">= 0.3.0 and < 0.4.0"
-saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.1", path = "integrations/saga_postgres" }
-llm_wire = ">= 0.6.0 and < 0.7.0"
-http_gun = ">= 0.4.0 and < 0.6.0"
-json_blueprint = ">= 4.0.0 and < 5.0.0"
-sinal = ">= 0.3.0 and < 0.4.0"
+fabric = { git = "https://github.com/gleam-dream/fabric.git", ref = "7864c8cb3958f5301d0864ad101b69f14a963a36" }
+fabric_postgres = { git = "https://github.com/gleam-dream/fabric.git", ref = "7864c8cb3958f5301d0864ad101b69f14a963a36", path = "integrations/fabric_postgres" }
+fabric_sandbox = { git = "https://github.com/gleam-dream/fabric.git", ref = "7864c8cb3958f5301d0864ad101b69f14a963a36", path = "integrations/fabric_sandbox" }
+grind = { git = "https://github.com/gleam-dream/grind.git", ref = "17b9992916d37eb8d7424a42eab4f75daf858700" }
+saga = { git = "https://github.com/gleam-dream/saga.git", ref = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01" }
+saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01", path = "integrations/saga_postgres" }
+llm_wire = { git = "https://github.com/gleam-dream/llm_wire.git", ref = "faeefe28b52157c89702c13780555e7176234b0e" }
+http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
+json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "035825bd3a617f63d156b054ac66aa4493f54126" }
+sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

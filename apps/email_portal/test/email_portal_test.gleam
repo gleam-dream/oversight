@@ -124,6 +124,7 @@ pub fn publication_retry_retains_evidence_and_is_idempotent_test() {
     portal.pending_id(original),
     address.email(account().email),
     answer,
+    challenge.random_token(),
   )
   |> should.equal(Error(passwordless.Refused(store.Consumed)))
   let #(app, outcome) =
@@ -174,7 +175,8 @@ pub fn email_code_with_advanced_policy_and_custom_mount_test() {
   let service = portal.service(runtime.1, config)
   let assert Ok(from) = address.parse("security@example.com")
   let app = portal.new(service, from, capture.sender(capture))
-  let #(pending, answer) = delivered(app, capture, passwordless.EmailCode(8))
+  let #(pending, answer) =
+    delivered(app, capture, passwordless.EmailCode(challenge.EightDigits))
   string.length(answer) |> should.equal(8)
   let assert Ok(mailbox) =
     correio_mailbox.new(capture, at: "/tools/development-mail")
@@ -188,13 +190,13 @@ pub fn email_code_with_advanced_policy_and_custom_mount_test() {
   ) = outcome
   let #(app, outcome) =
     portal.confirm(app, pending, answer, account(), fn(_) { Ok(Nil) })
-  let assert portal.SignedIn(_) = outcome
-  let #(_, outcome) =
+  let assert portal.SignedIn(session) = outcome
+  // The same browser with the same answer gets the same evidence again, so the
+  // session is the one already published.
+  let #(app, outcome) =
     portal.confirm(app, pending, answer, account(), fn(_) { panic })
-  let assert portal.Retry(
-    _,
-    portal.VerificationFailed(passwordless.Refused(store.Consumed)),
-  ) = outcome
+  outcome |> should.equal(portal.SignedIn(session))
+  portal.session_count(app) |> should.equal(1)
   finish(runtime, capture)
 }
 
@@ -228,7 +230,7 @@ pub fn unknown_delivery_is_not_automatically_resent_test() {
   finish(runtime, capture)
 }
 
-pub fn uncertain_consumption_survives_unavailable_recovery_test() {
+pub fn uncertain_consumption_survives_an_unavailable_store_test() {
   let #(runtime, capture, _, _) = setup(10)
   let actual = runtime.1
   let steps = process.new_subject()
@@ -245,7 +247,7 @@ pub fn uncertain_consumption_survives_unavailable_recovery_test() {
       case step {
         1 -> {
           let assert Ok(Ok(_)) = actual.verify(command)
-          Error(store.Unknown)
+          Error(store.Unavailable)
         }
         2 -> Error(store.Unavailable)
         3 -> actual.verify(command)
@@ -262,16 +264,16 @@ pub fn uncertain_consumption_survives_unavailable_recovery_test() {
     portal.confirm(app, pending, answer, account(), fn(_) { panic })
   let assert portal.Retry(
     pending,
-    portal.VerificationFailed(passwordless.VerifyUnknown(_)),
+    portal.VerificationFailed(passwordless.VerifyUnanswered(store.Unavailable)),
   ) = outcome
   let #(app, outcome) =
-    portal.confirm(app, pending, "ignored", account(), fn(_) { panic })
+    portal.confirm(app, pending, answer, account(), fn(_) { panic })
   let assert portal.Retry(
     pending,
-    portal.VerificationFailed(passwordless.VerifyFailed(store.Unavailable)),
+    portal.VerificationFailed(passwordless.VerifyUnanswered(store.Unavailable)),
   ) = outcome
   let #(app, outcome) =
-    portal.confirm(app, pending, "ignored", account(), fn(_) { Ok(Nil) })
+    portal.confirm(app, pending, answer, account(), fn(_) { Ok(Nil) })
   let assert portal.SignedIn(_) = outcome
   portal.session_count(app) |> should.equal(1)
   let assert Ok(first) = process.receive(commands, 0)

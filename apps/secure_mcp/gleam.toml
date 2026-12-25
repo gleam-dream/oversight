@@ -17,12 +17,12 @@ pog = ">= 4.0.0 and < 5.0.0"
 gleam_httpc = ">= 5.0.0 and < 6.0.0"
 envoy = ">= 1.0.0 and < 2.0.0"
 gleam_crypto = ">= 1.6.0 and < 2.0.0"
-relay = ">= 0.5.0 and < 0.6.0"
-hellhound = ">= 0.5.0 and < 0.6.0"
-grind = ">= 0.3.0 and < 0.5.0"
-json_blueprint = ">= 4.0.0 and < 5.0.0"
-sinal = ">= 0.3.0 and < 0.4.0"
-http_gun = ">= 0.4.0 and < 0.6.0"
+relay = { git = "https://github.com/gleam-dream/relay.git", ref = "57ffcadc45bcd9a11db0084f4ba4ba1f176f4131" }
+hellhound = { git = "https://github.com/gleam-dream/hellhound.git", ref = "afff25680db3c19770cf0ff78d137d9439c6c0be" }
+grind = { git = "https://github.com/gleam-dream/grind.git", ref = "17b9992916d37eb8d7424a42eab4f75daf858700" }
+json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "035825bd3a617f63d156b054ac66aa4493f54126" }
+sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
+http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

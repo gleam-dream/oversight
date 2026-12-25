@@ -11,6 +11,10 @@ for name in "$@"; do
   (
     cd "apps/$name"
     gleam build --warnings-as-errors
+    if [ "$name" = extractor ]; then
+      sh "$root/scripts/check-generated.sh" generate_codecs \
+        src/extractor/generated/document_job_codec.gleam
+    fi
     output=$(mktemp -d)
     trap 'rm -rf "$output"' EXIT
     export ERL_LIBS="$PWD/build/dev/erlang:$PWD/build/packages"

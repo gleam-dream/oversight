@@ -9,6 +9,7 @@ import gleam/string
 import gleam/time/duration
 import grind
 import grind/job
+import grind/worker
 import http_gun/error
 import pog
 import webhooks/attempt
@@ -308,5 +309,61 @@ fn unwrap_text(value: Result(String, Nil)) -> String {
   case value {
     Ok(text) -> text
     Error(Nil) -> ""
+  }
+}
+
+/// During a rolling deploy a server meets jobs of another codec version. It
+/// leaves such a job queued, unspent, and says so when it starts.
+pub fn a_job_of_another_codec_version_waits_and_is_reported_test() {
+  use svc <- support.with_service(support.options())
+  let id = "evt_next:" <> int.to_string(support.unique_int())
+  let next =
+    delivery.worker(svc.deps, delivery.default_plan(), svc.queue)
+    |> worker.with_error_codec(
+      attempt.error_codec() |> worker.with_codec_version("next"),
+    )
+  let assert Ok(grind.Inserted(waiting)) =
+    grind.submit(
+      svc.jobs,
+      job.new(
+        next,
+        attempt.Delivery(
+          delivery_id: id,
+          event_id: "evt_next",
+          event_type: "ping",
+          tenant: "ops",
+          subscription_id: "sub_next",
+          body: "null",
+        ),
+      ),
+    )
+  assert support.drain(svc) == Ok(0)
+  assert grind.outcome(svc.jobs, waiting) == Ok(grind.Pending(job.Queued))
+
+  let assert Ok(other) =
+    service.start(
+      service.Options(..support.options(), queue: svc.queue, consumers: True),
+    )
+  assert reported(other, 40)
+  assert grind.outcome(svc.jobs, waiting) == Ok(grind.Pending(job.Queued))
+  service.stop(other)
+  assert grind.cancel(svc.jobs, waiting) == Ok(grind.CancelledBeforeRun)
+}
+
+fn reported(svc: service.Service, tries: Int) -> Bool {
+  let found =
+    list.any(telemetry.lines(svc.collector), fn(line) {
+      line.name == "grind.diag.unrunnable_jobs"
+      && string.starts_with(line.detail, "Unclaimed webhooks.deliver")
+      && string.contains(line.detail, " queue=" <> svc.queue <> " codecs=")
+      && string.contains(line.detail, "/next count=")
+    })
+  case found, tries {
+    True, _ -> True
+    False, 0 -> False
+    False, _ -> {
+      support.settle()
+      reported(svc, tries - 1)
+    }
   }
 }

@@ -40,7 +40,7 @@ import decisions/occurrence
 import decisions/vocabulary.{NotPerformed, Performed, Ref, Uncertain}
 import decisions_otp/isolated
 import decisions_postgres
-import decisions_postgres/trigger.{type Submitted}
+import decisions_postgres/trigger.{type TriggerJob}
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -123,66 +123,64 @@ pub type Admission {
 /// A redelivered message rolls the transaction back, supersession
 /// included, and admits nothing.
 pub fn admit(env: Env, message: Inbound) -> Result(Admission, String) {
-  let not_admitted = fn(refusal) {
-    decisions_postgres.Own(NotAdmitted(decisions.describe(refusal)))
-  }
+  let not_admitted = fn(refusal) { NotAdmitted(decisions.describe(refusal)) }
   let ran =
-    decisions_postgres.transaction_with(env.pool, fn(tx) {
-      use superseded <- result.try(
-        decisions.happened(
-          env.desk,
-          tx,
-          domain.newer_message,
-          about: domain.subject(message.contact),
+    decisions_postgres.transaction_with(
+      env.pool,
+      lift: fn(error) { not_admitted(decisions.StoreFailed(error)) },
+      body: fn(tx) {
+        use superseded <- result.try(
+          decisions.happened(
+            env.desk,
+            tx,
+            domain.newer_message,
+            about: domain.subject(message.contact),
+          )
+          |> result.map_error(not_admitted),
         )
-        |> result.map_error(not_admitted),
-      )
-      use new <- result.try(
-        store.insert_message(decisions_postgres.connection(tx), message)
-        |> result.map_error(fn(error) {
-          decisions_postgres.Own(NotAdmitted(store.describe(error)))
-        }),
-      )
-      use Nil <- result.try(case new {
-        True -> Ok(Nil)
-        False -> Error(decisions_postgres.Own(Redelivered))
-      })
-      let key = domain.key(message.id)
-      // The message is new, so is its key: `submit` expects it and admits
-      // the job.
-      use _standing <- result.try(
-        trigger.submit(
-          triggers(env),
-          tx,
-          env.desk,
-          key:,
-          expectation: expectation(env, message),
-          job: trigger.job(message.id)
-            // Keys built from the channel's id are bounded
-            // (`domain.bounded`), and so is the job's id.
-            |> trigger.with_job_id("register:" <> domain.bounded(message.id))
-            |> trigger.with_correlation(
-              correlation.from_key(decisions.key_to_string(key)),
-            ),
+        use new <- result.try(
+          store.insert_message(decisions_postgres.connection(tx), message)
+          |> result.map_error(fn(error) { NotAdmitted(store.describe(error)) }),
         )
-        |> result.map_error(fn(refusal) {
-          decisions_postgres.Own(NotAdmitted(trigger.describe_refusal(refusal)))
-        }),
-      )
-      Ok(
-        Admitted(list.append(
-          list.map(superseded.expired, fn(known) { known.id }),
-          superseded.not_begun,
-        )),
-      )
-    })
+        use Nil <- result.try(case new {
+          True -> Ok(Nil)
+          False -> Error(Redelivered)
+        })
+        let key = domain.key(message.id)
+        // The message is new, so is its key: `submit` expects it and admits
+        // the job.
+        use _standing <- result.try(
+          trigger.submit(
+            triggers(env),
+            tx,
+            env.desk,
+            key:,
+            expectation: expectation(env, message),
+            job: trigger.job(message.id)
+              // Keys built from the channel's id are bounded
+              // (`domain.bounded`), and so is the job's id.
+              |> trigger.with_job_id("register:" <> domain.bounded(message.id))
+              |> trigger.with_correlation(
+                correlation.from_key(decisions.key_to_string(key)),
+              ),
+          )
+          |> result.map_error(fn(refusal) {
+            NotAdmitted(trigger.describe_refusal(refusal))
+          }),
+        )
+        Ok(
+          Admitted(list.append(
+            list.map(superseded.expired, fn(known) { known.id }),
+            superseded.not_begun,
+          )),
+        )
+      },
+    )
   case ran {
     Ok(admission) -> Ok(admission)
-    Error(decisions_postgres.OwnFailed(Redelivered)) -> Ok(Duplicate)
+    Error(Redelivered) -> Ok(Duplicate)
     // Nothing was kept: the channel delivers the message again.
-    Error(decisions_postgres.OwnFailed(NotAdmitted(reason))) -> Error(reason)
-    Error(decisions_postgres.LibraryFailed(failure)) ->
-      Error(decisions_postgres.describe(failure))
+    Error(NotAdmitted(reason)) -> Error(reason)
   }
   |> result.map(fn(admission) {
     telemetry.emit(
@@ -254,7 +252,7 @@ pub fn triggers(env: Env) -> trigger.Triggers {
 /// abandons the key with the reason, and the message leaves `GET
 /// /pending` instead of waiting for `recommend_within`. A counted attempt
 /// is retried after `retry_after`.
-pub fn register_worker(env: Env) -> Worker(Submitted, String, String) {
+pub fn register_worker(env: Env) -> Worker(TriggerJob, String, String) {
   trigger.worker(
     triggers(env),
     desk: env.desk,
@@ -305,16 +303,6 @@ pub fn retries(standing: decisions.Standing(o), snoozes snoozes: Int) -> Bool {
   case standing {
     decisions.Open(_) -> snoozes < max_tries
     decisions.Recommended(_) | decisions.Ended(_) -> False
-  }
-}
-
-/// A verb that failed in a transaction of its own, as the job's answer.
-fn store_failed(
-  failure: decisions_postgres.Failure,
-) -> worker.Response(String, String) {
-  case failure {
-    decisions_postgres.Refused(refusal:) -> refused(refusal)
-    _ -> worker.Failed(decisions_postgres.describe(failure))
   }
 }
 
@@ -492,7 +480,7 @@ pub fn confirm(
         )
         done
       }
-      Error(failure) -> store_failed(failure)
+      Error(refusal) -> refused(refusal)
     }
   }
   let performed = fn(receipt) {

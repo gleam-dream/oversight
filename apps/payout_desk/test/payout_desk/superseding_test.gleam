@@ -10,6 +10,7 @@ import decisions
 import decisions/ending
 import decisions/learning
 import decisions/occurrence
+import decisions/page
 import decisions/vocabulary
 import decisions_postgres
 import decisions_postgres/queue
@@ -78,7 +79,12 @@ pub fn a_suspension_before_the_agent_proposed_supersedes_the_expectation_test() 
     app.request(running, world.request("r-s3", "O-6103"), requested_by: "fiona")
   // The expectation is work in flight an operator can list.
   let assert Ok(pending) =
-    queue.pending(running.deps.pool, point: "payout", limit: 10, after: None)
+    queue.pending(
+      running.deps.pool,
+      point: "payout",
+      limit: page.size(10),
+      after: None,
+    )
   assert list.map(pending, fn(p) { p.occurrence })
     == [support.payout_key("r-s3")]
   let assert Ok(superseded) = app.suspend_seller(running, "dora")

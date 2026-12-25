@@ -275,9 +275,9 @@ fn inform_payout(desks: Desks) -> Gated(Risk, Tx) {
       |> result.replace(Nil)
       |> result.map_error(fn(refusal) {
         case decisions.disposition(refusal) {
-          decisions.Transient | decisions.Retry ->
+          decisions.Redeliver | decisions.Backoff ->
             vocabulary.Unsure(decisions.describe(refusal))
-          decisions.Poisoned | decisions.Final ->
+          decisions.SetAside | decisions.Drop ->
             vocabulary.Refuse(decisions.describe(refusal))
         }
       })

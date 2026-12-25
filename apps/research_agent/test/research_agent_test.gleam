@@ -219,7 +219,7 @@ pub fn lua_reads_pages_and_a_sub_agent_drafts_from_the_notes_test() {
     list.count(snapshot.actions, fn(action) {
       is_nested(action, "read")
       && case action.state {
-        run.Succeeded(_) -> True
+        run.Succeeded(..) -> True
         _ -> False
       }
     })
@@ -658,7 +658,7 @@ pub fn a_read_interrupted_by_a_crash_is_replayed_by_fabric_test() {
   let assert Ok(snapshot) = app.snapshot(f.node, id)
   let assert Ok(read) =
     list.find(snapshot.actions, fn(a) { a.call.name == "read" })
-  let assert run.Succeeded(_) = read.state
+  let assert run.Succeeded(..) = read.state
   let assert 1 = read.replays
   let assert services.Counts(search_calls: 1, page_calls: 2, published: 1, ..) =
     services.counts(f.world)

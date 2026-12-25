@@ -21,6 +21,7 @@ import decisions.{type Desk, type Ordinary}
 import decisions/learning.{type Example, type Replay, type Tally, Archive}
 import decisions/model
 import decisions/occurrence.{type Occurrence}
+import decisions/page
 import decisions/vocabulary.{type Ref}
 import decisions_postgres
 import decisions_postgres/queue
@@ -51,12 +52,17 @@ fn records_after(
   so_far: List(decisions.Record(Registration)),
 ) -> Result(List(decisions.Record(Registration)), String) {
   use page <- result.try(
-    queue.occurrences_of(db, point: domain.point_name, limit: 100, after:)
+    queue.occurrences_of(
+      db,
+      point: domain.point_name,
+      limit: page.size(100),
+      after:,
+    )
     |> result.map_error(store.describe),
   )
   use read <- result.try(
     list.try_map(page, fn(summary) {
-      decisions_postgres.refusing(db, decisions.read_record(
+      decisions_postgres.transaction(db, decisions.read_record(
         desk,
         _,
         key: summary.occurrence,

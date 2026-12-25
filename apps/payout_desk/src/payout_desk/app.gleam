@@ -26,6 +26,7 @@
 //// again when a telling is delivered twice.
 
 import decisions
+import decisions/page
 import decisions/store as decisions_store
 import decisions/vocabulary
 import decisions_postgres
@@ -509,7 +510,12 @@ pub fn payout_desk(
 /// store clock runs ahead (`record_skew`), since a wake-up's Grind job waits
 /// on the database's clock. Safe beside the worker.
 pub fn deliver_due(app: App, limit: Int) -> Result(Int, String) {
-  decisions_postgres.deliver_due(app.store, app.deps.pool, app.wakers, limit:)
+  decisions_postgres.deliver_due(
+    app.store,
+    app.deps.pool,
+    app.wakers,
+    limit: page.size(limit),
+  )
   |> result.map_error(decisions_store.describe)
 }
 
@@ -521,30 +527,27 @@ pub fn suspend_seller(
   app: App,
   seller: String,
 ) -> Result(decisions.Supersession(domain.Payout), String) {
-  decisions_postgres.transaction_with(app.deps.pool, fn(tx) {
-    use Nil <- result.try(
-      db.set_seller_status(
-        decisions_postgres.connection(tx),
-        seller,
-        "suspended",
+  decisions_postgres.transaction_with(
+    app.deps.pool,
+    lift: fn(error) { decisions.describe(decisions.StoreFailed(error)) },
+    body: fn(tx) {
+      use Nil <- result.try(
+        db.set_seller_status(
+          decisions_postgres.connection(tx),
+          seller,
+          "suspended",
+        )
+        |> result.map_error(db.describe),
       )
-      |> result.map_error(fn(e) { decisions_postgres.Own(db.describe(e)) }),
-    )
-    decisions.happened(
-      payout_desk(app),
-      tx,
-      domain.seller_suspended,
-      about: vocabulary.Subject("seller", seller),
-    )
-    |> decisions_postgres.desk
-  })
-  |> result.map_error(fn(failure) {
-    case failure {
-      decisions_postgres.LibraryFailed(failure) ->
-        decisions_postgres.describe(failure)
-      decisions_postgres.OwnFailed(detail) -> detail
-    }
-  })
+      decisions.happened(
+        payout_desk(app),
+        tx,
+        domain.seller_suspended,
+        about: vocabulary.Subject("seller", seller),
+      )
+      |> result.map_error(decisions.describe)
+    },
+  )
 }
 
 /// Record a seller's request and queue its agent.

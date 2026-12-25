@@ -63,6 +63,7 @@ pub fn build(job: ReportJob) -> Result(Report, String) {
 // --- Blueprint codecs (Relay tool contracts and Grind workers) --------------
 
 pub fn request_codec() -> codec.Codec(ReportRequest) {
+  use <- codec.record
   use title <- codec.field(
     "title",
     codec.string() |> codec.describe("Report title, e.g. Revenue"),
@@ -73,29 +74,34 @@ pub fn request_codec() -> codec.Codec(ReportRequest) {
     codec.string() |> codec.describe("Reporting period, e.g. 2026-Q3"),
     get: fn(r) { r.period },
   )
-  codec.success(ReportRequest(title:, period:))
+  codec.build(fn(row) { ReportRequest(title: title(row), period: period(row)) })
 }
 
 pub fn submitted_codec() -> codec.Codec(Submitted) {
+  use <- codec.record
   use job_id <- codec.field("job_id", codec.int(), get: fn(s) { s.job_id })
   use state <- codec.field("state", codec.string(), get: fn(s) { s.state })
-  codec.success(Submitted(job_id:, state:))
+  codec.build(fn(row) { Submitted(job_id: job_id(row), state: state(row)) })
 }
 
 pub fn status_request_codec() -> codec.Codec(StatusRequest) {
+  use <- codec.record
   use job_id <- codec.field("job_id", codec.int(), get: fn(s) { s.job_id })
-  codec.success(StatusRequest(job_id:))
+  codec.build(fn(row) { StatusRequest(job_id: job_id(row)) })
 }
 
 /// The job's own contract is stricter than the tool's: a report needs a title.
 /// Grind enforces it at `submit` (`InvalidInput`), before anything is stored.
 pub fn job_input_codec() -> codec.Codec(ReportJob) {
+  use <- codec.record
   use owner <- codec.field("owner", codec.string(), get: fn(j) { j.owner })
   use title <- codec.field("title", non_empty(codec.string()), get: fn(j) {
     j.title
   })
   use period <- codec.field("period", codec.string(), get: fn(j) { j.period })
-  codec.success(ReportJob(owner:, title:, period:))
+  codec.build(fn(row) {
+    ReportJob(owner: owner(row), title: title(row), period: period(row))
+  })
 }
 
 fn non_empty(inner: codec.Codec(String)) -> codec.Codec(String) {
@@ -114,20 +120,31 @@ fn non_empty(inner: codec.Codec(String)) -> codec.Codec(String) {
 }
 
 pub fn report_codec() -> codec.Codec(Report) {
+  use <- codec.record
   use owner <- codec.field("owner", codec.string(), get: fn(r) { r.owner })
   use title <- codec.field("title", codec.string(), get: fn(r) { r.title })
   use period <- codec.field("period", codec.string(), get: fn(r) { r.period })
   use summary <- codec.field("summary", codec.string(), get: fn(r) { r.summary })
-  codec.success(Report(owner:, title:, period:, summary:))
+  codec.build(fn(row) {
+    Report(
+      owner: owner(row),
+      title: title(row),
+      period: period(row),
+      summary: summary(row),
+    )
+  })
 }
 
 pub fn status_codec() -> codec.Codec(ReportStatus) {
+  use <- codec.record
   use job_id <- codec.field("job_id", codec.int(), get: fn(s) { s.job_id })
   use state <- codec.field("state", codec.string(), get: fn(s) { s.state })
   use report <- codec.optional_field("report", report_codec(), get: fn(s) {
     s.report
   })
-  codec.success(ReportStatus(job_id:, state:, report:))
+  codec.build(fn(row) {
+    ReportStatus(job_id: job_id(row), state: state(row), report: report(row))
+  })
 }
 
 // --- Grind codecs, derived from the Blueprint codecs -------------------------

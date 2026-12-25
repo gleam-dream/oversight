@@ -623,91 +623,6 @@ fn custody_reference(portal: App) -> String {
   reference
 }
 
-// The writer must actually wait on PostgreSQL's row lock before expiry.
-pub fn guarded_write_waiting_on_a_row_lock_cannot_outlive_its_deadline_test() {
-  let assert Ok(#(db, pool)) = app.connect_database()
-  let table = "hellhound_deadline_records"
-  let assert Ok(Nil) = hellhound_records.migrate(db, table)
-  let records = hellhound_records.new(db, table)
-  let original =
-    store.Record(
-      key: "queued",
-      version: 1,
-      expires_at: timestamp.add(timestamp.system_time(), duration.hours(1)),
-      sealed: <<1, 2, 3>>,
-    )
-  let assert Ok(store.Written) = store.put(records, original, store.Absent)
-  let assert Ok(Some(original)) = store.get(records, original.key)
-  let replies = process.new_subject()
-  let assert Ok(Nil) =
-    pog.transaction(db, fn(connection) {
-      let assert Ok(_) =
-        pog.query(
-          "select version from hellhound_deadline_records where key = 'queued' for update",
-        )
-        |> pog.execute(connection)
-      let assert Ok(pog.Returned(rows: [deadline], ..)) =
-        pog.query(
-          "select (extract(epoch from clock_timestamp() + interval '2 seconds') * 1000000)::bigint",
-        )
-        |> pog.returning(decode.at([0], pog.timestamp_decoder()))
-        |> pog.execute(connection)
-      process.spawn(fn() {
-        process.send(
-          replies,
-          store.put(
-            records,
-            store.Record(..original, version: 2, sealed: <<9>>),
-            store.AtVersionBefore(1, deadline),
-          ),
-        )
-      })
-      let assert Ok(pog.Returned(rows: [holder], ..)) =
-        pog.query("select pg_backend_pid()")
-        |> pog.returning(decode.at([0], decode.int))
-        |> pog.execute(connection)
-      wait_for_guarded_writer(db, holder, 100)
-      // Assert that the observed lock wait began while the guard was valid.
-      let #(seconds, nanos) =
-        timestamp.to_unix_seconds_and_nanoseconds(deadline)
-      let assert Ok(pog.Returned(rows: [True], ..)) =
-        pog.query(
-          "select clock_timestamp() < to_timestamp($1::bigint / 1000000.0)",
-        )
-        |> pog.parameter(pog.int(seconds * 1_000_000 + nanos / 1000))
-        |> pog.returning(decode.at([0], decode.bool))
-        |> pog.execute(connection)
-      let assert Ok(_) =
-        pog.query("select 1 from pg_sleep(2.1)") |> pog.execute(connection)
-      Ok(Nil)
-    })
-  assert process.receive(replies, 3000) == Ok(Ok(store.DeadlineElapsed))
-  assert store.get(records, original.key) == Ok(Some(original))
-  app.stop_database(pool)
-}
-
-fn wait_for_guarded_writer(
-  db: pog.Connection,
-  holder: Int,
-  remaining: Int,
-) -> Nil {
-  let assert Ok(pog.Returned(rows: [waiting], ..)) =
-    pog.query(
-      "select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))",
-    )
-    |> pog.parameter(pog.int(holder))
-    |> pog.returning(decode.at([0], decode.bool))
-    |> pog.execute(db)
-  case waiting {
-    True -> Nil
-    False -> {
-      assert remaining > 0
-      process.sleep(10)
-      wait_for_guarded_writer(db, holder, remaining - 1)
-    }
-  }
-}
-
 // A connection lost during COMMIT is not a confirmed storage refusal.
 pub fn commit_connection_loss_preserves_unknown_outcome_test() {
   let assert Ok(#(db, pool)) = app.connect_database()
@@ -736,10 +651,7 @@ pub fn commit_connection_loss_preserves_unknown_outcome_test() {
   assert store.put(
       records,
       store.Record(..original, version: 2, sealed: <<9>>),
-      store.AtVersionBefore(
-        1,
-        timestamp.add(timestamp.system_time(), duration.minutes(1)),
-      ),
+      store.AtVersion(1),
     )
     == Error(store.StoreOutcomeUnknown)
   // Independent subsequent evidence can settle this attempt; the failed

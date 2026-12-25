@@ -31,7 +31,8 @@
 
 import decisions.{type Desk, type Ordinary, type Ticket}
 import decisions/model
-import decisions/occurrence
+import decisions/page
+import decisions/store as port
 import decisions/view
 import decisions/vocabulary.{
   type Validator, type Verdict, Approve, Correct, Reject, Validator,
@@ -288,8 +289,9 @@ type NotOpened {
 /// give the verdict. `None` when there is none to take.
 fn take(state: State) -> Option(State) {
   let candidates = case state.person.role {
-    Moderating -> store.queue_page_for(state.store, state.person.validator, 20)
-    Reviewing -> store.review_queue_of(state.store, point.name, 20)
+    Moderating ->
+      store.queue_page_for(state.store, state.person.validator, page.size(20))
+    Reviewing -> store.review_queue_of(state.store, point.name, page.size(20))
   }
   list.find_map(candidates, fn(id) {
     open(state, id) |> result.replace_error(Nil)
@@ -381,29 +383,55 @@ fn open(state: State, id: decisions.Key) -> Result(Opened, NotOpened) {
 }
 
 /// Give the verdict on the ticket's card, in a transaction that also
-/// removes the claim. A transient refusal is tried again up to `tries`
-/// times; any other drops the card, which stays in the queue if it still
-/// waits.
+/// ends the claim. A refusal by the desk that may pass is tried again up to
+/// `tries` times; any other drops the card, which stays in the queue if it
+/// still waits. When the store does not answer, the process must not go on
+/// without knowing what stands: it crashes still holding the claim, and the
+/// restarted process opens the card again.
 fn give(state: State, opened: Opened, tries: Int) -> State {
   let person = state.person
   let id = opened.ticket.occurrence
   let outcome =
     store.transaction(state.store, fn(tx) {
+      // The subject lock before the record, in the order `happened` takes
+      // them, so an edit of the post cannot deadlock with a refused verdict.
+      use Nil <- result.try(
+        wiring.lock_subject(tx, opened.subject)
+        |> result.map_error(decisions.StoreFailed),
+      )
       use card <- result.try(decisions.resume(
         state.desk,
         tx,
         opened.ticket,
         by: person.validator,
       ))
-      use _ <- result.try(case person.role {
+      use answer <- result.try(case person.role {
         Moderating -> decisions.decide(state.desk, tx, card, opened.verdict)
-        Reviewing -> decisions.review(state.desk, tx, card, opened.verdict)
+        Reviewing ->
+          decisions.review(state.desk, tx, card, opened.verdict)
+          |> result.map(decisions.VerdictStands)
       })
-      store.remove(tx, wiring.claims, decisions.key_to_string(id))
-      Ok(Nil)
+      use Nil <- result.try(case answer {
+        decisions.VerdictStands(_) -> {
+          store.remove(tx, wiring.claims, decisions.key_to_string(id))
+          Ok(Nil)
+        }
+        // The tool refused the verdict, not the person: the card ends for
+        // everyone, with the attempt on the record.
+        decisions.VerdictRefused(..) -> {
+          use _ <- result.map(decisions.happened(
+            state.desk,
+            tx,
+            point.release_refused,
+            about: opened.subject,
+          ))
+          release_claim(tx, id, person.validator.subject)
+        }
+      })
+      Ok(answer)
     })
   case outcome {
-    Ok(Nil) -> {
+    Ok(decisions.VerdictStands(_)) -> {
       sinal.emit(
         telemetry.verdict_given(),
         telemetry.Count(1),
@@ -427,66 +455,52 @@ fn give(state: State, opened: Opened, tries: Int) -> State {
       }
       State(..state, snapshot:)
     }
+    Ok(decisions.VerdictRefused(refusal:, ..)) ->
+      refused(state, opened, stale: False, reason: case refusal {
+        decisions.ToolRefused(reason:) -> reason
+        decisions.PolicyDenies(reason:) -> reason.category
+      })
+    Error(decisions.StoreFailed(port.Unavailable(detail:))) ->
+      panic as { "the verdict's outcome is unknown: " <> detail }
     Error(refusal) ->
       case decisions.disposition(refusal), tries > 1 {
-        decisions.Retry, True -> {
+        decisions.Backoff, True -> {
           process.sleep(5)
           give(state, opened, tries - 1)
         }
-        _, _ -> refused(state, opened, refusal)
+        _, _ -> {
+          let _ =
+            store.transaction(state.store, fn(tx) {
+              release_claim(tx, id, person.validator.subject)
+              Ok(Nil)
+            })
+          refused(
+            state,
+            opened,
+            stale: refusal == decisions.OutputChanged,
+            reason: decisions.describe(refusal),
+          )
+        }
       }
   }
 }
 
-fn refused(state: State, opened: Opened, refusal: decisions.Refusal) -> State {
-  let me = state.person.validator.subject
+fn refused(
+  state: State,
+  opened: Opened,
+  stale stale: Bool,
+  reason reason: String,
+) -> State {
   let id = opened.ticket.occurrence
-  case refusal {
-    // The tool refused the verdict, not the person: the card ends for
-    // everyone, with the attempt on the record. The process must not go
-    // on without that commit: it crashes still holding the claim, and the
-    // restarted process opens the card again.
-    decisions.ToolRefused(rollback:, ..) -> {
-      let assert Ok(Nil) =
-        store.transaction(state.store, fn(tx) {
-          // The subject lock before the record, in the order `happened`
-          // takes them, so an edit of the post cannot deadlock with this.
-          use Nil <- result.try(
-            wiring.lock_subject(tx, opened.subject)
-            |> result.map_error(decisions.StoreFailed),
-          )
-          use _ <- result.try(decisions.record_refusal(state.desk, tx, rollback))
-          use _ <- result.try(decisions.happened(
-            state.desk,
-            tx,
-            point.release_refused,
-            about: opened.subject,
-          ))
-          release_claim(tx, id, me)
-          Ok(Nil)
-        })
-        as "the refused verdict was not recorded"
-      Nil
-    }
-    _ -> {
-      let _ =
-        store.transaction(state.store, fn(tx) {
-          release_claim(tx, id, me)
-          Ok(Nil)
-        })
-      Nil
-    }
-  }
-  let stale = refusal == decisions.OutputChanged
   sinal.emit(
     telemetry.card_refused(),
     telemetry.Count(1),
     telemetry.Refused(
       source: state.source,
       occurrence: decisions.key_to_string(id),
-      moderator: me,
+      moderator: state.person.validator.subject,
       stale:,
-      reason: decisions.describe(refusal),
+      reason:,
     ),
   )
   State(..state, refused: Some(id), snapshot: case stale {
@@ -525,7 +539,7 @@ pub fn decide_now(
   validator: Validator,
   id: decisions.Key,
   verdict: Verdict(Action),
-) -> Result(occurrence.Occurrence(Action), decisions.Refusal) {
+) -> Result(decisions.VerdictAnswer(Action), decisions.Refusal) {
   store.transaction(s, fn(tx) {
     use card <- result.try(decisions.open(
       desk,
