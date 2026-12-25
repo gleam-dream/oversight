@@ -36,7 +36,7 @@ pub fn build(
       case
         list.find_map(request.messages, fn(message) {
           case message {
-            model.ToolResultMessage(_, content) -> Ok(content)
+            model.ToolResultMessage(content:, ..) -> Ok(content)
             _ -> Error(Nil)
           }
         })

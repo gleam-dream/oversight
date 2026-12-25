@@ -34,7 +34,7 @@ pub fn ordinary_public_release_test() {
   let assert Ok(handle) =
     fabric.start(runs, agent, run.new_id(), context, "release", None)
   finished(handle)
-  let assert run.Succeeded(raw) = action(handle).state
+  let assert run.Succeeded(content: raw, ..) = action(handle).state
   codec.decode_json(domain.release_codec(), raw)
   |> should.equal(
     Ok(domain.Release("ordinary", domain.Revision(1), f.principal)),
@@ -195,7 +195,7 @@ pub fn a_new_driver_resumes_durable_approval_without_duplicate_release_test() {
     let assert Ok(_) =
       fabric.approve(handle, reference, proof(f, gate, waiting), context)
     finished(handle)
-    let assert run.Succeeded(_) = action(handle).state
+    let assert run.Succeeded(..) = action(handle).state
     archive.releases(f.db, "restarted")
     |> should.equal([#(1, "embargoed minutes", "archivist")])
   })
