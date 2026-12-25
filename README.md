@@ -61,8 +61,8 @@ holds its inputs once, and follow its
   [`document_job_codec`](apps/extractor/src/extractor/generated/document_job_codec.gleam),
   is generated from the typed definition in
   [`document_job_definition.gleam`](apps/extractor/test/document_job_definition.gleam);
-  `gleam test` fails when the definition changes and the committed module was not
-  regenerated.
+  `scripts/test-applications.sh extractor` fails when the committed module is not
+  what the definition generates.
 - **Combinators:** every other codec, such as the extractor
   [invoice](apps/extractor/src/extractor/invoice.gleam), whose date check and
   total that depends on the decoded lines the generator cannot express. On 2.2.0
