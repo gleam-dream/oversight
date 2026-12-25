@@ -9,7 +9,7 @@
 let
   inherit (pkgs) lib;
   database = gleam.testServices.postgresql {
-    package = pkgs.postgresql_16;
+    package = pkgs.postgresql_17;
     init = "create role app login superuser; create database app owner app;";
     env = {
       PGHOST = "127.0.0.1";

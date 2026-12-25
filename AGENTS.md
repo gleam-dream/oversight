@@ -15,7 +15,7 @@
 
 - When updating dependency pins, reconcile affected `manifest.toml` files in examples, consumers and nested packages through Gleam, then run the full repository gate; updating the root lock alone is insufficient.
 
-- `nix develop` supplies Gleam, Erlang/OTP 29, rebar3, Elixir, Python with jsonschema, PostgreSQL 16 and lefthook. Run each experiment from its documented directory in this shell.
+- `nix develop` supplies Gleam, Erlang/OTP 29, rebar3, Elixir, Python with jsonschema, PostgreSQL 17 and lefthook. Run each experiment from its documented directory in this shell.
 - `apps/scripts/with-postgres.sh` creates and removes a disposable PostgreSQL cluster. No existing database or live provider is needed.
 - Use repository-scoped Git, respect each sibling repository's instructions, and never read or copy credential files such as `.env.local`.
 - Published sibling libraries use Hex version requirements. Integration packages are not on Hex: each is a Git+path dependency whose `ref` is its release tag (`<package>-v<version>`), and each project's `manifest.toml` locks the commit ([ADR 0040](docs/adr/0040-pin-integration-packages-to-their-release-tags.md)). Reconcile updates with `gleam deps update <package>`; no job does it. Historical oracle versions remain frozen. Oracle comparisons fetch hash-pinned inputs lazily into the Nix store, never on shell entry.
@@ -33,6 +33,7 @@
 - Retained experiments: `nix develop --command bash scripts/test-experiments.sh`. Fabric record compatibility is the one experiment outside this profile; run it by hand from a Fabric checkout with Git history (see its README).
 - All applications: `nix develop --command bash scripts/test-applications.sh`.
 - Shared design validation: `nix run .#design-gate-check -- docs/design`.
+- Merged but unreleased library commits: change them in `scripts/unreleased.toml`, then run `nix develop --command python3 -B scripts/unreleased.py [name...]`.
 - Unpublished sibling changes: `nix develop --command python3 -B scripts/local_sources.py --output <new-directory>`, then run the consumer from the copy.
 - Optional design tools: `nix run .#design-gate-render -- docs/design docs/design/design-layer.pdf` and `nix run .#design-gate-context -- docs/design --estimate`.
 

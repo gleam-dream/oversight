@@ -1,0 +1,25 @@
+# One commit for each library repository, the head of its main branch while the
+# next releases are tested together. To move a library, change its commit here
+# and run, inside `nix develop`:
+#
+#   python3 -B scripts/unreleased.py
+#
+# Grind (#81, #82) and Decisions (#118) move once more before the release.
+# waldo and test_impact have no consumer in this repository.
+#
+# json_blueprint is absent on purpose, so the consumers take 4.0.0 from Hex: its
+# main branch removed `codec.success`, which decisions and fabric still call.
+# Add its commit once both have moved.
+
+[commits]
+correio = "fac06d267f801d4c5f04be9453a7770d75d771d8"
+decisions = "4f3aa30b8c3fedd37d61d95779a10e8dd5f101ad"
+fabric = "51a178f9c38aee363eb0c7d9a64644d7a5b35f3b"
+grind = "7fe66b2dec4be151dbab858a676e74082b6ab1d2"
+hellhound = "96d856e7ae03636b0bb1221acfc4c587484c28fa"
+http_gun = "3d98b844850394f462b08351de52bf7aafcf67ad"
+llm_wire = "7ea46d326dc6c95b8384dcdbeab3fcbe4871ba72"
+relay = "9b086f240486d2c16f420dc6cf18f5d8b0fbd7e5"
+retrace = "2efc82b87f871f869cd2dc3f46fcb30239a55340"
+saga = "48b91692dbddfce0d4ef3d54f4dc94fd93ecba01"
+sinal = "8a965375b642415de6e5801735b44f6fbbe22ae5"
