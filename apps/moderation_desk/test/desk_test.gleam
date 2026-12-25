@@ -85,7 +85,7 @@ pub fn a_card_corrected_by_a_senior_is_refused_as_stale_test() {
       within: 5000,
     )
   let correction = domain.Escalate("repeated harassment")
-  let assert Ok(corrected) =
+  let assert Ok(decisions.VerdictStands(corrected)) =
     desk.decide_now(
       s,
       app.desk_of(a),
@@ -236,7 +236,7 @@ pub fn a_card_shows_drift_when_the_authors_history_changed_test() {
       within: 5000,
     )
   // The first is hidden: the author gets a strike.
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     desk.decide_now(
       app.store_of(a),
       app.desk_of(a),

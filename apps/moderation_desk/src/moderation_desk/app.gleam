@@ -26,6 +26,7 @@
 
 import decisions.{type Desk, type Ordinary}
 import decisions/learning
+import decisions/page
 import decisions/store as port
 import decisions/vocabulary
 import decisions_otp/runtime
@@ -359,7 +360,7 @@ fn records(
   after: option.Option(store.Cursor),
   so_far: List(decisions.Key),
 ) -> List(decisions.Key) {
-  let page = store.occurrences_of(s, point.name, after:, limit: 1000)
+  let page = store.occurrences_of(s, point.name, after:, limit: page.size(1000))
   let so_far = list.append(so_far, page.ids)
   case page.next {
     Some(next) -> records(s, Some(next), so_far)

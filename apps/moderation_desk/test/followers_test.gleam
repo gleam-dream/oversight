@@ -157,7 +157,7 @@ pub fn the_escalation_accepts_only_what_the_standing_approvals_meet_test() {
       },
       within: 5000,
     )
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     desk.decide_now(
       s,
       app.desk_of(a),
@@ -165,7 +165,7 @@ pub fn the_escalation_accepts_only_what_the_standing_approvals_meet_test() {
       support.key(first),
       Approve,
     )
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     desk.decide_now(
       s,
       app.desk_of(a),
@@ -259,7 +259,7 @@ pub fn a_rejection_hides_the_post_pending_review_test() {
   support.receive_all(a, [post])
   let assert True =
     app.wait_until(fn() { support.awaiting(a, post) != [] }, within: 5000)
-  let assert Ok(_) =
+  let assert Ok(decisions.VerdictStands(_)) =
     desk.decide_now(
       app.store_of(a),
       app.desk_of(a),
