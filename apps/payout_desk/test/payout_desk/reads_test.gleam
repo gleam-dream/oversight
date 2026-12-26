@@ -20,6 +20,7 @@ import decisions/wire
 import decisions_fabric
 import decisions_postgres
 import fabric
+import fabric/media
 import fabric/run
 import fabric/tool
 import gleam/erlang/process.{type Subject}
@@ -729,6 +730,71 @@ pub fn a_run_whose_reads_are_envelopes_is_a_failed_attempt_and_a_fresh_run_files
   assert agent_job.state == job.Succeeded
   // The failed try delivered the job again without a counted attempt.
   assert agent_job.attempt == 1
+}
+
+/// The agent's tools with a dispute read that returns a picture beside the
+/// dispute. No deployed version declares it so.
+fn with_a_picture() -> List(tool.Tool(Session)) {
+  payout_agent.tools_with(
+    dispute: tool.bind_with_media(
+      domain.dispute_read(),
+      fn(session: Session, _call, q: OrderQuery) {
+        db.dispute(session.db, q.order)
+        |> result.map(fn(dispute) { #(dispute, [media.png(<<1, 2, 3>>)]) })
+      },
+      fn(error) { tool.Explain(db.describe(error)) },
+    ),
+    propose: payout_agent.propose_tool(),
+  )
+}
+
+/// A run whose dispute read gave the model a picture is not filed, because
+/// the record holds only the text of a read. The job ends with the reason,
+/// since the ended run answers the same on every delivery. Nothing is
+/// recommended, and the request stays open until its deadline.
+pub fn a_run_whose_read_returned_media_files_nothing_test() {
+  use running <- support.with_app("pictured", fn(s) {
+    app.Settings(..s, consumers: False)
+  })
+  let order = "O-7111"
+  let assert Ok(Nil) =
+    world.disputed(
+      running.db,
+      order:,
+      status: "partial",
+      owed_cents: 8000,
+      fee_cents: 2000,
+    )
+  let request = world.request("r-k11", order)
+  let assert Ok(pictured) =
+    payout_agent.build(
+      payout_agent.recommender_id,
+      payout_agent.Careful,
+      fn() { False },
+      with_a_picture,
+    )
+  let assert Ok(payout_agent.HandedOver(..)) =
+    payout_agent.drive(
+      running.deps.runs,
+      pictured,
+      Session(
+        request: request.id,
+        seller: request.seller,
+        db: running.db,
+        settled: None,
+      ),
+      id: payout_agent.run_id(request.id, 0),
+      prompt: payout_agent.prompt(request),
+      within: duration.seconds(10),
+    )
+  let assert Ok(Nil) = app.request(running, request, requested_by: world.fiona)
+
+  assert jobs.propose(running.deps, running.db, request.id)
+    == worker.Discarded("the read " <> domain.read_dispute <> " returned media")
+  assert db.occurrence_of(running.db, request.id) == Ok(None)
+  let assert decisions.NotBegun(pending) = record(running, request.id)
+  assert pending.attempts == []
+  assert pending.ended == None
 }
 
 /// Every run of a request's agent fails, and the request allows three

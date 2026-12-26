@@ -729,11 +729,13 @@ fn admit(
   ]
   case decisions_fabric.received(snapshot, reads:) {
     // `drive` hands over only a run that ended, and the three reads are
-    // three tools, so neither refusal is reached.
+    // three tools that return no media, so no refusal is reached.
     Error(decisions_fabric.NotFinished) ->
       worker.Failed("the handed-over run has not finished")
     Error(decisions_fabric.ListedTwice(name:)) ->
       worker.Failed("the read " <> name <> " is listed twice")
+    Error(decisions_fabric.ReadWithMedia(name:)) ->
+      worker.Discarded("the read " <> name <> " returned media")
     Ok(received) -> {
       // The payout the call asks for, when it is one: the signals compare
       // its amount with what the dispute owes.
