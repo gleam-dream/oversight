@@ -10,6 +10,7 @@ import extractor/outcome
 import extractor/scripted
 import extractor/store
 import extractor/telemetry
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
 import gleam/list
@@ -32,6 +33,7 @@ import llm_wire
 import llm_wire/error
 import llm_wire/message
 import llm_wire/testing as wire_testing
+import pog
 import sinal
 
 pub fn main() -> Nil {
@@ -155,6 +157,25 @@ pub fn batch_is_extracted_and_stored_test() {
   assert stored.row_id == acme_row
   assert stored.provider == "openai"
   assert stored.invoice == fixtures.acme()
+}
+
+/// A stored invoice that its codec refuses is an error with the place and the
+/// codec's reason, not a row.
+pub fn a_stored_invoice_that_does_not_decode_is_an_error_test() -> Nil {
+  use context <- with_pipeline("extract_damaged", fixtures.batch(), live)
+  let db = jobs.connection(context.pipeline)
+  let assert Ok(_) = store.save(db, "damaged", "openai", fixtures.acme())
+  let assert Ok(_) =
+    pog.query(
+      "update extracted_invoices
+       set payload = jsonb_set(payload, '{total_cents}', '1')
+       where document_id = 'damaged'",
+    )
+    |> pog.execute(db)
+  let assert Error(pog.UnexpectedResultType([
+    decode.DecodeError(expected: "Invoice", found: reason, path: ["payload"]),
+  ])) = store.find(db, "damaged")
+  assert string.contains(reason, "total 1 differs from line sum")
 }
 
 // Advanced: provider portability ------------------------------------------
