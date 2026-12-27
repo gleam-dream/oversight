@@ -205,7 +205,8 @@ fn fetch(
   use validated <- result.try(
     contract.validate(policy.contract, raw) |> result.map_error(Schema),
   )
-  contract.decode(policy.codec, validated) |> result.map_error(Decode)
+  codec.decode(policy.codec, contract.value(validated))
+  |> result.map_error(Decode)
 }
 
 fn pages(
@@ -354,16 +355,19 @@ fn replay() {
       page_codec(Historical),
       Page(
         Instrument("synthetic-spectrometer"),
-        [Measurement(500, 42)],
+        [Measurement(500, 420)],
         Some(2),
       ),
     )
   let assert Ok(validated) =
     contract.validate(runtime_policy(Historical).contract, raw)
-  let assert Error(codec.DecodeError([], codec.ContractMismatch)) =
-    contract.decode(page_codec(Strict), validated)
+  // The older contract accepted the value. The stricter codec still checks it.
+  let assert Error(codec.DecodeError(path, codec.IntegerOutsideRange(0, 100))) =
+    codec.decode(page_codec(Strict), contract.value(validated))
+  assert path
+    == [codec.Field("measurements"), codec.Index(0), codec.Field("counts")]
   io.println(
-    "PASS evolution: located range drift and explicit ContractMismatch",
+    "PASS evolution: range drift is located in a contract and in a codec",
   )
 
   let client = playback("cancel")

@@ -21,6 +21,7 @@ import grind/queue
 import grind/worker
 import http_gun
 import json/blueprint/codec
+import json/blueprint/value
 import pog
 
 pub type Extracted {
@@ -100,16 +101,20 @@ pub fn attempt(
 
 // Codecs ------------------------------------------------------------------
 
-/// One Blueprint codec serves as the Grind codec: `to_json` and `decoder`
-/// replace a hand-written gleam_json twin. A value the codec rejects fails
-/// `submit` with `InvalidInput` instead of panicking.
+/// One Blueprint codec serves as the Grind codec, in place of a hand-written
+/// gleam_json twin. A value the codec rejects fails `submit` with
+/// `InvalidInput` instead of panicking. The text is what Grind stored, so it is
+/// read without json_blueprint's limits for untrusted input.
 fn grind_codec(blueprint: codec.Codec(a)) -> worker.Codec(a) {
-  worker.codec(
-    fn(value) {
-      codec.to_json(blueprint, value)
+  worker.json_codec(
+    encode: fn(item) {
+      codec.to_json(blueprint, item)
       |> result.map_error(codec.describe_encode_error)
     },
-    codec.decoder(blueprint),
+    decode: fn(text) {
+      codec.decode_json_with_limits(blueprint, text, value.unlimited())
+      |> result.map_error(codec.describe_decode_error)
+    },
   )
 }
 

@@ -113,12 +113,7 @@ fn line_item_codec() -> codec.Codec(LineItem) {
 }
 
 fn date_codec() -> codec.Codec(String) {
-  codec.try_map(
-    codec.string(),
-    decode: check_date,
-    encode: Ok,
-    placeholder: "1970-01-01",
-  )
+  codec.try_map(codec.string(), decode: check_date, encode: Ok)
   |> codec.describe("Issue date as YYYY-MM-DD")
 }
 

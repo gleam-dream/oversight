@@ -84,7 +84,6 @@ pub fn cents_codec() -> Codec(Cents) {
     codec.integer_between(1, max_cents),
     decode: cents,
     encode: fn(amount) { Ok(cents_to_int(amount)) },
-    placeholder: Cents(1),
   )
 }
 

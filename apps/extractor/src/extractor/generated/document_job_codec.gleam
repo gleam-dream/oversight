@@ -433,6 +433,5 @@ pub fn document_job_codec() -> codec.Codec(document_job.DocumentJob) {
     strict_decode: document_job_compiled_strict_decode,
     text_encode: encode_document_job_json,
     schema: document_job_schema(),
-    placeholder: fn() { document_job.from_fields(#(#("", ""), llm.OpenAi)) },
   )
 }

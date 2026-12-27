@@ -83,14 +83,7 @@ pub fn find(
     use document_id <- decode.field(1, decode.string)
     use provider <- decode.field(2, decode.string)
     use payload <- decode.field(3, decode.string)
-    case codec.decode_json(invoice.codec(), payload) {
-      Ok(invoice) -> decode.success(Stored(id, document_id, provider, invoice))
-      Error(_) ->
-        decode.failure(
-          Stored(id, document_id, provider, codec.placeholder(invoice.codec())),
-          "Invoice",
-        )
-    }
+    decode.success(#(id, document_id, provider, payload))
   }
   pog.query(
     "select id, document_id, provider, payload::text
@@ -99,7 +92,24 @@ pub fn find(
   |> pog.parameter(pog.text(document_id))
   |> pog.returning(row)
   |> pog.execute(db)
-  |> result.map(fn(returned) { returned.rows })
+  |> result.try(fn(returned) { list.try_map(returned.rows, stored) })
+}
+
+fn stored(
+  row: #(Int, String, String, String),
+) -> Result(Stored, pog.QueryError) {
+  let #(id, document_id, provider, payload) = row
+  case codec.decode_json(invoice.codec(), payload) {
+    Ok(invoice) -> Ok(Stored(id, document_id, provider, invoice))
+    Error(error) ->
+      Error(
+        pog.UnexpectedResultType([
+          decode.DecodeError("Invoice", codec.describe_decode_error(error), [
+            "payload",
+          ]),
+        ]),
+      )
+  }
 }
 
 pub fn count(db: pog.Connection) -> Result(Int, pog.QueryError) {
