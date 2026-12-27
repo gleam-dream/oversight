@@ -304,12 +304,7 @@ pub fn validator(name: String, holds: List(String)) -> Validator {
 // -- Codecs --------------------------------------------------------------------
 
 fn date() -> Codec(String) {
-  codec.try_map(
-    codec.string(),
-    decode: check_date,
-    encode: Ok,
-    placeholder: "1970-01-01",
-  )
+  codec.try_map(codec.string(), decode: check_date, encode: Ok)
   |> codec.describe("A date as YYYY-MM-DD")
 }
 

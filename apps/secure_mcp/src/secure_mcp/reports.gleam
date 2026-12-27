@@ -2,7 +2,7 @@
 ////
 //// Every wire type has one Blueprint codec. Relay uses it for the tool
 //// contract (JSON Schema for discovery); Grind workers use the same codec
-//// through `codec.to_json` and `codec.decoder`, so the two cannot disagree.
+//// through `worker.json_codec`, so the two cannot disagree.
 
 import gleam/erlang/process
 import gleam/option.{type Option}
@@ -10,6 +10,7 @@ import gleam/result
 import gleam/string
 import grind/worker
 import json/blueprint/codec
+import json/blueprint/value
 
 /// Tool input of `generate_report`. The owner is never taken from the client.
 pub type ReportRequest {
@@ -111,12 +112,7 @@ fn non_empty(inner: codec.Codec(String)) -> codec.Codec(String) {
       _ -> Ok(text)
     }
   }
-  codec.try_map(
-    inner,
-    decode: check,
-    encode: check,
-    placeholder: codec.placeholder(inner),
-  )
+  codec.try_map(inner, decode: check, encode: Ok)
 }
 
 pub fn report_codec() -> codec.Codec(Report) {
@@ -152,14 +148,18 @@ pub fn status_codec() -> codec.Codec(ReportStatus) {
 /// The one bridge: a Blueprint codec as a Grind codec. A value the codec
 /// cannot encode is rejected with the codec's own message, so Grind fails the
 /// submit (`InvalidInput`) or ends the job instead of storing something
-/// unreadable.
+/// unreadable. The text is what Grind stored, so it is read without
+/// json_blueprint's limits for untrusted input.
 fn grind(codec: codec.Codec(a)) -> worker.Codec(a) {
-  worker.codec(
-    fn(value) {
-      codec.to_json(codec, value)
+  worker.json_codec(
+    encode: fn(item) {
+      codec.to_json(codec, item)
       |> result.map_error(codec.describe_encode_error)
     },
-    codec.decoder(codec),
+    decode: fn(text) {
+      codec.decode_json_with_limits(codec, text, value.unlimited())
+      |> result.map_error(codec.describe_decode_error)
+    },
   )
 }
 
