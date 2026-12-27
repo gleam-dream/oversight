@@ -8,16 +8,23 @@ import decisions/fact
 import decisions/occurrence
 import decisions/page
 import decisions/policy
-import decisions/vocabulary.{Agent, Approve, Reason, Reject}
+import decisions/store
+import decisions/vocabulary.{
+  Agent, Approve, Manifest, Reason, Recommendation, Reject, RuleFired, Rules,
+  Subject, Trigger,
+}
+import decisions_postgres
 import decisions_postgres/queue
 import gleam/list
 import gleam/option.{Some}
+import gleam/result
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
 import payout_desk/app
 import payout_desk/db
-import payout_desk/domain
+import payout_desk/desks
+import payout_desk/domain.{Payout}
 import support
 
 pub fn a_small_payout_the_seller_won_proceeds_by_policy_test() {
@@ -55,6 +62,60 @@ pub fn a_seller_with_chargebacks_is_assessed_by_risk_first_test() {
     )
   assert list.map(about, fn(s) { s.point }) |> list.sort(string.compare)
     == ["payout", "risk"]
+}
+
+/// Another transaction holds the risk assessment's key past the lock
+/// timeout, so the consulted desk refuses for a busy store. The payout's own
+/// call answers that it may be sent again and records nothing, and the next
+/// one is assessed.
+pub fn a_busy_risk_desk_is_not_a_failed_consult_test() {
+  use running <- support.with_app("risk_busy", fn(s) { s })
+  let assert Ok(Nil) = db.add_chargeback(running.db, "dora", 10)
+  let assert Ok(Nil) = db.add_chargeback(running.db, "dora", 40)
+  let assert Ok(short) = store.lock_timeout(milliseconds: 200)
+  let desks =
+    desks.Desks(
+      ..running.desks,
+      port: decisions_postgres.port(decisions_postgres.with_lock_timeout(
+        running.store,
+        Some(short),
+      )),
+    )
+  let key = support.payout_key("r-busy")
+  let recommend = fn() {
+    decisions_postgres.transaction(running.deps.pool, fn(tx) {
+      decisions.recommend_once(
+        desks.payout(desks),
+        tx,
+        key:,
+        trigger: Trigger("request", "r-busy"),
+        about: Subject("seller", "dora"),
+        proposal: decisions.proposal(
+          context: Manifest(refs: [], renderer: "payout-1"),
+          recommending: Recommendation(
+            output: Payout("dora", "O-3002", support.cents(8000), "partial"),
+            by: Rules(name: "test", version: "1"),
+            explanation: RuleFired("test"),
+            signals: [fact.set(domain.recent_chargeback(), True)],
+            reads: vocabulary.no_reads,
+          ),
+        ),
+      )
+      |> result.try(decisions.once_occurrence)
+    })
+  }
+  let risk = support.key("risk:" <> decisions.key_to_string(key))
+  let held =
+    decisions_postgres.transaction(running.deps.pool, fn(tx) {
+      // Looking at the key locks it for this transaction.
+      assert decisions.attempt(desks.risk(desks), tx, key: risk)
+        == Error(decisions.NotExpected)
+      Ok(support.first(support.race(1, fn(_) { recommend() })))
+    })
+  let assert Ok(Error(decisions.StoreFailed(store.Contended(_)) as busy)) = held
+  assert decisions.disposition(busy) == decisions.Redeliver
+  let assert Ok(known) = recommend()
+  assert known.informed == [fact.set(domain.risk_level(), "high")]
 }
 
 pub fn a_rejection_is_told_with_its_reason_test() {
