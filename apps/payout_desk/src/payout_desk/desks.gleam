@@ -16,7 +16,6 @@ import decisions.{type Desk, type Gated, type Key, type Ordinary, Gated}
 import decisions/fact
 import decisions/key
 import decisions/store.{type Port}
-import decisions/tries
 import decisions/vocabulary.{
   type Manifest, type Ref, FromOccurrence, Manifest, ParentOccurrence,
   Recommendation, Ref, RuleFired, Rules, Subject, Trigger,
@@ -59,7 +58,10 @@ pub fn payout(desks: Desks) -> Desk(Payout, Ordinary, Tx) {
     case consultation.point == domain.risk_point_name {
       True ->
         assess(desks, tx, consultation.occurrence, consultation.subject.id)
-      False -> Error("no point answers " <> consultation.point)
+      False ->
+        Error(decisions.ApplicationFailed(
+          "no point answers " <> consultation.point,
+        ))
     }
   })
 }
@@ -204,36 +206,33 @@ fn write_instruction(desks: Desks) -> Gated(Payout, Tx) {
 }
 
 /// The consult handler: the risk rule recommends about the seller, once
-/// per consulting payout. The rule answers in the consulting transaction,
-/// so its expectation is written with the recommendation and allows that
-/// one try; a recommendation written with its expectation is never late,
-/// so `recommend_by` bounds nothing here.
+/// per consulting payout, in the consulting transaction.
 fn assess(
   desks: Desks,
   tx: Tx,
   payout: Key,
   seller: String,
-) -> Result(Nil, String) {
+) -> Result(Nil, decisions.HandlerFailure) {
   use chargebacks <- result.try(
     db.chargebacks_90_days(decisions_postgres.connection(tx), seller)
-    |> result.map_error(db.describe),
+    |> result.map_error(fn(error) {
+      decisions.ApplicationFailed(db.describe(error))
+    }),
   )
   let payout_id = decisions.key_to_string(payout)
   // A payout key is at most 71 bytes (`jobs.request_key`), so this one fits.
   use risk_key <- result.try(
-    decisions.key("risk:" <> payout_id) |> result.map_error(key.describe),
+    decisions.key("risk:" <> payout_id)
+    |> result.map_error(fn(error) {
+      decisions.ApplicationFailed(key.describe(error))
+    }),
   )
   decisions.recommend_once(
     risk(desks),
     tx,
     key: risk_key,
-    expectation: decisions.expectation(
-      trigger: Trigger(kind: "consultation", id: payout_id),
-      about: Subject(kind: "seller", id: seller),
-      // Bounds nothing: the recommendation is written with its expectation.
-      recommend_by: decisions.Within(duration.minutes(1)),
-      tries: tries.one,
-    ),
+    trigger: Trigger(kind: "consultation", id: payout_id),
+    about: Subject(kind: "seller", id: seller),
     proposal: decisions.proposal(
       context: Manifest(
         refs: [Ref("chargebacks_90_days", seller, int.to_string(chargebacks))],
@@ -250,7 +249,7 @@ fn assess(
       |> decisions.hanging_from(FromOccurrence(payout)),
   )
   |> result.replace(Nil)
-  |> result.map_error(decisions.describe)
+  |> result.map_error(decisions.DeskRefused)
 }
 
 /// The risk point's gated tool: its released answer becomes a fact of the
@@ -273,14 +272,7 @@ fn inform_payout(desks: Desks) -> Gated(Risk, Tx) {
         facts: [fact.set(domain.risk_level(), answer.level)],
       )
       |> result.replace(Nil)
-      |> result.map_error(fn(refusal) {
-        case decisions.disposition(refusal) {
-          decisions.Redeliver | decisions.Backoff ->
-            vocabulary.Unsure(decisions.describe(refusal))
-          decisions.SetAside | decisions.Drop ->
-            vocabulary.Refuse(decisions.describe(refusal))
-        }
-      })
+      |> result.map_error(decisions.stop_for)
     },
   )
 }
