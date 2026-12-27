@@ -285,7 +285,8 @@ pub fn a_late_recommendation_finds_the_key_ended_and_writes_nothing_test() {
       env.app.desk,
       _,
       key:,
-      expectation: jobs.expectation(env.app.env, first),
+      trigger: domain.trigger(first.id),
+      about: domain.subject(first.contact),
       proposal: decisions.proposal(
         context: llm.manifest(first),
         recommending: Recommendation(

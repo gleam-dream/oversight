@@ -6,7 +6,6 @@ import decisions
 import decisions/fact
 import decisions/model
 import decisions/occurrence.{type Occurrence}
-import decisions/tries
 import decisions/vocabulary.{
   type Recommender, FromRun, Manifest, Recommendation, RunAction, Subject,
   Trigger,
@@ -345,13 +344,6 @@ pub fn filed_before(
     )
     |> decisions.asked_by(world.fiona)
     |> decisions.hanging_from(FromRun(run.id_to_string(action.run)))
-  let expectation =
-    decisions.expectation(
-      trigger: Trigger("request", request.id),
-      about: Subject("seller", request.seller),
-      recommend_by: decisions.Within(duration.hours(48)),
-      tries: tries.one,
-    )
   let assert Ok(known) =
     decisions_postgres.transaction_with(
       running.deps.pool,
@@ -362,7 +354,8 @@ pub fn filed_before(
             app.payout_desk(running),
             tx,
             key: payout_key(request.id),
-            expectation:,
+            trigger: Trigger("request", request.id),
+            about: Subject("seller", request.seller),
             proposal:,
           )
           |> result.try(decisions.once_occurrence)
