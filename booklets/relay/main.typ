@@ -167,12 +167,13 @@ Relay makes the contract a value. A `tool.Definition(input, output)` holds a val
 ```erlang
 pub fn greet() -> tool.Definition(String, String) {
   let input = {
+    use <- codec.record
     use name <- codec.field(
       "name",
       codec.string(),
       get: fn(name) { name },
     )
-    codec.success(name)
+    codec.build(name)
   }
   tool.define("greet", input, codec.string())
 }

@@ -77,9 +77,12 @@ Each Fabric application passes `agent.build` a builder, and Fabric builds
 the agent in each process that runs it, so a run copies the builder and its
 captures instead of the built agent with its tool codecs
 ([Fabric ADR 0023](https://github.com/gleam-dream/fabric/blob/main/docs/adr/0023-build-the-agent-in-each-process-from-its-builder.md)).
-Until the next releases, every application takes the Gleam Dream libraries,
-JSON Blueprint included, from the unreleased commits in
-[`scripts/unreleased.toml`](scripts/unreleased.toml).
+Every application takes the Gleam Dream libraries from Hex, on JSON Blueprint 5:
+Fabric 0.13, LLM Wire 0.8, Relay 0.6, decisions 0.9, Hellhound 0.6, Grind 0.5
+and Correio 0.5. The packages that are not on Hex come from their release tags:
+`fabric_postgres` 0.12.0, `fabric_sandbox` 0.5.0, `decisions_otp` 0.9.0,
+`decisions_postgres` 0.10.0, `decisions_fabric` 0.8.0, `saga_postgres` 0.2.1 and
+`correio_mailbox` 0.3.1.
 
 ## Run an example
 

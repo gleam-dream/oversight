@@ -33,7 +33,6 @@
 - Retained experiments: `nix develop --command bash scripts/test-experiments.sh`. Fabric record compatibility is the one experiment outside this profile; run it by hand from a Fabric checkout with Git history (see its README).
 - All applications: `nix develop --command bash scripts/test-applications.sh`.
 - Shared design validation: `nix run .#design-gate-check -- docs/design`.
-- Merged but unreleased library commits: change them in `scripts/unreleased.toml`, then run `nix develop --command python3 -B scripts/unreleased.py [name...]`.
 - Unpublished sibling changes: `nix develop --command python3 -B scripts/local_sources.py --output <new-directory>`, then run the consumer from the copy.
 - Optional design tools: `nix run .#design-gate-render -- docs/design docs/design/design-layer.pdf` and `nix run .#design-gate-context -- docs/design --estimate`.
 

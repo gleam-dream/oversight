@@ -62,8 +62,7 @@ processes, not state: jobs and sagas resume from PostgreSQL, and the collector s
 empty. The collector is Sinal's bounded collector: its process attaches the telemetry
 handlers and owns them, so they exist exactly while it runs and a restart attaches them
 again. It keeps the newest `Config.telemetry_capacity` entries (10,000 by default);
-`telemetry.usage` reads how many it holds and how many it overwrote. Sinal is pinned to
-an unreleased commit that carries owner-bound handlers and the collector. `Config.port`
+`telemetry.usage` reads how many it holds and how many it overwrote. `Config.port`
 sets the API port; with 0 the listener binds a free port, which
 `app.port` reads and which changes when the listener restarts. `app.stop` stops the
 tree in reverse order and waits for it.

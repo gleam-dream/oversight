@@ -64,13 +64,15 @@
   ("design", "JSON contracts design", "gleam-dream/json_blueprint", jb + "docs/design/contracts/design.typ"),
   ("oracle", "Oracle: references, comparisons and limits", "gleam-dream/json_blueprint", jb + "docs/ORACLE.md"),
   ("practice", "Codec practice", "gleam-dream/json_blueprint", jb + "docs/CODEC-PRACTICE.md"),
-  ("migration", "Migrating to JSON Blueprint 3.0", "gleam-dream/json_blueprint", jb + "docs/MIGRATION.md"),
+  ("migration", "Migrating to JSON Blueprint 5.0", "gleam-dream/json_blueprint", jb + "docs/MIGRATION.md"),
   ("adr1", "Keep schema-aware conversion in Blueprint and expose finite support (ADR 0001)", "gleam-dream/json_blueprint", adr("0001", "schema-aware-ownership-and-finite-support")),
   ("adr2", "Preserve exact wire numbers and name native conversion policies (ADR 0002)", "gleam-dream/json_blueprint", adr("0002", "exact-numbers-and-native-projection")),
-  ("adr4", "Bind record fields by name and separate definition mistakes from input (ADR 0004)", "gleam-dream/json_blueprint", adr("0004", "continuation-records-and-definition-errors")),
   ("adr6", "Match witnesses structurally and keep callback laws with their owner (ADR 0006)", "gleam-dream/json_blueprint", adr("0006", "structural-witnesses-and-uncertified-callbacks")),
   ("adr19", "Bound nesting depth by default (ADR 0019)", "gleam-dream/json_blueprint", adr("0019", "bound-nesting-depth-by-default")),
   ("adr21", "Accept and ignore annotation keywords (ADR 0021)", "gleam-dream/json_blueprint", adr("0021", "accept-and-ignore-annotation-keywords")),
+  ("adr28", "Keep a record's shape independent of the document (ADR 0028)", "gleam-dream/json_blueprint", adr("0028", "keep-a-records-shape-independent-of-the-document")),
+  ("adr29", "Stop at a definition mistake (ADR 0029)", "gleam-dream/json_blueprint", adr("0029", "stop-at-a-definition-mistake")),
+  ("adr30", "Hold no value in a codec, and write only what it reads (ADR 0030)", "gleam-dream/json_blueprint", adr("0030", "hold-no-value-in-a-codec")),
   ("toolhub", "tool_hub: relay_discovery.gleam", "gleam-dream/oversight", "https://github.com/gleam-dream/oversight/blob/main/apps/tool_hub/src/relay_discovery.gleam"),
 )
 
@@ -167,13 +169,13 @@ JSON Blueprint, a Gleam library for JSON codecs and schemas, takes the strict si
 = One Definition, Three Readings
 // ═════════════════════════════════════════════════════════════
 
-#opening[A JSON boundary needs three artefacts: an encoder, a decoder and a schema. Written separately, they drift, and nothing tells you when. This chapter follows the idea of deriving all three from one description, from pickler combinators through lenses to monadic bidirectional programs, and then shows the two ideas JSON Blueprint adds for records: a field written as a continuation that runs in both directions, and a schema discovered by walking that continuation without input.]
+#opening[A JSON boundary needs three artefacts: an encoder, a decoder and a schema. Written separately, they drift, and nothing tells you when. This chapter follows the idea of deriving all three from one description, from pickler combinators through lenses to monadic bidirectional programs, and then shows the two ideas JSON Blueprint adds for records: a field line that hands over a reader instead of a value, and a schema that, because of it, cannot depend on the document.]
 
 == The drift problem
 
 Many mature libraries keep the directions apart. Aeson defines `ToJSON` and `FromJSON` as separate type classes;#cw("aesonh") Elm has separate `Json.Decode` and `Json.Encode` modules.#cw("elm") Deriving both from a type keeps them consistent while defaults fit, but once one direction is written by hand, nothing checks that it inverts the other, and a hand-written schema adds a third copy to keep in step.
 
-#fig(fig-readings(), caption: [One definition, three readings. The same `Codec(User)` encodes, decodes and describes; its placeholder is a stand-in value used only to describe the shape without input.]) <readings>
+#fig(fig-readings(), caption: [One definition, three readings. The same `Codec(User)` encodes, decodes and describes; the schema comes from the definition alone, without any input.]) <readings>
 
 == Picklers, lenses and biparsers
 
@@ -181,13 +183,14 @@ Andrew Kennedy's _Pickler combinators_ (2004) packaged a pickler and an unpickle
 
 Mainstream libraries have converged on the idea. io-ts calls its central value a codec, with `decode` and `encode`;#cw("iots") Zod added bidirectional `z.codec()` in version 4.1;#cw("zodcodec") Haskell's autodocodec derives encoding, decoding and JSON Schema from one codec.#cw("autodocodec") JSON Blueprint's `Codec(a)` belongs to this line: built from its combinators, the three artefacts cannot disagree.#cw("readme")
 
-== The record as a continuation
+== The record as a list of readers
 
-Records are where bidirectional libraries strain. Decoding reads several fields and calls a constructor; encoding takes a record apart. Fixed-arity builders stop at a chosen width, and pipe-style builders bind same-typed fields by position, so two adjacent string fields can be swapped without a type error. JSON Blueprint instead writes each field as a continuation:#cw("adr4")
+Records are where bidirectional libraries strain. Decoding reads several fields and calls a constructor; encoding takes a record apart. Fixed-arity builders stop at a chosen width, and pipe-style builders bind same-typed fields by position, so two adjacent string fields can be swapped without a type error. JSON Blueprint instead gives each field a line that binds one name:#cw("adr28")
 
 #codefile("a record codec")[
 ```rust
 pub fn user_codec() -> Codec(User) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(u) {
     u.name
   })
@@ -196,22 +199,24 @@ pub fn user_codec() -> Codec(User) {
     codec.integer_between(0, 150),
     get: fn(u) { u.age },
   )
-  codec.success(User(name:, age:))
+  codec.build(fn(row) { User(name: name(row), age: age(row)) })
 }
 ```
 ]
 
-Gleam's `use` turns everything below a line into a function passed to the call on that line. Decoding finds the member, decodes it, and calls the rest of the record with the result; encoding reads the field with the getter, encodes it, and calls the rest with the actual value (@field). Fields are bound by name, so the constructor cannot confuse two of the same type. The getter is the `comap` of Xia and colleagues: it focuses the printer on one part before the chain continues.#cw("xia")
+Gleam's `use` turns everything below a line into a function passed to the call on that line. A field line hands that function a _reader_, not a value: `name` is a function that reads the name from a decoded row. Decoding finds each member, decodes it and keeps the results in a row; `build` then calls the constructor with what the readers find there. Encoding reads each field with its getter and encodes it (@field). Fields are bound by name, so the constructor cannot confuse two of the same type. The getter is the `comap` of Xia and colleagues: it focuses the printer on one part.#cw("xia")
 
-#fig(fig-field(), caption: [One field, two directions. Encoding reaches the continuation through the getter, decoding through the member; a refusal by the child codec is reported at `[Field("age")]`.]) <field>
+#fig(fig-field(), caption: [One field, two directions. Encoding takes the value with the getter, decoding from the member; a refusal by the child codec is reported at `[Field("age")]`.]) <field>
 
-Because the continuation receives the decoded value, a later field can depend on an earlier one. An order's `total` can be checked against the sum of its `items` inside the `total` field's codec, so a mismatch is reported at `[Field("total")]` rather than at the root of the record.#cw("design")
+A rule between two fields belongs to the whole record. `codec.verify` takes the finished value and the name of a field: an order's `total` is checked against the sum of its `items` after every field is read, and a mismatch is reported at `[Field("total")]` rather than at the root of the record. The same check runs before the record is written.#cw("adr28")
 
 == Describing without input
 
-A schema must be produced with no JSON to decode and no record to encode. JSON Blueprint walks the continuation with _placeholders_: every codec carries a stand-in value of its type, such as the empty string for a string or the minimum of an integer range, and an optional field passes `None`. The walk records each field's name, child schema and requiredness, and discards the record it builds at the end.#cw("design") The technique carries one rule for the author: names and constraints may not depend on the placeholder values.
+A schema must be produced with no JSON to decode and no record to encode. JSON Blueprint runs the field lines and records each field's name, child schema and requiredness; it calls no getter, no check and not the function given to `build`.#cw("design") This is safe because a decoded value is not in scope where a field is declared, so the shape of a record is the same for every document.
 
-A second distinction follows. A mistake in the codec itself, such as a field named twice or an empty enumeration, is not bad input; it is a programming error, reported separately from decoding failures and checkable up front when a definition is built from run-time data.#cw("adr4") And where the author maps a codec through their own functions, the round-trip laws of lenses become the author's obligation: the type system proves neither inverse nor schema agreement.#cw("design")
+Version 4 handed the decoded value to the lines below, and ran them with stand-in values to describe the record. An author could then write `codec.integer_between(0, max)`, with `max` read from an earlier field. The published schema described the bounds of the stand-in value, so it refused documents that the codec read, and nothing reported the difference. Version 5 does not document the rule better: it hands over readers, and the compiler refuses that code.#cw("adr28")
+
+A second distinction follows. A mistake in the codec itself, such as an empty enumeration, reversed bounds or a field named twice, is not bad input; it is a programming error, and the program stops where the mistake is made or, for a record, at its first use. For labels, bounds and contracts that are loaded at run time, separate constructors return the mistake as an error instead.#cw("adr29") And where the author maps a codec through their own functions, the type system proves neither inverse nor schema agreement. JSON Blueprint checks one half as it writes: `try_map` runs the author's `decode` on what their `encode` returned, and refuses to write a value that it would not read back.#cw("adr30")
 
 // ═════════════════════════════════════════════════════════════
 = The Number Problem
@@ -355,9 +360,9 @@ contract.validate(remote, parsed)
 ```
 ]
 
-A witness becomes typed data through a codec, but only after the library checks that the codec describes the same shape. Two schemas match when they are equal after normalization: properties, labels and variants sorted, descriptions removed, while requiredness, bounds and tuple positions stay significant. A witness validated against bounds 1 to 10 cannot be read by a codec that declares 1 to 11, even if the value fits both.#cw("adr6") Matching by structure rather than identity lets a contract rebuilt from the same document in another process match too.
+A witness becomes typed data through a codec, which reads the accepted JSON and applies its own rules: `codec.decode(input_codec, contract.value(witness))`. The codec does not trust the contract. A witness accepted for bounds 1 to 10 is still refused by a codec that declares 1 to 5, when the value is 7.#cw("adr30") When both sides must agree in full, `contract.same_schema` compares the two contracts once. Two schemas are the same when they are equal after normalization: properties, labels and variants sorted, descriptions removed, while requiredness, bounds and tuple positions stay significant.#cw("adr6") Because it compares structure and not identity, a contract rebuilt from the same document in another process is the same.
 
-#fig(fig-witness(), caption: [From text to a typed value through a runtime contract. The witness carries the accepting schema, so decoding it with a codec first checks that the codec describes the same normalized shape.]) <witness>
+#fig(fig-witness(), caption: [From text to a typed value through a runtime contract. The contract proves that the JSON fits the schema received at run time; the codec then reads it by its own rules and gives the typed value.]) <witness>
 
 The ecosystem uses this for tool calling. The oversight repository's `tool_hub` application wraps each tool it discovers on a remote server in a codec built from the tool's announced input schema, so arguments a model produces are validated against what the server declared before they are sent.#cw("toolhub") Acceptance still proves only what it says: a witness does not show that a native type can hold a number, that a custom codec behaves, or that a model provider will accept the schema.#cw("adr6", "design")
 
@@ -393,7 +398,7 @@ Third, remember that on the BEAM a codec is a value that may be sent between pro
 
 #opening[A JSON boundary should decide once, record the decision in a value, and describe what it decided in a form other programs can check. Each idea in this booklet keeps one of those promises.]
 
-Parsing at the boundary keeps the decision in a type. A bidirectional codec keeps encoding, decoding and description in one definition, in a line of work that runs from picklers through lenses to monadic biparsers; written as continuations, its records bind fields by name, let later fields depend on earlier ones, and can be walked with placeholders to produce a schema. Exact numbers keep the sender's value and separate wire acceptance from native conversion. Strict admission refuses repeated keys and bounds depth as well as bytes. Optionality and nullability are asked separately, records and unions are closed, and schemas are loaded only within a finite profile that refuses rather than drops. Where no static type exists, a witness carries the evidence instead.
+Parsing at the boundary keeps the decision in a type. A bidirectional codec keeps encoding, decoding and description in one definition, in a line of work that runs from picklers through lenses to monadic biparsers; its records bind fields by name through readers, so the shape is the same for every document and the schema needs no input. Exact numbers keep the sender's value and separate wire acceptance from native conversion. Strict admission refuses repeated keys and bounds depth as well as bytes. Optionality and nullability are asked separately, records and unions are closed, and schemas are loaded only within a finite profile that refuses rather than drops. Where no static type exists, a witness carries the evidence instead.
 
 The costs are real and visible: forward-incompatible additions, a schema language far narrower than JSON Schema, and refusals where other libraries would guess. What strictness buys is that every one of those costs is paid at the boundary, in a refusal with a path, rather than later, in a reader that guessed differently.
 
