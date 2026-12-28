@@ -24,9 +24,9 @@ json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", re
 sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
 hellhound = { git = "https://github.com/gleam-dream/hellhound.git", ref = "afff25680db3c19770cf0ff78d137d9439c6c0be" }
 # The commits are in scripts/unreleased.toml until the next releases.
-decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "dc4703dcc423cf9526b54a08d48769401a056696" }
-decisions_otp = { git = "https://github.com/gleam-dream/decisions.git", ref = "dc4703dcc423cf9526b54a08d48769401a056696", path = "integrations/decisions_otp" }
-decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "dc4703dcc423cf9526b54a08d48769401a056696", path = "integrations/decisions_postgres" }
+decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "337e555198e83cebc2aa86773e71dd061ab4f68f" }
+decisions_otp = { git = "https://github.com/gleam-dream/decisions.git", ref = "337e555198e83cebc2aa86773e71dd061ab4f68f", path = "integrations/decisions_otp" }
+decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "337e555198e83cebc2aa86773e71dd061ab4f68f", path = "integrations/decisions_postgres" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

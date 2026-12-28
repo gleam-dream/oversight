@@ -3,7 +3,7 @@
     "fac06d267f801d4c5f04be9453a7770d75d771d8" = "sha256-OewuI8Izz+1qH9WLTgtAfIO36+TfA7RHkxhyvK0HsYY=";
   };
   "https://github.com/gleam-dream/decisions.git" = {
-    "dc4703dcc423cf9526b54a08d48769401a056696" = "sha256-LLP+GhL+pkdKTcFFsKM5EJOx6gS8LcIl4pKxwFjCv6o=";
+    "337e555198e83cebc2aa86773e71dd061ab4f68f" = "sha256-9BJ1FHBXnjysN9fnkY9ymFTRLlMvSOWeQgPpns9CCZ4=";
   };
   "https://github.com/gleam-dream/fabric.git" = {
     "26b0699a1e373530cfdfdfe2c811518f700d7897" = "sha256-HpHXJQSpIT9zxMwAlJwApYgflUFFETHoTetcrVED5zQ=";

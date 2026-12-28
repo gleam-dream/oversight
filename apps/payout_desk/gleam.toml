@@ -25,9 +25,9 @@ hellhound = { git = "https://github.com/gleam-dream/hellhound.git", ref = "afff2
 json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "eaa917af85549a0c1355d91013c1198386cf2b99" }
 sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
 # The commits are in scripts/unreleased.toml until the next releases.
-decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "dc4703dcc423cf9526b54a08d48769401a056696" }
-decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "dc4703dcc423cf9526b54a08d48769401a056696", path = "integrations/decisions_postgres" }
-decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "dc4703dcc423cf9526b54a08d48769401a056696", path = "integrations/decisions_fabric" }
+decisions = { git = "https://github.com/gleam-dream/decisions.git", ref = "337e555198e83cebc2aa86773e71dd061ab4f68f" }
+decisions_postgres = { git = "https://github.com/gleam-dream/decisions.git", ref = "337e555198e83cebc2aa86773e71dd061ab4f68f", path = "integrations/decisions_postgres" }
+decisions_fabric = { git = "https://github.com/gleam-dream/decisions.git", ref = "337e555198e83cebc2aa86773e71dd061ab4f68f", path = "integrations/decisions_fabric" }
 # Only other libraries need these; without a pin they come from Hex.
 http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
 llm_wire = { git = "https://github.com/gleam-dream/llm_wire.git", ref = "db0dd3afa015011aeb5dccbc8513e885e54336d7" }
