@@ -130,7 +130,7 @@
   #outline(title: none, depth: 1)
   #v(1fr)
   #align(center, text(font: sans, size: 6.2pt, fill: slate)[
-    Describes JSON Blueprint 3.0. Code samples are Gleam, typeset with Rust syntax highlighting.])
+    Describes JSON Blueprint 5.0. Code samples are Gleam, typeset with Rust syntax highlighting.])
 ]
 
 #counter(page).update(1)

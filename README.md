@@ -53,7 +53,7 @@ Grind, Fabric or Relay hands it to another process: a worker with the
 dependencies its handler captures, an agent with its tool codecs, a tool list.
 The `gleam-otp` agent skill states that rule for process design in general
 ([source](https://github.com/gleam-dream/gleam-agent-tools/blob/main/skills/gleam-otp/SKILL.md)).
-The applications require JSON Blueprint 2.2.0 or later, where each combinator
+The applications require JSON Blueprint 5, where each combinator
 holds its inputs once, and follow its
 [codec practice guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md):
 
@@ -65,9 +65,9 @@ holds its inputs once, and follow its
   what the definition generates.
 - **Combinators:** every other codec, such as the extractor
   [invoice](apps/extractor/src/extractor/invoice.gleam), whose date check and
-  total that depends on the decoded lines the generator cannot express. On 2.2.0
-  it no longer matters which field builds a child codec; a run-time enum would be
-  built once, before the field chain.
+  total that depends on the decoded lines the generator cannot express. It does
+  not matter which field builds a child codec; a run-time enum would be built
+  once, before `codec.record`.
 - **Copy-cost tests:** extractor, clinic_registration, research_agent,
   payout_desk, secure_mcp and tool_hub each bound the terms they hand to another
   process, as in the
