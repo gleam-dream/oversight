@@ -80,7 +80,7 @@ repositories when porting. Facts that are easy to get wrong:
   `RequireApproval(requirement)` and `HandOver(reason)`. HandOver ends an
   agent run as `HandedOver` and withdraws calls of the same model reply that
   had not started. A graph run takes no handover; it waits for a signal.
-- Decisions: the core is on Hex (0.6); `decisions_otp`, `decisions_postgres`
+- Decisions: the core is on Hex (0.9); `decisions_otp`, `decisions_postgres`
   and `decisions_fabric` are separate packages installed from Git release
   tags. `decisions_fabric` derives the reads of a finished Fabric agent run
   from its record, as the payout desk does. The core is pure and
@@ -111,21 +111,21 @@ repositories when porting. Facts that are easy to get wrong:
 - Correio delivery outcomes: Accepted, NotSent, Rejected, OutcomeUnknown.
 - Relay call outcomes: succeeded, tool refusal, request for more input. Relay
   implements only the MCP `2026-07-28` revision.
-- JSON Blueprint 4.0: text decoders refuse input nested deeper than 128 levels
+- JSON Blueprint 5.0: text decoders refuse input nested deeper than 128 levels
   or larger than 1 MiB by default.
-- Fabric 0.11: `tool.read` binds a read-only tool; a repeated call with the
+- Fabric 0.13: `tool.read` binds a read-only tool; a repeated call with the
   same arguments in one run gets the recorded result. `agent.with_view`
   gives the model a view of its transcript that it edits with four view tools
   (`view_note`, `view_elide`, `view_condense`, `view_recall`), and a status
   line ends each request. `fabric_sandbox` (Git release tag
-  `fabric_sandbox-v0.3.0`, for Fabric 0.11) gives each run a Lua workspace behind one `lua`
+  `fabric_sandbox-v0.5.0`, for Fabric 0.13) gives each run a Lua workspace behind one `lua`
   tool; the code calls the run's reads (`tools.<name>`, `tools.all`), each
   through the agent's policy, and a sub-agent's workspace starts as a copy of
   its parent's. The research agent uses both
   ([ADR 0055](../../docs/adr/0055-give-the-research-agent-a-lua-sandbox-and-a-drafting-sub-agent.md)).
 - Atlas release labels were checked against each library's latest tag:
-  Sinal 0.3, JSON Blueprint 4.0, HTTP Gun 0.5, LLM Wire 0.6, Relay 0.5,
-  Hellhound 0.5, Correio 0.4, Grind 0.4, Saga 0.3, Fabric 0.11, Decisions 0.8,
+  Sinal 0.3, JSON Blueprint 5.0, HTTP Gun 0.5, LLM Wire 0.8, Relay 0.6,
+  Hellhound 0.6, Correio 0.5, Grind 0.5, Saga 0.3, Fabric 0.13, Decisions 0.9,
   Retrace 0.2.
 - Telemetry names used in the capstone trace are real:
   `grind.job.admitted|claimed|acknowledged`, `grind.diagnostic.renewal`,

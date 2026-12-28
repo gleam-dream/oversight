@@ -148,10 +148,6 @@
   arr((5.75, 1.33), (5.75, 0.55), c: gold)
   bx((5.75, 0.25), 3.6, 0.52, [#tb("Schema") #h(3pt) #t("→ Draft 2020-12 document", size: 5pt, fill: slate)], state: "heal")
   content((5.9, 0.95), tm("schema", fill: gold), anchor: "west")
-  // placeholder
-  bx((5.75, 3.05), 2.9, 0.42, t("placeholder: any value of User", size: 5pt, fill: slate), state: "ghost")
-  line((5.75, 2.82), (5.75, 2.07), stroke: (paint: slate, thickness: 0.5pt, dash: "dashed"))
-  content((5.9, 2.5), ti("used to describe, never sent"), anchor: "west")
 })
 
 #let fig-field() = cetz.canvas(length: 1cm, {
@@ -171,7 +167,7 @@
   content((4.38, ey + 0.13), tm("child", size: 4.6pt), anchor: "south")
   bx((5.75, ey), 1.9, 0.48, tm("\"age\": 36", size: 5.2pt))
   arr((6.72, ey), (7.45, ey), c: gold)
-  bx((9.4, ey), 3.6, 0.48, [#tm("next(36)", size: 5.2pt, fill: gold) #t(" → the remaining fields", size: 5pt)], state: "sup")
+  bx((9.4, ey), 3.6, 0.48, [#t("one member of the object", size: 5pt)], state: "sup")
   // decode lane
   content((0, 2.25), tb("Decode", size: 6.2pt, fill: heal), anchor: "west")
   let dy = 1.75
@@ -183,10 +179,10 @@
   content((4.38, dy + 0.13), tm("child", size: 4.6pt), anchor: "south")
   bx((5.75, dy), 1.9, 0.48, tb("36 : Int", fill: heal), state: "heal")
   arr((6.72, dy), (7.45, dy), c: gold)
-  bx((9.4, dy), 3.6, 0.48, [#tm("next(36)", size: 5.2pt, fill: gold) #t(" → … → success(User(…))", size: 5pt)], state: "sup")
-  // shared continuation note
-  content((9.4, 0.95), ti("the same continuation runs in both directions,"), anchor: "north")
-  content((9.4, 0.7), ti("so a later field can be built from 36"), anchor: "north")
+  bx((9.4, dy), 3.6, 0.48, [#tm("age(row)", size: 5.2pt, fill: gold) #t(" → build → User(…)", size: 5pt)], state: "sup")
+  // what a field line hands over
+  content((9.4, 0.95), ti("the lines below get the reader age, not 36,"), anchor: "north")
+  content((9.4, 0.7), ti("so no field can depend on a decoded value"), anchor: "north")
   content((3.45, 0.95), ti("refusal here carries the path"), anchor: "north")
   content((3.45, 0.7), tm("[Field(\"age\")]", size: 4.8pt, fill: crash), anchor: "north")
 })
@@ -447,14 +443,8 @@
   msg(3.35, 3.85, 0.95, "Value", dashed: true)
   msg(2.85, 0.95, 6.75, "validate(contract, value)")
   msg(2.35, 6.75, 0.95, "ValidatedValue (value + accepting schema)", c: heal, dashed: true)
-  msg(1.75, 0.95, 6.75, "decode(codec, witness)")
-  // compare box
-  rect((7.0, 1.4), (9.0, 1.95), radius: 0.06, fill: gold-soft, stroke: 0.5pt + gold)
-  content((8.0, 1.8), t("normalized shapes", size: 4.8pt))
-  content((8.0, 1.56), t("equal?", size: 4.8pt))
-  msg(0.95, 6.75, 9.85, "yes: codec.decode(value)", c: heal)
-  msg(0.5, 9.85, 0.95, "Args, or a native conversion failure", c: heal, dashed: true)
-  content((6.68, 1.22), t("no: ContractMismatch", size: 4.8pt, fill: crash), anchor: "east")
+  msg(1.75, 0.95, 9.85, "codec.decode(codec, contract.value(witness))")
+  msg(1.1, 9.85, 0.95, "Args, or a path and the codec's own reason", c: heal, dashed: true)
 })
 
 // ═════════════════════════════════════════════════════════════

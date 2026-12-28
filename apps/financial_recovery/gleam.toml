@@ -13,11 +13,11 @@ gleam_json = ">= 3.1.0 and < 4.0.0"
 gleam_time = ">= 1.11.0 and < 2.0.0"
 pog = ">= 4.1.0 and < 4.2.0"
 envoy = ">= 1.0.0 and < 2.0.0"
-saga = { git = "https://github.com/gleam-dream/saga.git", ref = "d943f5024de2dda1c672ce083b7864151c8c1baf" }
-saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "d943f5024de2dda1c672ce083b7864151c8c1baf", path = "integrations/saga_postgres" }
-grind = { git = "https://github.com/gleam-dream/grind.git", ref = "d2049563231889ddf4064efc87f2712b39a551c9" }
-http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
-sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
+saga = ">= 0.3.0 and < 0.4.0"
+saga_postgres = { git = "https://github.com/gleam-dream/saga.git", ref = "saga_postgres-v0.2.1", path = "integrations/saga_postgres" }
+grind = ">= 0.5.0 and < 0.6.0"
+http_gun = ">= 0.5.1 and < 0.6.0"
+sinal = ">= 0.3.0 and < 0.4.0"
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

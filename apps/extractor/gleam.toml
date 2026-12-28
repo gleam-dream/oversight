@@ -14,11 +14,11 @@ gleam_time = ">= 1.11.0 and < 2.0.0"
 pog = ">= 4.1.0 and < 5.0.0"
 mist = ">= 6.0.2 and < 7.0.0"
 envoy = ">= 1.0.0 and < 2.0.0"
-grind = { git = "https://github.com/gleam-dream/grind.git", ref = "d2049563231889ddf4064efc87f2712b39a551c9" }
-http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
-llm_wire = { git = "https://github.com/gleam-dream/llm_wire.git", ref = "db0dd3afa015011aeb5dccbc8513e885e54336d7" }
-json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "eaa917af85549a0c1355d91013c1198386cf2b99" }
-sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
+grind = ">= 0.5.0 and < 0.6.0"
+http_gun = ">= 0.5.1 and < 0.6.0"
+llm_wire = ">= 0.8.0 and < 0.9.0"
+json_blueprint = ">= 5.0.0 and < 6.0.0"
+sinal = ">= 0.3.0 and < 0.4.0"
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

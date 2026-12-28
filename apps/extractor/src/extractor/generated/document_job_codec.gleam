@@ -62,7 +62,7 @@ fn document_job_compiled_inner_properties_left_left_encode(
 }
 
 fn document_job_compiled_inner_properties_left_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(String, codec.DecodeError) {
   generated.decode_required(
     "document_id",
@@ -126,7 +126,7 @@ fn document_job_compiled_inner_properties_left_right_encode(
 }
 
 fn document_job_compiled_inner_properties_left_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(String, codec.DecodeError) {
   generated.decode_required(
     "url",
@@ -166,7 +166,7 @@ fn document_job_compiled_inner_properties_left_encode(
 }
 
 fn document_job_compiled_inner_properties_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(#(String, String), codec.DecodeError) {
   generated.decode_fields_pair(
     document_job_compiled_inner_properties_left_left_decode,
@@ -256,7 +256,7 @@ fn document_job_compiled_inner_properties_right_encode(
 }
 
 fn document_job_compiled_inner_properties_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(llm.Provider, codec.DecodeError) {
   generated.decode_required(
     "provider",
@@ -296,7 +296,7 @@ fn document_job_compiled_inner_properties_encode(
 }
 
 fn document_job_compiled_inner_properties_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(#(#(String, String), llm.Provider), codec.DecodeError) {
   generated.decode_fields_pair(
     document_job_compiled_inner_properties_left_decode,

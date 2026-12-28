@@ -449,8 +449,8 @@ fn release(point: Point, attempt: Attempt) -> Point {
       add(
         point,
         list.append(verdict, [
-          "verdict completed, but the tool refused → ToolRefused: transaction rolled back",
-          "record_refusal (second transaction): refused verdict kept on the record; occurrence still waits",
+          "verdict completed, but the tool refused → VerdictRefused(ToolRefused)",
+          "same transaction: refused verdict kept on the record; occurrence still waits",
         ]),
         before(attempt),
       )

@@ -53,7 +53,7 @@ Grind, Fabric or Relay hands it to another process: a worker with the
 dependencies its handler captures, an agent with its tool codecs, a tool list.
 The `gleam-otp` agent skill states that rule for process design in general
 ([source](https://github.com/gleam-dream/gleam-agent-tools/blob/main/skills/gleam-otp/SKILL.md)).
-The applications require JSON Blueprint 2.2.0 or later, where each combinator
+The applications require JSON Blueprint 5, where each combinator
 holds its inputs once, and follow its
 [codec practice guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md):
 
@@ -65,9 +65,9 @@ holds its inputs once, and follow its
   what the definition generates.
 - **Combinators:** every other codec, such as the extractor
   [invoice](apps/extractor/src/extractor/invoice.gleam), whose date check and
-  total that depends on the decoded lines the generator cannot express. On 2.2.0
-  it no longer matters which field builds a child codec; a run-time enum would be
-  built once, before the field chain.
+  total that depends on the decoded lines the generator cannot express. It does
+  not matter which field builds a child codec; a run-time enum would be built
+  once, before `codec.record`.
 - **Copy-cost tests:** extractor, clinic_registration, research_agent,
   payout_desk, secure_mcp and tool_hub each bound the terms they hand to another
   process, as in the
@@ -77,9 +77,12 @@ Each Fabric application passes `agent.build` a builder, and Fabric builds
 the agent in each process that runs it, so a run copies the builder and its
 captures instead of the built agent with its tool codecs
 ([Fabric ADR 0023](https://github.com/gleam-dream/fabric/blob/main/docs/adr/0023-build-the-agent-in-each-process-from-its-builder.md)).
-Until the next releases, every application takes the Gleam Dream libraries,
-JSON Blueprint included, from the unreleased commits in
-[`scripts/unreleased.toml`](scripts/unreleased.toml).
+Every application takes the Gleam Dream libraries from Hex, on JSON Blueprint 5:
+Fabric 0.13, LLM Wire 0.8, Relay 0.6, decisions 0.9, Hellhound 0.6, Grind 0.5
+and Correio 0.5. The packages that are not on Hex come from their release tags:
+`fabric_postgres` 0.12.0, `fabric_sandbox` 0.5.0, `decisions_otp` 0.9.0,
+`decisions_postgres` 0.10.0, `decisions_fabric` 0.8.0, `saga_postgres` 0.2.1 and
+`correio_mailbox` 0.3.1.
 
 ## Run an example
 

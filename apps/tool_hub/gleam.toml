@@ -12,12 +12,12 @@ gleam_http = ">= 4.4.0 and < 5.0.0"
 gleam_json = ">= 3.1.0 and < 4.0.0"
 gleam_time = ">= 1.11.0 and < 2.0.0"
 mist = ">= 6.0.2 and < 7.0.0"
-relay = { git = "https://github.com/gleam-dream/relay.git", ref = "9ba8facc6f035d0399060374a19d930861f96703" }
-fabric = { git = "https://github.com/gleam-dream/fabric.git", ref = "26b0699a1e373530cfdfdfe2c811518f700d7897" }
-llm_wire = { git = "https://github.com/gleam-dream/llm_wire.git", ref = "db0dd3afa015011aeb5dccbc8513e885e54336d7" }
-json_blueprint = { git = "https://github.com/gleam-dream/json_blueprint.git", ref = "eaa917af85549a0c1355d91013c1198386cf2b99" }
-http_gun = { git = "https://github.com/gleam-dream/http_gun.git", ref = "3d98b844850394f462b08351de52bf7aafcf67ad" }
-sinal = { git = "https://github.com/gleam-dream/sinal.git", ref = "8a965375b642415de6e5801735b44f6fbbe22ae5" }
+relay = ">= 0.6.0 and < 0.7.0"
+fabric = ">= 0.13.0 and < 0.14.0"
+llm_wire = ">= 0.8.0 and < 0.9.0"
+json_blueprint = ">= 5.0.0 and < 6.0.0"
+http_gun = ">= 0.5.1 and < 0.6.0"
+sinal = ">= 0.3.0 and < 0.4.0"
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

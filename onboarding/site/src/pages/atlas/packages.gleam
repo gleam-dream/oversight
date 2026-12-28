@@ -236,7 +236,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "JSON Blueprint",
         layer: Foundations,
-        status: "Hex 4.0",
+        status: "Hex 5.0",
         tiny: "Codecs that also produce JSON Schema",
         needs: [DescribeData, CallModel, ExposeTools],
         deps: [],
@@ -290,7 +290,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "LLM Wire",
         layer: OutsideWorld,
-        status: "Hex 0.6",
+        status: "Hex 0.8",
         tiny: "Typed, bounded calls to model providers",
         needs: [CallModel],
         deps: [JsonBlueprint, Sinal, HttpGun],
@@ -316,7 +316,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Relay",
         layer: OutsideWorld,
-        status: "Hex 0.5",
+        status: "Hex 0.6",
         tiny: "MCP server and client",
         needs: [ExposeTools],
         deps: [JsonBlueprint, Sinal, HttpGun],
@@ -339,7 +339,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Hellhound",
         layer: OutsideWorld,
-        status: "Hex 0.5 · pre-production",
+        status: "Hex 0.6 · pre-production",
         tiny: "OIDC sign-in, OAuth tokens, JWTs",
         needs: [SignIn],
         deps: [Sinal, HttpGun],
@@ -368,7 +368,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Correio",
         layer: OutsideWorld,
-        status: "Hex 0.4",
+        status: "Hex 0.5",
         tiny: "Transactional email and passwordless",
         needs: [SendEmail, SignIn],
         deps: [],
@@ -391,7 +391,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Grind",
         layer: DurableWork,
-        status: "Hex 0.4",
+        status: "Hex 0.5",
         tiny: "Durable background jobs on PostgreSQL",
         needs: [RunJobs],
         deps: [Sinal],
@@ -445,7 +445,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Fabric",
         layer: AgentsAndOversight,
-        status: "Hex 0.11 · integrations from Git",
+        status: "Hex 0.13 · integrations from Git",
         tiny: "Bounded LLM agents and durable graphs",
         needs: [RunAgent],
         deps: [HttpGun, JsonBlueprint, LlmWire, Sinal],
@@ -471,7 +471,7 @@ pub fn info(package: Package) -> Info {
       Info(
         name: "Decisions",
         layer: AgentsAndOversight,
-        status: "Hex 0.8 · integrations from Git",
+        status: "Hex 0.9 · integrations from Git",
         tiny: "Decision points with release-once",
         needs: [PersonDecides],
         deps: [JsonBlueprint, Sinal, Grind],
